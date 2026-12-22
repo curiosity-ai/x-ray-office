@@ -4,6 +4,7 @@ using XRay.Office.Core.Diagnostics;
 using XRay.Office.Core.Geometry;
 using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
+using XRay.Office.Core.Threading;
 using ShimSkiaSharp;
 using CorePathCommand = XRay.Office.Core.Graphics.PathCommand;
 
@@ -41,6 +42,7 @@ internal sealed class SvgPictureTranslator
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
     private readonly Stack<bool> _layers = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly TimeSpan? _timeLimit;
     private int _commands;
     private int _segments;
 
@@ -58,6 +60,7 @@ internal sealed class SvgPictureTranslator
         _list = list;
         _text = text;
         _limits = limits;
+        _timeLimit = limits.EffectiveTimeLimit;
         _diagnostics = diagnostics;
     }
 
@@ -609,9 +612,10 @@ internal sealed class SvgPictureTranslator
         // Checked per command rather than per picture: the point is to stop a document that
         // is slow rather than large, and a check that only runs at the end never stops
         // anything.
-        if (_clock.Elapsed > _limits.TimeLimit)
+        OfficeOperation.Poll();
+        if (_timeLimit is { } limit && _clock.Elapsed > limit)
         {
-            Report("PL6001", $"An SVG took longer than {_limits.TimeLimit.TotalSeconds:0.#} s to translate and was truncated.");
+            Report("PL6001", $"An SVG took longer than {limit.TotalSeconds:0.#} s to translate and was truncated.");
             IsTruncated = true;
             return false;
         }

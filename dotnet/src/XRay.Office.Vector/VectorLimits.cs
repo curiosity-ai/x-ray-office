@@ -1,3 +1,5 @@
+using XRay.Office.Core.Threading;
+
 namespace XRay.Office.Vector;
 
 /// <summary>
@@ -75,12 +77,20 @@ public sealed record VectorLimits
     public int MaxExpandedNodes { get; init; } = 200_000;
 
     /// <summary>
-    /// Wall-clock budget for decoding one image.
+    /// Wall-clock budget for decoding one image. Zero or negative means no limit.
     /// </summary>
     /// <remarks>
     /// Checked at every command the translator records, so it bounds the half of the work
     /// X-Ray.Office drives. It cannot interrupt the third-party parser, which is precisely why
     /// <see cref="MaxExpandedNodes"/> has to bound that half up front instead.
+    /// Not applied at all when the document was laid out with
+    /// <see cref="Core.Documents.LayoutOptions.EnforceTimeLimits"/> off.
     /// </remarks>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// <see cref="TimeLimit"/> as it applies to a decode starting now, or null when it does not.
+    /// </summary>
+    internal TimeSpan? EffectiveTimeLimit
+        => TimeLimit > TimeSpan.Zero && OfficeOperation.EnforceTimeLimits ? TimeLimit : null;
 }
