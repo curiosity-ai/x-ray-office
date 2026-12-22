@@ -449,8 +449,15 @@ internal sealed class XlsDrawingCollector(
                 Crop = EscherPicture.Crop(shape.Properties),
                 Name = NameOf(shape),
 
-                // Escher states a shape *type* rather than a DrawingML preset name, so the ink is
-                // painted through the anchor's box; see `SheetShapeInk`, which falls back to it.
+                // Escher states a shape *type* rather than a DrawingML preset name. The simple ones
+                // are named here; any other is painted through the anchor's box, which is what
+                // `SheetShapeInk` falls back to.
+                Preset = PresetOf(shape.ShapeType),
+                FlipHorizontal = (shape.Flags & EscherShapeAttributes.FlipHorizontal) != 0,
+                FlipVertical = (shape.Flags & EscherShapeAttributes.FlipVertical) != 0,
+                HeadEnd = ink.HeadEnd,
+                TailEnd = ink.TailEnd,
+                Dash = ink.Dash,
                 Fill = ink.Fill,
                 Texture = ink.BitmapFill ? TextureOf(shape, palette) : null,
                 Stroke = ink.Stroke,
@@ -1206,6 +1213,17 @@ internal sealed class XlsDrawingCollector(
             && (shape.Flags & EscherShapeAttributes.Group) == 0
             && (shape.Flags & EscherShapeAttributes.OleShape) == 0
             && !shape.Properties.Has(EscherPropertyIds.PictureId);
+
+    /// <summary>The preset with the outline of an <c>MSOSPT</c>, for those with one shape and no handles.</summary>
+    private static string? PresetOf(ushort shapeType) => shapeType switch
+    {
+        3 => "ellipse",
+        4 => "diamond",
+        6 => "rtTriangle",
+        20 => "line",
+        32 => "straightConnector1",
+        _ => null,
+    };
 
     private const int HorizontalCentre = 2;
     private const int HorizontalRight = 3;

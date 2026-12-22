@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using XRay.Office.Core.Geometry;
 using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
@@ -59,6 +60,10 @@ internal static class SheetShapeInk
     /// <param name="flipHorizontal">Mirror the outline across the box's vertical centre line.</param>
     /// <param name="flipVertical">Mirror it across the horizontal one.</param>
     /// <param name="scale">The print zoom, applied to the stroke width.</param>
+    /// <param name="custom">The <c>a:custGeom</c> to paint through instead of a preset, or null.</param>
+    /// <param name="head">The arrowhead at the start of an open outline.</param>
+    /// <param name="tail">The arrowhead at its end.</param>
+    /// <param name="dash">The outline's dash as <see cref="DashPresets"/> names it, or null.</param>
     public static void Draw(
         IDrawingSink sink,
         DocRect box,
@@ -71,19 +76,30 @@ internal static class SheetShapeInk
         IReadOnlyDictionary<string, double>? adjustments,
         bool flipHorizontal,
         bool flipVertical,
-        double scale)
+        double scale,
+        XElement? custom = null,
+        LineEnd head = default,
+        LineEnd tail = default,
+        string? dash = null)
     {
         ArgumentNullException.ThrowIfNull(sink);
 
         if (fill is null && gradient is null && texture is null && stroke is null) return;
-        if (box.Width <= Length.Zero || box.Height <= Length.Zero) return;
 
-        (GraphicsPath filled, GraphicsPath stroked) =
-            Outlines(box, preset, adjustments, flipHorizontal, flipVertical);
+        // A level or an upright line has a box with one side of nothing, and is still a line.
+        bool flat = box.Width <= Length.Zero || box.Height <= Length.Zero;
+        if (flat && (stroke is null || box.Width + box.Height <= Length.Zero)) return;
 
-        if (gradient is { } ramp) sink.FillPath(filled, ramp.Paint(box));
-        else if (texture is { } tiled) sink.FillPath(filled, Tiled(tiled, box, scale));
-        else if (fill is { } colour) sink.FillPath(filled, Paint.Solid(colour));
+        (GraphicsPath filled, GraphicsPath stroked, FillRule rule) =
+            Outlines(box, preset, adjustments, flipHorizontal, flipVertical, custom);
+
+        if (flat)
+        {
+            // There is no interior to fill.
+        }
+        else if (gradient is { } ramp) sink.FillPath(filled, ramp.Paint(box), rule);
+        else if (texture is { } tiled) sink.FillPath(filled, Tiled(tiled, box, scale), rule);
+        else if (fill is { } colour) sink.FillPath(filled, Paint.Solid(colour), rule);
 
         if (stroke is not { } line) return;
 
@@ -91,8 +107,19 @@ internal static class SheetShapeInk
             ? Length.FromEmu((long)Math.Round(width.Emu * scale))
             : Length.Zero;
 
-        sink.StrokePath(
-            stroked, new Stroke(Paint.Solid(line), pen > Length.Zero ? pen : HairlineWidth));
+        Stroke ruled = new(Paint.Solid(line), pen > Length.Zero ? pen : HairlineWidth)
+        {
+            DashPattern = DashPresets.Pattern(dash, pen),
+        };
+        if (head.Type is null && tail.Type is null)
+        {
+            sink.StrokePath(stroked, ruled);
+            return;
+        }
+
+        (GraphicsPath shaft, List<GraphicsPath> markers) = LineEnds.Apply(stroked, ruled, head, tail);
+        sink.StrokePath(shaft, ruled);
+        foreach (GraphicsPath marker in markers) sink.FillPath(marker, ruled.Paint);
     }
 
     /// <summary>The outline a shape is filled through, in page coordinates — what its effects are grown from.</summary>
@@ -101,8 +128,21 @@ internal static class SheetShapeInk
         string? preset,
         IReadOnlyDictionary<string, double>? adjustments,
         bool flipHorizontal,
-        bool flipVertical)
-        => Outlines(box, preset, adjustments, flipHorizontal, flipVertical).Fill;
+        bool flipVertical,
+        XElement? custom = null)
+        => Outlines(box, preset, adjustments, flipHorizontal, flipVertical, custom).Fill;
+
+    /// <summary>The geometry a shape of this size has: its own, or its preset's, or null for the box.</summary>
+    public static CustomShapeGeometry.Geometry? Geometry(
+        DocRect box,
+        string? preset,
+        IReadOnlyDictionary<string, double>? adjustments,
+        XElement? custom)
+        => custom is not null
+            ? CustomShapeGeometry.Custom(custom, new DocSize(box.Width, box.Height))
+            : preset is { Length: > 0 }
+                ? CustomShapeGeometry.Preset(preset, new DocSize(box.Width, box.Height), adjustments)
+                : null;
 
     /// <summary>The paint a <see cref="SheetShapeTexture"/> describes, placed on its box.</summary>
     /// <remarks>
@@ -145,28 +185,27 @@ internal static class SheetShapeInk
     /// the Escher path states a shape type rather than a DrawingML preset name.
     /// </para>
     /// </remarks>
-    private static (GraphicsPath Fill, GraphicsPath Stroke) Outlines(
+    private static (GraphicsPath Fill, GraphicsPath Stroke, FillRule Rule) Outlines(
         DocRect box,
         string? preset,
         IReadOnlyDictionary<string, double>? adjustments,
         bool flipHorizontal,
-        bool flipVertical)
+        bool flipVertical,
+        XElement? custom)
     {
-        if (preset is not { Length: > 0 } named) return Box(box);
-
-        if (CustomShapeGeometry.Preset(named, new DocSize(box.Width, box.Height), adjustments)
-            is not { } geometry)
-        {
-            return Box(box);
-        }
+        if (Geometry(box, preset, adjustments, custom) is not { } geometry) return Box(box);
 
         return (Placed(geometry.FillOutline, box, flipHorizontal, flipVertical),
-                Placed(geometry.StrokeOutline, box, flipHorizontal, flipVertical));
+                Placed(geometry.StrokeOutline, box, flipHorizontal, flipVertical),
 
-        static (GraphicsPath, GraphicsPath) Box(DocRect area)
+                // Contours of one `a:path` cut each other out whichever way they run; separate paths
+                // are painted one over another, which for one flat colour is the non-zero rule.
+                geometry.Subpaths is { Count: 1 } ? FillRule.EvenOdd : FillRule.NonZero);
+
+        static (GraphicsPath, GraphicsPath, FillRule) Box(DocRect area)
         {
             GraphicsPath rectangle = GraphicsPath.Rectangle(area);
-            return (rectangle, rectangle);
+            return (rectangle, rectangle, FillRule.NonZero);
         }
     }
 

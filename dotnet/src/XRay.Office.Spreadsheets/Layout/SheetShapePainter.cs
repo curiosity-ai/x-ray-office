@@ -193,11 +193,13 @@ internal static class SheetShapePainter
     /// </remarks>
     private static DocRect Frame(SheetShapeText text, DocRect box)
     {
-        if (text.Preset is not { Length: > 0 } preset) return box;
+        if (text.CustomGeometry is null && text.Preset is not { Length: > 0 }) return box;
 
-        DocSize size = new(box.Width, box.Height);
-        if (CustomShapeGeometry.Preset(preset, size, text.Adjustments) is not { } geometry)
+        if (SheetShapeInk.Geometry(box, text.Preset, text.Adjustments, text.CustomGeometry)
+            is not { } geometry)
+        {
             return box;
+        }
 
         DocRect rectangle = geometry.TextRectangle;
         if (rectangle.Width <= Length.Zero || rectangle.Height <= Length.Zero) return box;

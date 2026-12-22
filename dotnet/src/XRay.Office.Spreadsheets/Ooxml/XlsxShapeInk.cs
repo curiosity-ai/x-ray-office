@@ -53,8 +53,12 @@ internal static class XlsxShapeInk
     /// <param name="StrokeWidth">How wide the outline is; zero for a hairline.</param>
     /// <param name="Preset">The preset the ink is painted through, or null for the box.</param>
     /// <param name="Adjustments">The <c>a:avLst</c> the shape states, or null.</param>
+    /// <param name="Custom">The <c>a:custGeom</c> the shape draws its own outline with, or null.</param>
     /// <param name="FlipHorizontal">The <c>a:xfrm/@flipH</c> the geometry is mirrored by.</param>
     /// <param name="FlipVertical">Its <c>@flipV</c>.</param>
+    /// <param name="HeadEnd">The arrowhead at the line's first point.</param>
+    /// <param name="TailEnd">The arrowhead at its last.</param>
+    /// <param name="Dash">The <c>a:prstDash</c>, or null for a solid line.</param>
     public readonly record struct Ink(
         Colour? Fill,
         GradientDescription? Gradient,
@@ -62,8 +66,12 @@ internal static class XlsxShapeInk
         Length StrokeWidth,
         string? Preset,
         IReadOnlyDictionary<string, double>? Adjustments,
+        XElement? Custom = null,
         bool FlipHorizontal = false,
-        bool FlipVertical = false)
+        bool FlipVertical = false,
+        LineEnd HeadEnd = default,
+        LineEnd TailEnd = default,
+        string? Dash = null)
     {
         /// <summary>True when there is something to paint.</summary>
         public bool HasInk => Fill is not null || Gradient is not null || Stroke is not null;
@@ -129,8 +137,18 @@ internal static class XlsxShapeInk
         bool flipH = transform?.Attribute("flipH")?.Value is "1" or "true";
         bool flipV = transform?.Attribute("flipV")?.Value is "1" or "true";
 
-        return new Ink(fill, gradient, stroke, width, preset, adjustments, flipH, flipV);
+        return new Ink(
+            fill, gradient, stroke, width, preset, adjustments,
+            Child(properties, MainNamespace, "custGeom"), flipH, flipV,
+            End(line, "headEnd"), End(line, "tailEnd"),
+            Child(line, MainNamespace, "prstDash")?.Attribute("val")?.Value);
     }
+
+    private static LineEnd End(XElement? line, string name)
+        => Child(line, MainNamespace, name) is { } end
+            ? new LineEnd(
+                end.Attribute("type")?.Value, end.Attribute("w")?.Value, end.Attribute("len")?.Value)
+            : default;
 
     /// <summary>
     /// The preset the shape's outline follows, and the adjustment handles it states.
@@ -139,9 +157,8 @@ internal static class XlsxShapeInk
     /// <c>rect</c> is answered as null on purpose: it evaluates to the bounding box the painter's
     /// own fallback already draws, so naming it would build a four-point path to arrive exactly
     /// where not naming it arrives. It is the commonest preset in the corpus — 206 of the 644 —
-    /// so this is most of the shapes rather than a corner. <c>a:custGeom</c> is not resolved here;
-    /// such a shape falls back to its box, which is what a preset the catalogue does not know
-    /// gets.
+    /// so this is most of the shapes rather than a corner. An <c>a:custGeom</c> travels beside
+    /// this as <see cref="Ink.Custom"/>, because its guides need the shape's size.
     /// </remarks>
     private static (string? Preset, IReadOnlyDictionary<string, double>? Adjustments) Geometry(
         XElement properties)
