@@ -244,18 +244,25 @@ internal sealed class SkiaDrawingSink : IDrawingSink, IDisposable
     /// </remarks>
     /// <param name="across">One source pixel's step to the right, in canvas units.</param>
     /// <param name="down">One source pixel's step downward, in canvas units.</param>
-    private SKSamplingOptions Sampling(SKPoint across, SKPoint down)
+    /// <param name="asFill">
+    /// Whether the picture fills a shape. One enlarged keeps its pixels as blocks, which is what a
+    /// pattern of a few pixels a side is made of.
+    /// </param>
+    private SKSamplingOptions Sampling(SKPoint across, SKPoint down, bool asFill = false)
     {
         SKPoint x = _canvas.TotalMatrix.MapVector(across);
         SKPoint y = _canvas.TotalMatrix.MapVector(down);
-        bool shrunk = Math.Min(x.Length, y.Length) < 0.5f;
+        float scale = Math.Min(x.Length, y.Length);
+        bool shrunk = scale < 0.5f;
+
+        if (asFill && scale >= 1) return SKSamplingOptions.Default;
 
         return new SKSamplingOptions(SKFilterMode.Linear, shrunk ? SKMipmapMode.Linear : SKMipmapMode.None);
     }
 
     /// <summary>The sampling for a whole picture drawn into a box.</summary>
-    private SKSamplingOptions Sampling(SKImage image, SKRect box)
-        => Sampling(new SKPoint(box.Width / image.Width, 0), new SKPoint(0, box.Height / image.Height));
+    private SKSamplingOptions Sampling(SKImage image, SKRect box, bool asFill = false)
+        => Sampling(new SKPoint(box.Width / image.Width, 0), new SKPoint(0, box.Height / image.Height), asFill);
 
     /// <inheritdoc/>
     public void DrawGlyphRun(GlyphRun run, Paint paint)
@@ -685,7 +692,7 @@ internal sealed class SkiaDrawingSink : IDrawingSink, IDisposable
             SKShaderTileMode mode = !bitmap.Stretch ? SKShaderTileMode.Repeat
                 : bitmap.Insets.IsWhole ? SKShaderTileMode.Clamp
                 : SKShaderTileMode.Decal;
-            return SKShader.CreateImage(image, mode, mode, Sampling(image, placed), local);
+            return SKShader.CreateImage(image, mode, mode, Sampling(image, placed, asFill: true), local);
         }
         finally
         {

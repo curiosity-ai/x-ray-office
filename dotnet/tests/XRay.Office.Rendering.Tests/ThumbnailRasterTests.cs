@@ -72,6 +72,18 @@ public sealed class ThumbnailRasterTests
         for (int x = 2; x < 23; x++) ((int)page.GetPixel(x, 10).Red).ShouldBeInRange(12, 60, $"column {x}");
     }
 
+    /// <summary>A pattern a few pixels a side stays made of blocks when it is enlarged.</summary>
+    [Fact]
+    public void AnEnlargedTileKeepsItsBlocks()
+    {
+        using SKBitmap page = Rasterise(72, sink => sink.FillPath(
+            GraphicsPath.Rectangle(Square(0, 80)),
+            new BitmapPaint(Comb(8), new DocSize(Length.FromPoints(80), Length.FromPoints(80)), default, Stretch: false)));
+
+        ((int)page.GetPixel(8, 40).Red).ShouldBe(255);
+        ((int)page.GetPixel(11, 40).Red).ShouldBe(0);
+    }
+
     [Fact]
     public void APictureAtItsOwnSizeKeepsItsPixels()
     {
