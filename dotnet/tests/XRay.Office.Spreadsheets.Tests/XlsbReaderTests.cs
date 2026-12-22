@@ -365,6 +365,23 @@ public class XlsbReaderTests
         Layout(document).Setup.PageSize.Width.Millimetres.ShouldBe(expectedLongEdgeMillimetres, 0.6);
     }
 
+    /// <summary>A surrogate without its partner reads as a question mark; a pair is kept.</summary>
+    [Fact]
+    public void ASurrogateWithoutItsPartnerReadsAsAQuestionMark()
+    {
+        Biff12Writer sheet = new();
+        sheet.Begin(Ids.Worksheet);
+        sheet.Begin(Ids.SheetData);
+        sheet.Row(0).CellInlineString(0, "\U0001F600\uD800A\uDC00").End();
+        sheet.End(Ids.SheetData);
+        sheet.End(Ids.Worksheet);
+
+        using IDocument document = Open(XlsbPackage.Build(sheet));
+
+        document.Content.Children.OfType<ContentSection>().Single(s => s.Kind == SectionKind.Sheet)
+                .GetText().TrimEnd('\n').ShouldBe("\U0001F600?A?");
+    }
+
     /// <summary>A hidden sheet is extracted and flagged, never skipped.</summary>
     [Fact]
     public void AHiddenSheetIsFlaggedRatherThanDropped()

@@ -96,6 +96,23 @@ public class NumberFormatterTests
         string code, double value, string expected)
         => Format(code, value).ShouldBe(expected);
 
+    /// <summary>An integral part above 4294967295 has no fraction; the cell reads #FMT.</summary>
+    /// <remarks>
+    /// Every row is what 26.8.3.1 and 26.8.4.1 both export for the cell. The two signed rows are
+    /// 26.8's: it compares the signed value, so only a subformat of its own sends a negative there.
+    /// </remarks>
+    [Theory]
+    [InlineData("# ?/?", 4294967295.5, "4294967295 1/2")]
+    [InlineData("# ?/?", 4294967296.0, "#FMT")]
+    [InlineData("?/?", 5e9, "#FMT")]
+    [InlineData("# ?/4", 1e300, "#FMT")]
+    [InlineData("\"a \"# ?/?\" b\"", 5e9, "#FMT")]
+    [InlineData("# ?/?;(# ?/?)", -5e9, "#FMT")]
+    [InlineData("?/4", -5e9, "-20000000000/4")]
+    [InlineData("0 0/0", -2.25, "-2 1/4")]
+    public void AFractionOutOfRangeIsAFormatError(string code, double value, string expected)
+        => Format(code, value).ShouldBe(expected);
+
     [Fact]
     public void TheNumeratorPadsLeftAndTheDenominatorPadsRight()
     {
@@ -118,6 +135,50 @@ public class NumberFormatterTests
         Format("0 ?/?", 2.0).TrimEnd('\u2007', ' ').ShouldBe("2");
         Format("# ?/?", 3.0).ShouldBe("3 \u2007 \u2007");
     }
+
+    /// <summary>What stands where a fraction is nothing, and what a literal denominator does.</summary>
+    /// <remarks>
+    /// Every row is the cell as 26.8.3.1 and 26.8.4.1 export it to CSV as shown; the two agree.
+    /// </remarks>
+    [Theory]
+    [InlineData("# ?/8", 3.0, "3 \u2007 ")]
+    [InlineData("# ?/8", 0.0, "0 \u2007 ")]
+    [InlineData("# ?/8", 0.01, "0 \u2007 ")]
+    [InlineData("# ?/8", -0.01, "0 \u2007 ")]
+    [InlineData("# ?/8", 0.5, " 4/8")]
+    [InlineData("# ???/100", 3.0, "3 \u2007\u2007\u2007 ")]
+    [InlineData("# ???/100", 2.25, "2 \u200725/100")]
+    [InlineData("# ???/100", 0.01, " \u2007\u20071/100")]
+    [InlineData("# ???/100", 0.5, " \u200750/100")]
+    [InlineData("?/4", 0.0, "0/4")]
+    [InlineData("?/4", 2.25, "9/4")]
+    [InlineData("?/4", 0.01, "0/4")]
+    [InlineData("?/4", -0.01, "0/4")]
+    [InlineData("0 0/0", 3.0, "3 0/1")]
+    [InlineData("0 0/0", 0.01, "0 0/1")]
+    [InlineData("# 0/0", 3.0, "3 0/1")]
+    [InlineData("# 0/0", 0.0, "00/1")]
+    [InlineData("# 0/0", 0.5, "1/2")]
+    [InlineData("# #/#", 3.0, "3")]
+    [InlineData("# #/#", 0.0, "0")]
+    [InlineData("# #/#", 0.5, "1/2")]
+    [InlineData("0 00/00", 3.0, "3 00/01")]
+    [InlineData("0 00/00", 0.01, "0 01/99")]
+    [InlineData("0 ?/0", 3.0, "3 0/1")]
+    [InlineData("0 0/?", 3.0, "3 0/1")]
+    [InlineData("0 0/4", 3.0, "3 0/4")]
+    [InlineData("# ??/??", 0.01, " \u20071/99")]
+    [InlineData("# ??/??", -0.01, "- \u20071/99")]
+    [InlineData("# ??/16\" in\"", 3.0, "3 \u2007\u2007  in")]
+    [InlineData("# ?/8;-# ?/8;\"-\"", 0.0, "-")]
+    [InlineData("# ?/8;-# ?/8;\"-\"", -0.01, "-0 \u2007 ")]
+    [InlineData("0/0", 0.0, "0/1")]
+    [InlineData("# ??/10_)", 2.25, "2 \u20072/10 ")]
+    [InlineData("# ??/10_)", 0.5, " \u20075/10 ")]
+    [InlineData("# ?/ 8", 3.0, "3 \u2007  ")]
+    [InlineData("# ?/ 8", 2.25, "2 2/ 8")]
+    public void AFractionIsWrittenOrBlankedAsItsPlaceholdersSay(string code, double value, string expected)
+        => Format(code, value).ShouldBe(expected);
 
     [Theory]
     // With an explicit negative subformat the sign comes from that subformat's literals, so

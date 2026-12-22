@@ -505,7 +505,7 @@ public sealed class BiffRecordReader
             wide = (ReadByte() & 0x01) != 0;
         }
 
-        return builder.ToString();
+        return BiffText.PairedSurrogates(builder.ToString());
     }
 
     /// <summary>Reads a code-page-encoded string whose length has already been read.</summary>
