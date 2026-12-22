@@ -227,13 +227,13 @@ internal static class OdfFrames
         if ((stated ?? AutoHeight(box)) is not { } frameHeight) return null;
 
         XElement? image = element.Element(XName.Get("image", OdfNamespaces.Draw));
-        FramePicture picture =
-            image is not null && pictures is not null ? pictures.Read(element) : FramePicture.None;
-
         // The chart before the picture, because a frame holding one holds both: ODF lists a frame's
         // children as alternatives in decreasing order of preference, and a chart is written as a
         // draw:object followed by a draw:image of it for a reader that cannot embed one.
         ChartPlot? chart = pictures?.Chart(element);
+        FramePicture picture = image is not null && pictures is not null && chart is null
+            ? pictures.Read(element)
+            : FramePicture.None;
 
         return new PageFrame
         {

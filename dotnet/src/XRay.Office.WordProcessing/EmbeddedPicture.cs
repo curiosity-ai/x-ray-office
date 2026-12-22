@@ -50,7 +50,7 @@ internal static class EmbeddedPicture
     /// <para>
     /// An unrecognised blob and an empty part both give nothing, and the first leaves a
     /// <see cref="Diagnostic"/> behind. <c>PL2370</c> survives with a narrower meaning: it is now a
-    /// vector format X-Ray.Office has <em>no decoder for</em> — a PICT or a StarView metafile — rather than
+    /// vector format X-Ray.Office has <em>no decoder for</em> — a PICT — rather than
     /// "vector import is not implemented". Nothing rather than an exception in every case: a picture
     /// that cannot be drawn is a page that still has its text, its tables and every other shape on it,
     /// which is the leniency rule the whole library reads by.
@@ -269,7 +269,7 @@ internal static class EmbeddedPicture
     /// </para>
     /// <para>
     /// It is asked only <em>after</em> <c>VectorImages.For</c> has declined, so in a healthy document
-    /// the only answer it ever gives is <c>SVM</c>. The overlap is kept on purpose: this table's tests
+    /// it gives no answer at all. The overlap is kept on purpose: this table's tests
     /// are looser than a decoder's, so a WMF whose header a decoder rejects is still declined here as a
     /// WMF, and the diagnostic names the format rather than shrugging.
     /// </para>
