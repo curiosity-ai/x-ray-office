@@ -593,7 +593,10 @@ public sealed class LineFiller
 
                 // Nothing is left over when all that shows is on the line: the blanks behind it hang there.
                 if (!isWriter || forceChop || cut < chosenVisibleEnd) chosen = cut;
-                chosenVisibleEnd = Math.Min(cut, chosenVisibleEnd);
+                // A forced chop runs past the break that was chosen, and all of what it adds shows.
+                chosenVisibleEnd = forceChop
+                    ? TrimTrailingSpaces(text, lineStart, cut)
+                    : Math.Min(cut, chosenVisibleEnd);
                 chosenWidth = Measure(
                     text, lineStart, chosenVisibleEnd, widthBetween, tabs, lines.Count == 0, limit);
 
