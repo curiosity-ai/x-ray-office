@@ -988,6 +988,13 @@ public sealed record PageFrame
     public double TextRotationDegrees { get; init; }
 
     /// <summary>
+    /// Which way the frame's text runs. A turned text breaks at the frame's height and stacks its lines
+    /// across the width, and is turned about the middle of the box, on top of
+    /// <see cref="TextRotationDegrees"/>.
+    /// </summary>
+    public CellTextDirection TextDirection { get; init; }
+
+    /// <summary>
     /// Where the frame's own text sits when the frame is taller than the text is.
     /// </summary>
     /// <remarks>

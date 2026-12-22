@@ -503,6 +503,7 @@ internal static class DocxVmlFrames
             TailEnd = paint.TailEnd,
             Blocks = box is not null && content is not null ? content(box) : [],
             Padding = box is null ? default : Insets(box),
+            TextDirection = box is null ? CellTextDirection.LeftToRight : TextDirectionOf(box, style),
             HasFixedHeight = box is not null && !GrowsWithText(shape, box),
         };
     }
@@ -626,6 +627,7 @@ internal static class DocxVmlFrames
             TailEnd = paint.TailEnd,
             Blocks = box is not null && content is not null ? content(box) : [],
             Padding = box is null ? default : Insets(box),
+            TextDirection = box is null ? CellTextDirection.LeftToRight : TextDirectionOf(box, style),
             HasFixedHeight = box is not null && !GrowsWithText(shape, box),
         };
     }
@@ -1485,6 +1487,27 @@ internal static class DocxVmlFrames
             "bottom-margin-area" => FrameVerticalOrigin.BottomMarginArea,
             _ => FrameVerticalOrigin.Paragraph,
         };
+
+    /// <summary>
+    /// Which way a text box's words run: <c>layout-flow</c>, whose vertical is downwards unless
+    /// <c>mso-layout-flow-alt</c> says up. Stated on the <c>v:textbox</c>, or on the shape.
+    /// </summary>
+    private static CellTextDirection TextDirectionOf(XElement content, Dictionary<string, string> shape)
+    {
+        Dictionary<string, string> own = Enclosure(content) is { } box ? Style(box) : [];
+
+        string? Stated(string name) => own.GetValueOrDefault(name) ?? shape.GetValueOrDefault(name);
+
+        if (Stated("layout-flow")?.StartsWith("vertical", StringComparison.OrdinalIgnoreCase) != true)
+            return CellTextDirection.LeftToRight;
+
+        return Stated("mso-layout-flow-alt")?.ToLowerInvariant() switch
+        {
+            "bottom-to-top" => CellTextDirection.BottomToTopLeftToRight,
+            "horizontal-ideographic" => CellTextDirection.LeftToRight,
+            _ => CellTextDirection.TopToBottomRightToLeft,
+        };
+    }
 
     /// <summary>The declarations of a VML shape's <c>style</c> attribute, lower-cased and trimmed.</summary>
     private static Dictionary<string, string> Style(XElement shape)

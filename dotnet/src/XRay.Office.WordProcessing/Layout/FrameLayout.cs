@@ -683,7 +683,7 @@ public static class FrameLayout
         PageFrame frame, bool collapsesSpacing = false, bool addsCellLineSpacing = false)
     {
         ArgumentNullException.ThrowIfNull(frame);
-        if (!frame.GrowsToContent) return frame;
+        if (!frame.GrowsToContent || frame.TextDirection != CellTextDirection.LeftToRight) return frame;
 
         Length insets = frame.Padding.Top + frame.Padding.Bottom;
         Length width = frame.Size.Width - frame.Padding.Left - frame.Padding.Right;
@@ -1545,12 +1545,18 @@ internal sealed class FrameResolution
 
         DocRect inside = area.Deflate(frame.Padding);
 
-        PlacedFlow? flow = FlowLayouter.LayOut(
-            frame.Blocks,
-            inside,
-            Length.Zero,
-            collapsesSpacing: collapsesSpacing,
-            addsCellLineSpacing: addsCellLineSpacing);
+        // Text that runs up or down the page is laid out lying down about the same middle, where
+        // `PageDrawing` turns it.
+        if (frame.TextDirection != CellTextDirection.LeftToRight)
+        {
+            inside = new DocRect(
+                inside.X + ((inside.Width - inside.Height) / 2),
+                inside.Y + ((inside.Height - inside.Width) / 2),
+                inside.Height,
+                inside.Width);
+        }
+
+        PlacedFlow? flow = FrameLayout.LayOutContent(frame.Blocks, inside, collapsesSpacing, addsCellLineSpacing);
 
         if (flow is not null && frame.HasFixedHeight) flow = FlowLayouter.Truncated(flow, inside.Height);
 

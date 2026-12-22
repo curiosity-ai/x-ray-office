@@ -435,21 +435,32 @@ public static class PageDrawing
         // that fits is not clipped and neither is an autofitting one — `a:spAutoFit` measured as
         // never clipped, `a:normAutofit` measured as not shrinking and behaving as `a:noAutofit`.
         DocRect inside = frame.Area.Deflate(frame.Frame.Padding);
+        bool runsDown = frame.Frame.TextDirection != CellTextDirection.LeftToRight;
         bool clips = frame.Frame.HasFixedHeight
                      && frame.Content is { } overflowing
-                     && FlowLayouter.Extent(overflowing) > inside.Height;
+                     && FlowLayouter.Extent(overflowing) > (runsDown ? inside.Width : inside.Height);
 
         if (clips)
         {
             sink.Save();
-            sink.ClipPath(GraphicsPath.Rectangle(
-                new DocRect(frame.Area.X, inside.Y, frame.Area.Width, inside.Height)));
+            sink.ClipPath(GraphicsPath.Rectangle(runsDown
+                ? new DocRect(inside.X, frame.Area.Y, inside.Width, frame.Area.Height)
+                : new DocRect(frame.Area.X, inside.Y, frame.Area.Width, inside.Height)));
         }
+
+        AffineTransform? direction = Turn(inside, frame.Frame.TextDirection switch
+        {
+            CellTextDirection.BottomToTopLeftToRight => -90,
+            CellTextDirection.TopToBottomRightToLeft => 90,
+            _ => 0,
+        });
 
         try
         {
             Turned(sink, text);
+            Turned(sink, direction);
             DrawFlow(frame.Content, sink, frame.Frame.Fill ?? default);
+            Upright(sink, direction);
             Upright(sink, text);
         }
         finally

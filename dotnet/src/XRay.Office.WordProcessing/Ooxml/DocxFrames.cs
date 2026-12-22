@@ -352,6 +352,7 @@ internal static class DocxFrames
             Size = new DocSize(width, height),
             RotationDegrees = Rotation(shapeProperties),
             TextRotationDegrees = TextRotation(placed, Rotation(shapeProperties)),
+            TextDirection = TextDirection(placed),
             Fill = paint.Fill,
             Gradient = paint.Gradient,
             BorderColour = paint.Line,
@@ -901,6 +902,7 @@ internal static class DocxFrames
             // of its own beyond the child transform, which is a scale and a translation.
             RotationDegrees = rotation,
             TextRotationDegrees = TextRotation(shape, stated),
+            TextDirection = TextDirection(shape),
             Fill = paint.Fill,
             Gradient = paint.Gradient,
             BorderColour = paint.Line,
@@ -1523,6 +1525,16 @@ internal static class DocxFrames
     /// group's leaf carries its own.
     /// </remarks>
     private static XElement? BodyProperties(XElement shape) => Descendant(shape, "bodyPr");
+
+    /// <summary>Which way a shape's text runs — <c>wps:bodyPr/@vert</c>.</summary>
+    /// <remarks>Stacked upright letters are read as horizontal text.</remarks>
+    private static CellTextDirection TextDirection(XElement shape)
+        => BodyProperties(shape)?.Attribute("vert")?.Value switch
+        {
+            "vert270" => CellTextDirection.BottomToTopLeftToRight,
+            "vert" or "eaVert" or "mongolianVert" => CellTextDirection.TopToBottomRightToLeft,
+            _ => CellTextDirection.LeftToRight,
+        };
 
     /// <summary>
     /// The distance between a text box's edge and its text, from <c>wps:bodyPr</c>.
