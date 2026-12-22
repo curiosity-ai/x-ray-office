@@ -239,10 +239,16 @@ public sealed class DrawingTableStyle
             resolved = Apply(resolved, (band & 1) != 0 ? "band2H" : "band1H", theme, matrix);
         }
 
-        if (row == 0 && column == 0) resolved = Apply(resolved, "nwCell", theme, matrix);
-        if (row == lastRow && column == 0) resolved = Apply(resolved, "swCell", theme, matrix);
-        if (row == 0 && column == lastColumn) resolved = Apply(resolved, "neCell", theme, matrix);
-        if (row == lastRow && column == lastColumn)
+        // A corner part belongs to the crossing of a special row and a special column, so it needs
+        // both of them switched on. LibreOffice 27.2 (6e445abec29, tdf#173410); 26.8 applies it to
+        // the corner cell of every table naming the style.
+        if (options.FirstRow && options.FirstColumn && row == 0 && column == 0)
+            resolved = Apply(resolved, "nwCell", theme, matrix);
+        if (options.LastRow && options.FirstColumn && row == lastRow && column == 0)
+            resolved = Apply(resolved, "swCell", theme, matrix);
+        if (options.FirstRow && options.LastColumn && row == 0 && column == lastColumn)
+            resolved = Apply(resolved, "neCell", theme, matrix);
+        if (options.LastRow && options.LastColumn && row == lastRow && column == lastColumn)
             resolved = Apply(resolved, "seCell", theme, matrix);
 
         if (options.BandColumn && InBody(options, row, lastRow, column, lastColumn))
