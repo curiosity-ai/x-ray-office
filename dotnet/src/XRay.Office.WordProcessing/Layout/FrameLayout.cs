@@ -690,8 +690,13 @@ public static class FrameLayout
 
         Length inside = frame.Blocks.Count == 0 || width <= Length.Zero
             ? Length.Zero
-            : FlowLayouter.HeightOf(
-                frame.Blocks, width, 0, collapsesSpacing, addsCellLineSpacing);
+            : LayOutContent(
+                    frame.Blocks,
+                    new DocRect(Length.Zero, Length.Zero, width, Length.Zero),
+                    collapsesSpacing,
+                    addsCellLineSpacing) is { } flow
+                ? FlowLayouter.Extent(flow)
+                : Length.Zero;
 
         inside = Length.Max(inside, (frame.HeightFloor ?? frame.Size.Height) - insets);
         inside = Length.Max(inside, MinimumFlyHeight);
@@ -701,6 +706,78 @@ public static class FrameLayout
         return height == frame.Size.Height
             ? frame
             : frame with { Size = new DocSize(frame.Size.Width, height) };
+    }
+
+    /// <summary>
+    /// A frame's own text, clear of the frames anchored in it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A picture with its caption is the case: one paragraph in a text frame, holding the picture and the
+    /// words that go below it. Laid out without the picture the words are drawn first and the picture
+    /// over them. So the text is laid out once to learn where each anchor is, and again around what hangs
+    /// there; the third time is for an anchor the second moved.
+    /// </para>
+    /// <para>
+    /// Only an object placed against its paragraph is seen. One placed against the page is not known
+    /// here, where the frame itself has no place yet.
+    /// </para>
+    /// </remarks>
+    internal static PlacedFlow? LayOutContent(
+        IReadOnlyList<PageBlock> blocks, DocRect inside, bool collapsesSpacing, bool addsCellLineSpacing)
+    {
+        PlacedFlow? flow = Pass(null);
+
+        bool Wraps(PageFrame frame)
+            => frame.Anchor != FrameAnchor.AsCharacter
+               && frame.Wrap != TextWrap.Through
+               && frame.VerticalOrigin is FrameVerticalOrigin.Paragraph or FrameVerticalOrigin.Line
+               && frame.HorizontalOrigin is FrameHorizontalOrigin.Column
+                   or FrameHorizontalOrigin.Paragraph or FrameHorizontalOrigin.Character;
+
+        if (flow is null
+            || !blocks.Any(block => block is PageParagraph { Frames.Count: > 0 } anchor && anchor.Frames.Any(Wraps)))
+        {
+            return flow;
+        }
+
+        for (int pass = 0; pass < 2 && flow is not null; pass++)
+        {
+            Dictionary<PageParagraph, IReadOnlyList<WrapObstacle>> own = new(ReferenceEqualityComparer.Instance);
+
+            foreach (PlacedLine line in flow.Lines)
+            {
+                if (!line.StartsParagraph || flow.Blocks[line.ParagraphIndex] is not PageParagraph anchor) continue;
+
+                List<WrapObstacle> list = [];
+                foreach (PageFrame frame in anchor.Frames.Where(Wraps))
+                {
+                    DocRect area = Place(
+                        frame,
+                        PageGeometry.Letter,
+                        inside,
+                        inside.Y + line.ParagraphTop,
+                        anchorLineTop: inside.Y + line.Top,
+                        capturesOnPage: false);
+                    list.Add(new WrapObstacle(FrameResolution.Widened(area, frame.Spacing), frame.Wrap));
+                }
+
+                if (list.Count > 0) own[anchor] = list;
+            }
+
+            flow = Pass(new AnchoredObstacles(own.GetValueOrDefault, new DocPoint(inside.X, inside.Y)));
+        }
+
+        return flow;
+
+        PlacedFlow? Pass(AnchoredObstacles? anchored)
+            => FlowLayouter.LayOut(
+                blocks,
+                inside,
+                Length.Zero,
+                collapsesSpacing: collapsesSpacing,
+                addsCellLineSpacing: addsCellLineSpacing,
+                anchored: anchored);
     }
 
     /// <summary>
@@ -1437,7 +1514,7 @@ internal sealed class FrameResolution
     /// margin, and one 11 pt line is 269 twips against the margin's 283 — so the spacing widens the hole
     /// rather than moving the frame, which stays where its border is drawn.
     /// </remarks>
-    private static DocRect Widened(DocRect area, Margins spacing)
+    internal static DocRect Widened(DocRect area, Margins spacing)
         => new(
             area.X - spacing.Left,
             area.Y - spacing.Top,
