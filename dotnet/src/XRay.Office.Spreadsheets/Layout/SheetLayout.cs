@@ -493,19 +493,7 @@ public sealed class SheetLayout
     /// <param name="column">The zero-based column.</param>
     public bool IsMerged(int row, int column)
     {
-        _index ??= BuildIndex();
-        if (_merges is not { Count: > 0 } merges) return false;
-
-        foreach (SheetRange merge in merges)
-        {
-            if (row >= merge.FirstRow && row <= merge.LastRow
-                && column >= merge.FirstColumn && column <= merge.LastColumn)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return Merges.Covering(row, column) is not null;
     }
 
     /// <summary>

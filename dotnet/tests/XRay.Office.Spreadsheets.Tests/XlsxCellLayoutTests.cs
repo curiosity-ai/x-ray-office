@@ -1,0 +1,62 @@
+using XRay.Office.Core.Geometry;
+using XRay.Office.Core.Graphics;
+using XRay.Office.Spreadsheets.Layout;
+using XRay.Office.TestKit;
+using Shouldly;
+
+namespace XRay.Office.Spreadsheets.Tests;
+
+/// <summary>How a worksheet's cells are laid out over their neighbours and in their rows.</summary>
+public class XlsxCellLayoutTests
+{
+    /// <summary>The formats: 1 centred across, 2 plain with a right border, 3 superscript, 4 subscript.</summary>
+    private const string Styles =
+        "<fonts count=\"3\"><font><sz val=\"20\"/><name val=\"Liberation Sans\"/></font>"
+        + "<font><vertAlign val=\"superscript\"/><sz val=\"20\"/><name val=\"Liberation Sans\"/></font>"
+        + "<font><vertAlign val=\"subscript\"/><sz val=\"20\"/><name val=\"Liberation Sans\"/></font></fonts>"
+        + "<fills count=\"1\"><fill><patternFill patternType=\"none\"/></fill></fills>"
+        + "<borders count=\"2\"><border/><border><right style=\"thin\"/></border></borders>"
+        + "<cellXfs count=\"5\"><xf/>"
+        + "<xf applyAlignment=\"1\"><alignment horizontal=\"centerContinuous\"/></xf>"
+        + "<xf borderId=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"centerContinuous\"/></xf>"
+        + "<xf fontId=\"1\" applyFont=\"1\"/><xf fontId=\"2\" applyFont=\"1\"/></cellXfs>";
+
+    private static SpreadsheetPages Read(string body)
+        => new SyntheticWorkbook { Styles = Styles }.Sheet("One", body).Read();
+
+    private static string Text(string reference, string text, int style = 0)
+        => $"<c r=\"{reference}\" s=\"{style}\" t=\"str\"><v>{text}</v></c>";
+
+    private static DrawnGlyphRun Run(DrawnPage page, string text)
+        => page.Runs.Single(run => run.Text == text);
+
+    [Fact]
+    public void ATextCentredAcrossASelectionIsCentredOverItsEmptyCells()
+    {
+        const string Columns = "<cols><col min=\"1\" max=\"4\" width=\"8\" customWidth=\"1\"/></cols>";
+
+        SpreadsheetPages pages = Read(
+            Columns + "<sheetData><row r=\"1\">" + Text("A1", "ab", 1) + "<c r=\"B1\" s=\"1\"/><c r=\"C1\" s=\"2\"/>"
+            + Text("D1", "x") + "</row></sheetData>");
+        DrawnPage page = pages.Drawn();
+
+        // D starts three columns in, so the middle of the three is half way to it.
+        DrawnGlyphRun text = Run(page, "ab");
+        double left = Run(Read(Columns + "<sheetData><row r=\"1\">" + Text("A1", "x") + "</row></sheetData>").Drawn(), "x")
+            .Origin.X.Points;
+        double across = Run(page, "x").Origin.X.Points - left;
+        ((text.Origin.X + (text.Width / 2)).Points - left).ShouldBe(across / 2, 2);
+
+        // The block's right border is its last cell's.
+        pages.Sheets[0].Formatting.At(0, 0).Borders.Right.IsNone.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ACellThatDoesNotStateTheAlignmentEndsTheSelection()
+    {
+        SpreadsheetPages pages = Read(
+            "<sheetData><row r=\"1\">" + Text("A1", "ab", 1) + "<c r=\"C1\" s=\"1\"/></row></sheetData>");
+
+        pages.Sheets[0].IsMerged(0, 0).ShouldBeFalse();
+    }
+}

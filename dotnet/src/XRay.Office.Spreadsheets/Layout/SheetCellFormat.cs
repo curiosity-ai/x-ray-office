@@ -111,6 +111,12 @@ public enum SheetUnderline
 public sealed record SheetCellFormat
 {
     /// <summary>
+    /// Whether the cell is laid out over the empty cells after it that say the same: Excel's "centre
+    /// across selection", and its "fill".
+    /// </summary>
+    public bool SpansEmptyCells { get; init; }
+
+    /// <summary>
     /// What a cell that states nothing is drawn in.
     /// </summary>
     /// <remarks>

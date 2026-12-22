@@ -1295,12 +1295,13 @@ internal sealed class XlsWorkbookReader
         // Before the layout is built, because the transfer reads the range's own cells and the
         // decoration path will only ever ask about its origin afterwards.
         SheetFormatting formatting = _sheetDecoration.Resolve(_decoration);
-        XlsMergedBorders.Apply(formatting, builder.StatedMerges);
+        SheetCellFormats formats = BuildFormats(builder);
+        IReadOnlyList<SheetRange> merges = SheetAcrossSelection.Join(table, formats, builder.StatedMerges);
+        SheetMergedBorders.Apply(formatting, merges);
 
         // After the cells and after the stated decoration, because a rule is evaluated against
         // the sheet's values and its fill is laid over the cell's own. The font half comes back
         // as a differential overlay on the text formats, exactly as the OOXML path does it.
-        SheetCellFormats formats = BuildFormats(builder);
         if (!_conditionalFormats.IsEmpty)
         {
             // `Resolve` answers the shared `SheetFormatting.Empty` for a sheet that states no
@@ -1323,7 +1324,7 @@ internal sealed class XlsWorkbookReader
             Setup = _page.ToSetup(),
             Grid = grid,
             Cells = table,
-            StatedMerges = builder.StatedMerges,
+            StatedMerges = merges,
             HyperlinkRanges = builder.HyperlinkRanges,
             Formatting = formatting,
             Formats = formats,

@@ -968,19 +968,7 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
     /// walks back need to know where to stop and which axes are covered at all — Calc reads the
     /// same two facts off <c>ATTR_MERGE_FLAG</c>'s <c>ScMF::Hor</c> and <c>ScMF::Ver</c> bits.
     /// </remarks>
-    private SheetRange? MergeOver(int row, int column)
-    {
-        foreach (SheetRange merge in sheet.MergedRanges)
-        {
-            if (row >= merge.FirstRow && row <= merge.LastRow
-                && column >= merge.FirstColumn && column <= merge.LastColumn)
-            {
-                return merge;
-            }
-        }
-
-        return null;
-    }
+    private SheetRange? MergeOver(int row, int column) => sheet.Merges.Covering(row, column);
 
     private void DrawCell(
         string text,
@@ -1013,6 +1001,13 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
     {
         Length width = column.Width;
         int span = Math.Max(1, cell.ColumnSpan);
+        if (span == 1 && sheet.Merges.Covering(cell.Row, cell.Column) is { } merge
+            && merge.FirstRow == cell.Row && merge.FirstColumn == cell.Column)
+        {
+            // A block the cell does not state itself: see `SheetAcrossSelection`.
+            span = merge.ColumnCount;
+        }
+
         for (int at = 1; at < span; at++)
         {
             width += SheetDeviceUnits.Snap(

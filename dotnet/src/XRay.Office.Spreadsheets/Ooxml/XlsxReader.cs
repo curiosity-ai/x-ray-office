@@ -160,6 +160,10 @@ public static class XlsxReader
                         file.LoadPivotTables(entry), formatting, formats, cellFormats.StyleDefault,
                         pivotDifferences);
 
+                IReadOnlyList<SheetRange> merges =
+                    SheetAcrossSelection.Join(table, formats, XlsxSheetReader.ReadMerges(worksheet));
+                SheetMergedBorders.Apply(formatting, merges);
+
                 // A table's style is stated by no cell either, and goes under what the cells state.
                 List<SheetTableStyle> tables = tableStyles.For(file.LoadTables(entry), worksheet);
                 if (tables.Count > 0)
@@ -195,7 +199,7 @@ public static class XlsxReader
                     Setup = setup,
                     Grid = grid,
                     Cells = table,
-                    StatedMerges = XlsxSheetReader.ReadMerges(worksheet),
+                    StatedMerges = merges,
                     HyperlinkRanges = XlsxSheetReader.ReadHyperlinks(worksheet),
                     ConditionalRanges = XlsxSheetReader.ReadConditionalRanges(worksheet),
                     Formatting = formatting,

@@ -307,7 +307,8 @@ internal static class XlsxCellFormats
         bool Shrinks,
         int Indent,
         int Rotation,
-        bool Stacked);
+        bool Stacked,
+        bool Spans = false);
 
     private readonly record struct Font(
         string? Family, Length Size, int Weight, bool Italic, Colour Colour, bool HasColour,
@@ -348,7 +349,8 @@ internal static class XlsxCellFormats
             Xlsx.Flag(alignment, "shrinkToFit"),
             Xlsx.Integer(alignment, "indent") ?? 0,
             rotation,
-            rotation == 255);
+            rotation == 255,
+            Xlsx.Attribute(alignment, "horizontal") is "centerContinuous" or "fill");
     }
 
     private static SheetHorizontalAlignment Horizontal(string? value) => value switch
@@ -541,6 +543,7 @@ internal static class XlsxCellFormats
             IsStruckThrough = font.Strike,
             Colour = font.HasColour ? font.Colour : Colour.Black,
             Horizontal = alignment.Horizontal,
+            SpansEmptyCells = alignment.Spans,
             Vertical = alignment.Vertical,
             Wraps = alignment.Wraps,
             ShrinksToFit = alignment.Shrinks,
