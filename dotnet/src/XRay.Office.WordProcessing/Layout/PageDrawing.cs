@@ -381,6 +381,8 @@ public static class PageDrawing
 
         (GraphicsPath? filled, GraphicsPath? stroked) = Outlines(frame);
 
+        if (frame.Frame.Shadow is { } shadow) DrawShadow(frame, shadow, filled, stroked, shape, sink);
+
         // A glow under the shape, and a soft edge in place of its fill, picture and border. See
         // `FrameEffects`.
         bool softened = FrameEffects.Draw(
@@ -469,6 +471,51 @@ public static class PageDrawing
         }
 
         if (!softened) DrawFrameBorder(frame, stroked, shape, sink);
+    }
+
+    /// <summary>Draws the shape again in its shadow's colour, moved by the shadow's offset.</summary>
+    /// <remarks>
+    /// Every colour is replaced and every alpha kept, as <c>ShadowPrimitive2D</c>'s
+    /// <c>BColorModifier_replace</c> does, so an unfilled shape casts its outline alone. A picture casts its
+    /// rectangle, which is what a Writer graphic's <c>SvxShadowItem</c> is.
+    /// </remarks>
+    private static void DrawShadow(
+        PlacedFrame frame, FrameShadow shadow, GraphicsPath? filled, GraphicsPath? stroked,
+        AffineTransform? shape, IDrawingSink sink)
+    {
+        if (shadow.Opacity <= 0) return;
+
+        PageFrame caster = frame.Frame;
+        bool isPicture = caster.Image is not null || caster.Vector is not null || caster.Chart is not null;
+        PlacedFrame cast = frame with
+        {
+            Frame = caster with
+            {
+                Fill = isPicture ? shadow.Colour
+                    : caster.Fill is { } fill ? shadow.Colour.WithAlpha(fill.A) : null,
+                Gradient = isPicture || caster.Gradient is not { } ramp
+                    ? null
+                    : ramp with { Stops = [.. ramp.Stops.Select(stop => stop with { Colour = shadow.Colour.WithAlpha(stop.Colour.A) })] },
+                BorderColour = caster.BorderColour is { } border ? shadow.Colour.WithAlpha(border.A) : null,
+                Image = null,
+                Vector = null,
+                Chart = null,
+            },
+        };
+
+        sink.Save();
+        sink.Transform(AffineTransform.Translation(shadow.Offset.X.Emu, shadow.Offset.Y.Emu));
+        if (shadow.Opacity < 1) sink.BeginTransparencyGroup(shadow.Opacity);
+        try
+        {
+            DrawInk(cast, filled, shape, sink);
+            DrawFrameBorder(cast, stroked, shape, sink);
+        }
+        finally
+        {
+            if (shadow.Opacity < 1) sink.EndTransparencyGroup();
+            sink.Restore();
+        }
     }
 
     /// <summary>A frame's fill and its picture or chart, in its turned space.</summary>

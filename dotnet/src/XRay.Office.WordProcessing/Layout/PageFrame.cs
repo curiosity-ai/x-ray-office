@@ -886,6 +886,9 @@ public sealed record PageFrame
     /// <summary>The glow around the shape, or null when it has none. See <see cref="ShapeEffects"/>.</summary>
     public ShapeGlow? Glow { get; init; }
 
+    /// <summary>The shadow the shape casts, or null when it casts none.</summary>
+    public FrameShadow? Shadow { get; init; }
+
     /// <summary>The soft edge the shape fades out over, or null when it has none.</summary>
     public ShapeSoftEdge? SoftEdge { get; init; }
 
@@ -1275,6 +1278,16 @@ public sealed record PageFrame
     /// <summary>What the frame was called in the document, for diagnostics.</summary>
     public string? Name { get; init; }
 }
+
+/// <summary>A drop shadow: the shape again, moved, in one colour, behind itself.</summary>
+/// <remarks>
+/// Drawn with a hard edge whatever blur the file states, and never with the shape's text: Writer keeps
+/// the text of a shape in a frame of its own, which casts nothing.
+/// </remarks>
+/// <param name="Offset">How far it is moved, on the page rather than in the shape's turned space.</param>
+/// <param name="Colour">Its one colour, opaque.</param>
+/// <param name="Opacity">How opaque the whole of it is, from 0 to 1.</param>
+public readonly record struct FrameShadow(DocPoint Offset, Colour Colour, double Opacity);
 
 /// <summary>
 /// A frame after it has been given a rectangle on a page.

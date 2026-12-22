@@ -369,6 +369,7 @@ internal static class DocxFrames
             MirrorsOutlineDown = down,
             Glow = Glow(placed, shapeProperties, context),
             SoftEdge = SoftEdge(placed, shapeProperties),
+            Shadow = Shadow(shapeProperties, context),
             FillOutline = fillOutline,
             StrokeOutline = strokeOutline,
             IsLine = isLine,
@@ -413,6 +414,36 @@ internal static class DocxFrames
         => DrawingEffects.Glow(properties is null ? null : Child(properties, "effectLst"), context.Theme) is { } glow
             ? new ShapeGlow(glow.Colour, glow.Radius, AppliesEffectsTwice(placed, properties))
             : null;
+
+    /// <summary>
+    /// The drop shadow a shape or a picture states in its <c>a:effectLst</c>, or takes from the theme by its
+    /// <c>wps:style/a:effectRef</c>.
+    /// </summary>
+    /// <remarks>
+    /// A picture that is neither turned nor a shape becomes a Writer graphic, whose shadow moves as far
+    /// across as down: <c>GraphicImport.cxx</c>:1773-1801 takes the average of the two distances.
+    /// </remarks>
+    private static FrameShadow? Shadow(XElement? properties, DocxFrameContext context)
+    {
+        if (properties is null) return null;
+
+        XElement? style = properties.Parent?.Elements().FirstOrDefault(child => child.Name.LocalName == "style");
+        DrawingShadow? stated = DrawingEffects.OuterShadow(Child(properties, "effectLst"), context.Theme)
+            ?? DrawingEffects.OuterShadow(DrawingEffects.ThemeEffects(context.Styles, style), context.Theme);
+        if (stated is not { } shadow) return null;
+
+        DocPoint offset = new(shadow.OffsetX, shadow.OffsetY);
+        if (properties.Parent?.Name.LocalName == "pic" && Rotation(properties) == 0)
+        {
+            Length mean = (Abs(offset.X) + Abs(offset.Y)) / 2;
+            offset = new DocPoint(
+                offset.X > Length.Zero ? mean : -mean, offset.Y > Length.Zero ? mean : -mean);
+        }
+
+        return new FrameShadow(offset, shadow.Colour, shadow.Opacity);
+
+        static Length Abs(Length value) => value < Length.Zero ? -value : value;
+    }
 
     /// <summary>A shape's or a picture's soft edge, as <see cref="Glow"/>.</summary>
     private static ShapeSoftEdge? SoftEdge(XElement placed, XElement? properties)
@@ -897,6 +928,7 @@ internal static class DocxFrames
             StrokeOutline = strokeOutline,
             MirrorsOutlineAcross = across,
             MirrorsOutlineDown = down,
+            Shadow = Shadow(properties, context),
 
             // The member's own, not the envelope's: a group states one rotation per shape and none
             // of its own beyond the child transform, which is a scale and a translation.
