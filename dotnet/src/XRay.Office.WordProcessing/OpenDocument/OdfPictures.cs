@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using XRay.Office.Core.Formats;
 using XRay.Office.Containers;
 using XRay.Office.Core.Charts;
 using XRay.Office.Core.Diagnostics;
@@ -157,7 +158,7 @@ public sealed class OdfPictures
     /// Decodes base64 that may be laid out across lines, or null when it is not base64 at all.
     /// </summary>
     /// <remarks>
-    /// <c>Convert.FromBase64String</c> already tolerates the white space an XML pretty-printer inserts,
+    /// <see cref="Base64Text"/> already tolerates the white space an XML pretty-printer inserts,
     /// so the only thing left to do is to turn its exception into the null this library's leniency rule
     /// wants. A picture that will not decode is a document defect, not a reason to fail the read.
     /// </remarks>
@@ -165,7 +166,7 @@ public sealed class OdfPictures
     {
         try
         {
-            return Convert.FromBase64String(text);
+            return Base64Text.Decode(text);
         }
         catch (FormatException)
         {

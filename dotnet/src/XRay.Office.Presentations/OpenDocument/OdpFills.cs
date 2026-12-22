@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Xml.Linq;
+using XRay.Office.Core.Formats;
 using XRay.Office.Containers;
 using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
@@ -157,7 +158,7 @@ internal sealed class OdpFills
         {
             try
             {
-                byte[] bytes = Convert.FromBase64String(inline.Value);
+                byte[] bytes = Base64Text.Decode(inline.Value);
                 return bytes.Length == 0
                     ? null
                     : (bytes, Attribute(element, OdfNamespaces.Draw, "mime-type"), true);
