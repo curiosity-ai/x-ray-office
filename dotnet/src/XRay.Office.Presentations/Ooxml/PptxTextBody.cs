@@ -820,7 +820,15 @@ internal static class PptxTextBody
         // OpenSymbol glyph holding the same picture, which needs the slot and the face together.
         // Everything else is collapsed to U+2022 here, which is what the whole of this method's
         // input used to arrive already collapsed to.
-        bool recodeable = symbolFont && SymbolFontRecode.IsRecodeable(typeface);
+        //
+        // `Symbol` keeps it with any charset. The charset decides whether a request reaches
+        // fontconfig, and fontconfig's own rule sends that one name to OpenSymbol, so the slot is
+        // recoded either way; `Wingdings 3` without a charset is not. A character that is no slot
+        // of the face, an ordinary bullet above all, stays as it is stated.
+        bool recodeable = symbolFont
+            ? SymbolFontRecode.IsRecodeable(typeface)
+            : isSymbol && SymbolFontRecode.IsAliasedToSubstitute(typeface)
+                       && text.Length == 1 && SymbolFontRecode.TryRecode(typeface, text[0], out _);
         string symbolised = symbolFont ? Symbolised(text) : text;
 
         return new SlideMarker(
