@@ -126,8 +126,10 @@ internal static class XlsxCellDecoration
 
             foreach (XElement cell in Xlsx.Children(row, "c"))
             {
-                int handle = Handle(Xlsx.Integer(cell, "s"));
-                if (handle == 0) continue;
+                // A cell that names a format has that one and not its column's or its row's, one that
+                // paints nothing included. A cell naming none keeps theirs, as in Calc.
+                if (Xlsx.Integer(cell, "s") is not { } style) continue;
+                int handle = Handle(style);
 
                 if (Xlsx.TryParseCellReference(Xlsx.Attribute(cell, "r"), out int column, out int at))
                     formatting.SetCell(at, column, handle);

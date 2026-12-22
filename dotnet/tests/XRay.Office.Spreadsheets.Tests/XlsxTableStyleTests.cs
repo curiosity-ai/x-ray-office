@@ -90,6 +90,31 @@ public class XlsxTableStyleTests
     }
 
     [Fact]
+    public void ACellStatingNoFillIsNotFilledByItsColumn()
+    {
+        const string styles =
+            "<fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>"
+            + "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill>"
+            + "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFF0000\"/></patternFill></fill></fills>"
+            + "<borders count=\"1\"><border/></borders>"
+            + "<cellXfs count=\"2\"><xf fontId=\"0\" fillId=\"0\" borderId=\"0\"/>"
+            + "<xf fontId=\"0\" fillId=\"1\" borderId=\"0\" applyFill=\"1\"/></cellXfs>";
+        SheetLayout sheet = new SyntheticWorkbook { Styles = styles }
+            .Sheet("One",
+                "<cols><col min=\"2\" max=\"3\" width=\"9\" style=\"1\"/></cols>"
+                + "<sheetData><row r=\"2\"><c r=\"B2\" s=\"0\" t=\"str\"><v>a</v></c></row>"
+                + "<row r=\"9\"><c r=\"B9\" s=\"0\" t=\"str\"><v>b</v></c></row></sheetData>",
+                [SyntheticWorkbook.Table("B2:C6", "TableStyleMedium2")])
+            .Read().Sheets[0];
+
+        Fill(sheet, 1, 1).ShouldBe("#4F81BD");
+        Fill(sheet, 8, 1).ShouldBeNull();
+
+        // A cell that is not there has its column's.
+        Fill(sheet, 8, 2).ShouldBe("#FF0000");
+    }
+
+    [Fact]
     public void AWorkbooksOwnStyleIsReadFromItsDifferences()
     {
         const string styles =
