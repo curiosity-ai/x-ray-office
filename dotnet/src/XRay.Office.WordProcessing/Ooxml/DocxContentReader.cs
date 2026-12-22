@@ -351,8 +351,10 @@ public sealed partial class DocxContentReader
         }
 
         if (numId is null or "0") return (null, null);
+        if (WordNumbering.LevelOf(level) is not { } listed) return (null, null);
 
-        string? marker = _numbering.Advance(numId, Math.Clamp(level, 0, WordNumbering.LevelCount - 1));
+        level = listed;
+        string? marker = _numbering.Advance(numId, level);
         return (headingLevel is null ? level : null, marker);
     }
 
