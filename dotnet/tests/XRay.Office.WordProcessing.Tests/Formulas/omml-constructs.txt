@@ -1,0 +1,163 @@
+x	<m:r><m:t xml:space="preserve">x</m:t></m:r>	x
+abc	<m:r><m:t xml:space="preserve">abc</m:t></m:r>	abc
+num	<m:r><m:t xml:space="preserve">123</m:t></m:r>	123
+expr	<m:r><m:t xml:space="preserve">a+b=c</m:t></m:r>	a"+"b"="c
+neg	<m:r><m:t xml:space="preserve">-4x</m:t></m:r>	"-"4x
+gt	<m:r><m:t xml:space="preserve">a≤b≥c≠d×e·f</m:t></m:r>	a≤b≥c≠d×e·f
+greek	<m:r><m:t xml:space="preserve">αβΩπ</m:t></m:r>	αβΩπ
+paren	<m:r><m:t xml:space="preserve">f(x)</m:t></m:r>	f\(x\)
+words	<m:r><m:t xml:space="preserve">a b</m:t></m:r><m:r><m:t xml:space="preserve"> and </m:t></m:r>	a" "b " "and" "
+nor	<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">if x>0</m:t></m:r>	"if x>0"
+styp	<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t xml:space="preserve">sin</m:t></m:r>	sin
+styb	<m:r><m:rPr><m:sty m:val="b"/></m:rPr><m:t xml:space="preserve">B</m:t></m:r>	B
+styi	<m:r><m:rPr><m:sty m:val="i"/></m:rPr><m:t xml:space="preserve">xy</m:t></m:r>	xy
+ds	<m:r><m:rPr><m:scr m:val="double-struck"/></m:rPr><m:t xml:space="preserve">RxN</m:t></m:r>	 setR x setN 
+frak	<m:r><m:rPr><m:scr m:val="fraktur"/></m:rPr><m:t xml:space="preserve">g</m:t></m:r>	g
+mathit	<m:r><m:t xml:space="preserve">𝑎𝑏2</m:t></m:r>	𝑎𝑏2
+col	<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/><w:b/><w:color w:val="FF0000"/><w:sz w:val="40"/></w:rPr><m:t>zq</m:t></m:r>	zq
+frac	<m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f>	{a} over {b}
+fracl	<m:f><m:num><m:r><m:t xml:space="preserve">a+b</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">c</m:t></m:r></m:den></m:f>	{a"+"b} over {c}
+nobar	<m:f><m:fPr><m:type m:val="noBar"/></m:fPr><m:num><m:r><m:t xml:space="preserve">n</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">k</m:t></m:r></m:den></m:f>	binom {n} {k}
+lin	<m:f><m:fPr><m:type m:val="lin"/></m:fPr><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f>	{a} / {b}
+skw	<m:f><m:fPr><m:type m:val="skw"/></m:fPr><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f>	{a} over {b}
+fracfrac	<m:f><m:num><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:num><m:den><m:r><m:t xml:space="preserve">c</m:t></m:r></m:den></m:f>	{{a} over {b}} over {c}
+fracexp	<m:r><m:t xml:space="preserve">y=</m:t></m:r><m:f><m:num><m:r><m:t xml:space="preserve">1</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">2</m:t></m:r></m:den></m:f><m:r><m:t xml:space="preserve">x</m:t></m:r>	y"=" {1} over {2} x
+sub	<m:sSub><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e><m:sub><m:r><m:t xml:space="preserve">1</m:t></m:r></m:sub></m:sSub>	{x} rsub {1}
+sup	<m:sSup><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e><m:sup><m:r><m:t xml:space="preserve">2</m:t></m:r></m:sup></m:sSup>	{x} ^ {2}
+subsup	<m:sSubSup><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e><m:sub><m:r><m:t xml:space="preserve">i</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">2</m:t></m:r></m:sup></m:sSubSup>	{x} rsub {i} rsup {2}
+pre	<m:sPre><m:sub><m:r><m:t xml:space="preserve">1</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">2</m:t></m:r></m:sup><m:e><m:r><m:t xml:space="preserve">X</m:t></m:r></m:e></m:sPre>	{X} lsub {1} lsup {2}
+prime	<m:sSup><m:e><m:r><m:t xml:space="preserve">f</m:t></m:r></m:e><m:sup><m:r><m:t xml:space="preserve">'</m:t></m:r></m:sup></m:sSup>	{f} {'}
+supn	<m:sSup><m:e><m:r><m:t xml:space="preserve">e</m:t></m:r></m:e><m:sup><m:r><m:t xml:space="preserve">-x</m:t></m:r></m:sup></m:sSup>	{e} ^ {"-"x}
+supsup	<m:sSup><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e><m:sup><m:sSup><m:e><m:r><m:t xml:space="preserve">y</m:t></m:r></m:e><m:sup><m:r><m:t xml:space="preserve">z</m:t></m:r></m:sup></m:sSup></m:sup></m:sSup>	{x} ^ {{y} ^ {z}}
+subw	<m:sSub><m:e><m:r><m:t xml:space="preserve">V</m:t></m:r></m:e><m:sub><m:r><m:t xml:space="preserve">max</m:t></m:r></m:sub></m:sSub>	{V} rsub {max}
+fracsub	<m:sSub><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e><m:sub><m:r><m:t xml:space="preserve">i</m:t></m:r></m:sub></m:sSub>	{{a} over {b}} rsub {i}
+sqrt	<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:rad>	sqrt {x}
+sqrtl	<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:r><m:t xml:space="preserve">a+b</m:t></m:r></m:e></m:rad>	sqrt {a"+"b}
+cbrt	<m:rad><m:deg><m:r><m:t xml:space="preserve">3</m:t></m:r></m:deg><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:rad>	nroot {3} {x}
+sqrtfrac	<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:rad>	sqrt {{a} over {b}}
+nroot	<m:rad><m:deg><m:r><m:t xml:space="preserve">n</m:t></m:r></m:deg><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:rad>	nroot {n} {{a} over {b}}
+sum	<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">i=1</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">n</m:t></m:r></m:sup><m:e><m:sSub><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e><m:sub><m:r><m:t xml:space="preserve">i</m:t></m:r></m:sub></m:sSub></m:e></m:nary>	sum from {i"="1} to {n} {{x} rsub {i}}
+sumss	<m:nary><m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="subSup"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">i=1</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">n</m:t></m:r></m:sup><m:e><m:r><m:t xml:space="preserve">i</m:t></m:r></m:e></m:nary>	sum from {i"="1} to {n} {i}
+sumhide	<m:nary><m:naryPr><m:chr m:val="∑"/><m:subHide m:val="1"/><m:supHide m:val="1"/></m:naryPr><m:sub></m:sub><m:sup></m:sup><m:e><m:r><m:t xml:space="preserve">i</m:t></m:r></m:e></m:nary>	sum {i}
+int	<m:nary><m:naryPr></m:naryPr><m:sub><m:r><m:t xml:space="preserve">0</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">∞</m:t></m:r></m:sup><m:e><m:r><m:t xml:space="preserve">f</m:t></m:r></m:e></m:nary>	int from {0} to {∞} {f}
+intu	<m:nary><m:naryPr><m:chr m:val="∫"/><m:limLoc m:val="undOvr"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">a</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">b</m:t></m:r></m:sup><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:nary>	int from {a} to {b} {x}
+iint	<m:nary><m:naryPr><m:chr m:val="∬"/><m:supHide m:val="1"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">D</m:t></m:r></m:sub><m:sup></m:sup><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:nary>	iint from {D} {x}
+iiint	<m:nary><m:naryPr><m:chr m:val="∭"/><m:subHide m:val="1"/><m:supHide m:val="1"/></m:naryPr><m:sub></m:sub><m:sup></m:sup><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:nary>	iiint {x}
+oint	<m:nary><m:naryPr><m:chr m:val="∮"/><m:supHide m:val="1"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">C</m:t></m:r></m:sub><m:sup></m:sup><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:nary>	lint from {C} {x}
+prod	<m:nary><m:naryPr><m:chr m:val="∏"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">i</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">n</m:t></m:r></m:sup><m:e><m:r><m:t xml:space="preserve">i</m:t></m:r></m:e></m:nary>	prod from {i} to {n} {i}
+coprod	<m:nary><m:naryPr><m:chr m:val="∐"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">i</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">n</m:t></m:r></m:sup><m:e><m:r><m:t xml:space="preserve">i</m:t></m:r></m:e></m:nary>	coprod from {i} to {n} {i}
+union	<m:nary><m:naryPr><m:chr m:val="⋃"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">i</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">n</m:t></m:r></m:sup><m:e><m:r><m:t xml:space="preserve">i</m:t></m:r></m:e></m:nary>	 from {i} to {n} {i}
+sumfrac	<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">k</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">n</m:t></m:r></m:sup><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:nary>	sum from {k} to {n} {{a} over {b}}
+intfrac	<m:nary><m:naryPr><m:chr m:val="∫"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">0</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">1</m:t></m:r></m:sup><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:nary>	int from {0} to {1} {{a} over {b}}
+par	<m:d><m:dPr></m:dPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:d>	left (x right )
+parfrac	<m:d><m:dPr></m:dPr><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:d>	left ({a} over {b} right )
+brk	<m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val="]"/></m:dPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:d>	left [x right ]
+brace	<m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val="}"/></m:dPr><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:d>	left lbrace {a} over {b} right rbrace
+cases	<m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val=""/></m:dPr><m:e><m:eqArr><m:e><m:r><m:t xml:space="preserve">a, x>0</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">b</m:t></m:r></m:e></m:eqArr></m:e></m:d>	left lbrace stack { a," "x">"0 # b } right none
+absd	<m:d><m:dPr><m:begChr m:val="|"/><m:endChr m:val="|"/></m:dPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:d>	left lline x right rline
+norm	<m:d><m:dPr><m:begChr m:val="‖"/><m:endChr m:val="‖"/></m:dPr><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:d>	left ldline {a} over {b} right rdline
+ang	<m:d><m:dPr><m:begChr m:val="〈"/><m:endChr m:val="〉"/></m:dPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">y</m:t></m:r></m:e></m:d>	〈x mline y〉
+sep	<m:d><m:dPr></m:dPr><m:e><m:r><m:t xml:space="preserve">a</m:t></m:r></m:e><m:e><m:f><m:num><m:r><m:t xml:space="preserve">b</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">c</m:t></m:r></m:den></m:f></m:e></m:d>	left (a mline {b} over {c} right )
+sepc	<m:d><m:dPr><m:sepChr m:val=","/></m:dPr><m:e><m:r><m:t xml:space="preserve">a</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">b</m:t></m:r></m:e></m:d>	left (a,b right )
+floor	<m:d><m:dPr><m:begChr m:val="⌊"/><m:endChr m:val="⌋"/></m:dPr><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:d>	⌊{a} over {b}⌋
+ceil	<m:d><m:dPr><m:begChr m:val="⌈"/><m:endChr m:val="⌉"/></m:dPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:d>	⌈x⌉
+dbrk	<m:d><m:dPr><m:begChr m:val="⟦"/><m:endChr m:val="⟧"/></m:dPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:d>	left ldbracket x right rdbracket
+nonec	<m:d><m:dPr><m:begChr m:val=""/><m:endChr m:val="|"/></m:dPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:d>	left none x right rline
+mat	<m:d><m:dPr></m:dPr><m:e><m:m><m:mr><m:e><m:r><m:t xml:space="preserve">a</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">b</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t xml:space="preserve">c</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">d</m:t></m:r></m:e></m:mr></m:m></m:e></m:d>	left (matrix {a # b ## c # d} right )
+mat3	<m:m><m:mr><m:e><m:r><m:t xml:space="preserve">1</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">0</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">0</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t xml:space="preserve">0</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">10</m:t></m:r></m:e><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:mr><m:mr><m:e><m:r><m:t xml:space="preserve">0</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">0</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">1</m:t></m:r></m:e></m:mr></m:m>	matrix {1 # 0 # 0 ## 0 # 10 # {a} over {b} ## 0 # 0 # 1}
+eqarr	<m:eqArr><m:e><m:r><m:t xml:space="preserve">x=1</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">y+z=2</m:t></m:r></m:e></m:eqArr>	stack { x"="1 # y"+"z"="2 }
+eqamp	<m:eqArr><m:e><m:r><m:t xml:space="preserve">x&amp;=1</m:t></m:r></m:e><m:e><m:r><m:t xml:space="preserve">y+z&amp;=2</m:t></m:r></m:e></m:eqArr>	stack { x"&""="1 # y"+"z"&""="2 }
+hat	<m:acc><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	widehat {x}
+bara	<m:acc><m:accPr><m:chr m:val="̅"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	overline {x}
+tilde	<m:acc><m:accPr><m:chr m:val="̃"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	widetilde {x}
+vec	<m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	widevec {x}
+vecl	<m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e><m:r><m:t xml:space="preserve">AB</m:t></m:r></m:e></m:acc>	widevec {AB}
+dot	<m:acc><m:accPr><m:chr m:val="̇"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	dot {x}
+ddot	<m:acc><m:accPr><m:chr m:val="̈"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	ddot {x}
+check	<m:acc><m:accPr><m:chr m:val="̌"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	check {x}
+hatl	<m:acc><m:accPr><m:chr m:val="̂"/></m:accPr><m:e><m:r><m:t xml:space="preserve">abc</m:t></m:r></m:e></m:acc>	widehat {abc}
+breve	<m:acc><m:accPr><m:chr m:val="̆"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	breve {x}
+macron	<m:acc><m:accPr><m:chr m:val="̄"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	bar {x}
+dddot	<m:acc><m:accPr><m:chr m:val="⃛"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	dddot {x}
+acute	<m:acc><m:accPr><m:chr m:val="́"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	acute {x}
+grave	<m:acc><m:accPr><m:chr m:val="̀"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	grave {x}
+hatfrac	<m:acc><m:accPr><m:chr m:val="̂"/></m:accPr><m:e><m:f><m:num><m:r><m:t xml:space="preserve">a</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f></m:e></m:acc>	widehat {{a} over {b}}
+lvec	<m:acc><m:accPr><m:chr m:val="⃖"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	wideleftvec {x}
+harp	<m:acc><m:accPr><m:chr m:val="⃑"/></m:accPr><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:acc>	wideharpoon {x}
+bart	<m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e><m:r><m:t xml:space="preserve">xyz</m:t></m:r></m:e></m:bar>	overline {xyz}
+barb	<m:bar><m:barPr><m:pos m:val="bot"/></m:barPr><m:e><m:r><m:t xml:space="preserve">xyz</m:t></m:r></m:e></m:bar>	underline {xyz}
+grpb	<m:groupChr><m:groupChrPr></m:groupChrPr><m:e><m:r><m:t xml:space="preserve">a+b</m:t></m:r></m:e></m:groupChr>	{a"+"b} underbrace {}
+grpt	<m:groupChr><m:groupChrPr><m:chr m:val="⏞"/><m:pos m:val="top"/></m:groupChrPr><m:e><m:r><m:t xml:space="preserve">a+b</m:t></m:r></m:e></m:groupChr>	{a"+"b} overbrace {}
+grpbl	<m:limLow><m:e><m:groupChr><m:groupChrPr><m:chr m:val="⏟"/><m:pos m:val="bot"/></m:groupChrPr><m:e><m:r><m:t xml:space="preserve">a+b</m:t></m:r></m:e></m:groupChr></m:e><m:lim><m:r><m:t xml:space="preserve">n</m:t></m:r></m:lim></m:limLow>	{a"+"b} underbrace {n}
+grptl	<m:limUpp><m:e><m:groupChr><m:groupChrPr><m:chr m:val="⏞"/><m:pos m:val="top"/></m:groupChrPr><m:e><m:r><m:t xml:space="preserve">a+b</m:t></m:r></m:e></m:groupChr></m:e><m:lim><m:r><m:t xml:space="preserve">n</m:t></m:r></m:lim></m:limUpp>	{a"+"b} overbrace {n}
+arrow	<m:groupChr><m:groupChrPr><m:chr m:val="→"/><m:pos m:val="top"/></m:groupChrPr><m:e><m:r><m:t xml:space="preserve">abc</m:t></m:r></m:e></m:groupChr>	{abc} csup {→}
+limf	<m:func><m:fName><m:limLow><m:e><m:r><m:t xml:space="preserve">lim</m:t></m:r></m:e><m:lim><m:r><m:t xml:space="preserve">x→0</m:t></m:r></m:lim></m:limLow></m:fName><m:e><m:r><m:t xml:space="preserve">f</m:t></m:r></m:e></m:func>	lim from {x→0} {f}
+limup	<m:limUpp><m:e><m:r><m:t xml:space="preserve">A</m:t></m:r></m:e><m:lim><m:r><m:t xml:space="preserve">b</m:t></m:r></m:lim></m:limUpp>	A csup {b}
+limlow	<m:limLow><m:e><m:r><m:t xml:space="preserve">max</m:t></m:r></m:e><m:lim><m:r><m:t xml:space="preserve">x</m:t></m:r></m:lim></m:limLow>	max csub {x}
+sin	<m:func><m:fName><m:r><m:t xml:space="preserve">sin</m:t></m:r></m:fName><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:func>	sin {x}
+sinsq	<m:func><m:fName><m:sSup><m:e><m:r><m:t xml:space="preserve">sin</m:t></m:r></m:e><m:sup><m:r><m:t xml:space="preserve">2</m:t></m:r></m:sup></m:sSup></m:fName><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:func>	{sin} ^ {2} {x}
+log	<m:func><m:fName><m:sSub><m:e><m:r><m:t xml:space="preserve">log</m:t></m:r></m:e><m:sub><m:r><m:t xml:space="preserve">2</m:t></m:r></m:sub></m:sSub></m:fName><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:func>	{log} rsub {2} {x}
+sint	<m:r><m:t xml:space="preserve">sin x</m:t></m:r>	sin" "x
+max	<m:func><m:fName><m:r><m:t xml:space="preserve">max</m:t></m:r></m:fName><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e></m:func>	max {x}
+box	<m:box><m:boxPr><m:opEmu m:val="1"/></m:boxPr><m:e><m:r><m:t xml:space="preserve">x+y</m:t></m:r></m:e></m:box>	x"+"y
+bbox	<m:borderBox><m:e><m:r><m:t xml:space="preserve">x+y</m:t></m:r></m:e></m:borderBox>	x"+"y
+strike	<m:borderBox><m:borderBoxPr><m:strikeH m:val="1"/></m:borderBoxPr><m:e><m:r><m:t xml:space="preserve">x+y</m:t></m:r></m:e></m:borderBox>	overstrike {x"+"y}
+phant	<m:phant><m:phantPr><m:show m:val="0"/></m:phantPr><m:e><m:r><m:t xml:space="preserve">x+y</m:t></m:r></m:e></m:phant><m:r><m:t xml:space="preserve">z</m:t></m:r>	z
+empty	<m:f><m:num></m:num><m:den><m:r><m:t xml:space="preserve">b</m:t></m:r></m:den></m:f>	<?> over {b}
+emptysup	<m:sSup><m:e><m:r><m:t xml:space="preserve">x</m:t></m:r></m:e><m:sup></m:sup></m:sSup>	{x} ^ <?>
+euler	<m:sSup><m:e><m:r><m:t xml:space="preserve">e</m:t></m:r></m:e><m:sup><m:r><m:t xml:space="preserve">iπ</m:t></m:r></m:sup></m:sSup><m:r><m:t xml:space="preserve">+1=0</m:t></m:r>	{e} ^ {iπ} "+"1"="0
+quad	<m:r><m:t xml:space="preserve">x=</m:t></m:r><m:f><m:num><m:r><m:t xml:space="preserve">-b±</m:t></m:r><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:sSup><m:e><m:r><m:t xml:space="preserve">b</m:t></m:r></m:e><m:sup><m:r><m:t xml:space="preserve">2</m:t></m:r></m:sup></m:sSup><m:r><m:t xml:space="preserve">-4ac</m:t></m:r></m:e></m:rad></m:num><m:den><m:r><m:t xml:space="preserve">2a</m:t></m:r></m:den></m:f>	x"=" {"-"b± sqrt {{b} ^ {2} "-"4ac}} over {2a}
+dint	<m:nary><m:naryPr><m:chr m:val="∫"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">0</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">1</m:t></m:r></m:sup><m:e><m:nary><m:naryPr><m:chr m:val="∫"/></m:naryPr><m:sub><m:r><m:t xml:space="preserve">0</m:t></m:r></m:sub><m:sup><m:r><m:t xml:space="preserve">x</m:t></m:r></m:sup><m:e><m:r><m:t xml:space="preserve">f(x,y)dxdy</m:t></m:r></m:e></m:nary></m:e></m:nary>	int from {0} to {1} {int from {0} to {x} {f\(x,y\)dxdy}}
+quote	<m:r><m:t xml:space="preserve">"q"</m:t></m:r>	"\""q"\""
+uscore	<m:r><m:t xml:space="preserve">a_b</m:t></m:r>	a"_"b
+pct	<m:r><m:t xml:space="preserve">5%</m:t></m:r>	5"%"
+ident2	<m:r><m:t xml:space="preserve">x2y</m:t></m:r>	x2y
+comma	<m:r><m:t xml:space="preserve">1,234.5</m:t></m:r>	1,234.5
+prim2	<m:r><m:t xml:space="preserve">f′(x)</m:t></m:r>	f′\(x\)
+dots	<m:r><m:t xml:space="preserve">1,…,n</m:t></m:r>	1,…,n
+ldots	<m:r><m:t xml:space="preserve">a⋯b</m:t></m:r>	a⋯b
+colon	<m:r><m:t xml:space="preserve">a:b</m:t></m:r>	a:b
+excl	<m:r><m:t xml:space="preserve">n!</m:t></m:r>	n!
+at	<m:r><m:t xml:space="preserve">a@b</m:t></m:r>	a@b
+arrowr	<m:r><m:t xml:space="preserve">a→b</m:t></m:r>	a→b
+inset	<m:r><m:t xml:space="preserve">x∈R</m:t></m:r>	x∈R
+partial	<m:f><m:num><m:r><m:t xml:space="preserve">∂f</m:t></m:r></m:num><m:den><m:r><m:t xml:space="preserve">∂x</m:t></m:r></m:den></m:f>	{∂f} over {∂x}
+char +	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">+</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a + b
+char -	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">-</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a - b
+char *	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">*</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a * b
+char /	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">/</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a / b
+char =	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">=</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a = b
+char <	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">&lt;</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a < b
+char >	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">&gt;</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a > b
+char ^	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">^</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "^" b
+char _	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">_</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "_" b
+char #	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">#</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "#" b
+char %	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">%</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "%" b
+char &	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">&amp;</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "&" b
+char |	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">|</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "|" b
+char ~	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">~</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "~" b
+char `	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">`</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "`" b
+char !	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">!</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a ! b
+char :	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">:</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a : b
+char ,	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">,</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a , b
+char ;	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">;</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a ; b
+char .	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">.</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a . b
+char ·	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">·</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a · b
+char ×	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">×</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a × b
+char ÷	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">÷</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a ÷ b
+char ±	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">±</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a ± b
+char −	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">−</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a − b
+char ≤	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">≤</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a ≤ b
+char {	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">{</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a \{ b
+char }	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">}</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a \} b
+char (	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">(</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a \( b
+char )	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">)</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a \) b
+char [	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">[</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a \[ b
+char ]	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">]</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a \] b
+char "	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">"</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "\"" b
+char '	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t xml:space="preserve">'</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a ' b
+normal +	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">+</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a + b
+normal -	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">-</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a - b
+normal =	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">=</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a = b
+normal <	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">&lt;</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a < b
+normal &	<m:r><m:t xml:space="preserve">a</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">&amp;</m:t></m:r><m:r><m:t xml:space="preserve">b</m:t></m:r>	a "&" b

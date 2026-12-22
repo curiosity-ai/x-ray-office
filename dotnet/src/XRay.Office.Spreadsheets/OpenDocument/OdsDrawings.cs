@@ -352,10 +352,13 @@ internal static class OdsDrawings
             SheetDrawing chart = drawing with { IsChart = true, Chart = Plot(file, objectFrame) };
 
             // A chart of a kind the engine does not draw falls back to the replacement picture,
-            // which is better than nothing wherever a backend can decode one.
-            if (chart.Chart is not null || image is null) return chart;
+            // which is better than nothing wherever a backend can decode one. So does a formula, which is
+            // laid out only when there is no such picture.
+            if (chart.Chart is not null) return chart;
 
-            (RasterImage? fallback, Lazy<VectorImage>? drawn) = Load(file, image);
+            (RasterImage? fallback, Lazy<VectorImage>? drawn) = image is null ? default : Load(file, image);
+            if (fallback is null && drawn is null && OdfFormula.Draw(frame, file) is { Image: var formula })
+                drawn = new Lazy<VectorImage>(formula);
             return chart with { Image = fallback, Vector = drawn };
         }
 

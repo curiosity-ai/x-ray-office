@@ -6,10 +6,12 @@ using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
 using XRay.Office.Ooxml;
 using XRay.Office.Ooxml.DrawingML;
+using XRay.Office.Ooxml.OfficeMath;
 using XRay.Office.Presentations.Layout;
 using XRay.Office.Text.Fonts;
 using XRay.Office.Text.Layout;
 using XRay.Office.Vector;
+using XRay.Office.Vector.Formulas;
 using XRay.Office.Core.Threading;
 
 namespace XRay.Office.Presentations.Ooxml;
@@ -1664,7 +1666,12 @@ internal sealed partial class PptxSlideLayout
     private PlacedPicture? Picture(
         XElement shape, PptxSlide slide, DocRect bounds, AffineTransform turn)
     {
-        if (!Ppt.Is(shape, "pic")) return null;
+        if (!Ppt.Is(shape, "pic"))
+        {
+            return FormulaOf(shape) is { } formula
+                ? new PlacedPicture(null, bounds) { Vector = new Lazy<VectorImage>(formula), Turn = turn }
+                : null;
+        }
 
         XElement? fill = Ppt.Child(shape, "blipFill");
         if (DrawingFill.ReadBlip(fill) is not { } blip) return null;
@@ -1710,6 +1717,28 @@ internal sealed partial class PptxSlideLayout
                   Math.Clamp(blip.Opacity, 0, 1))
               { Vector = blip.IsGreyscale ? Grey(picture.Vector) : picture.Vector, Turn = turn }
             : null;
+    }
+
+    /// <summary>
+    /// The formula a shape holds, when that is all it holds: LibreOffice makes a formula object of such a shape,
+    /// drawn over the whole of it (<c>oox::drawingml::Shape::createAndInsert</c>).
+    /// </summary>
+    /// <remarks>
+    /// PowerPoint writes a formula with a picture of it as the alternative, and that picture is what is drawn, so
+    /// this meets the files of other programs. A formula beside text is not drawn, as in LibreOffice.
+    /// </remarks>
+    private static VectorImage? FormulaOf(XElement shape)
+    {
+        List<XElement> paragraphs =
+            [.. Ppt.Child(shape, "txBody")?.Elements().Where(static e => e.Name.LocalName == "p") ?? []];
+        if (paragraphs is not [{ } only] || only.Elements().Any(static e => e.Name.LocalName is "r" or "fld" or "br"))
+            return null;
+
+        return only.Element(XName.Get("m", OoxmlNamespaces.DrawingML2010))?.Descendants()
+                .FirstOrDefault(static e => e.Name == XName.Get("oMath", OoxmlNamespaces.OfficeMath)) is { } formula
+            && OfficeMathFormula.Read(formula) is { } text
+                ? FormulaRenderer.Draw(text)?.Image
+                : null;
     }
 
     /// <summary>A vector picture in grey, decoded when it is drawn as before.</summary>

@@ -1262,6 +1262,17 @@ public sealed record PageFrame
     public string? ChartFontFamily { get; init; }
 
     /// <summary>
+    /// Whether an as-character frame is centred on the text of its line instead of standing at
+    /// <see cref="InlineAscent"/>: how Writer sets a formula. See <see cref="Text.Layout.MeasuredParagraph.AscentOnLine"/>.
+    /// </summary>
+    public bool CentresOnText { get; init; }
+
+    /// <summary>
+    /// The text the frame stands for, on one line, or null: a formula's characters in reading order.
+    /// </summary>
+    public string? AlternateText { get; init; }
+
+    /// <summary>
     /// True when the frame is not a drawing at all, but a portion the text layer paints itself.
     /// </summary>
     /// <remarks>

@@ -36,6 +36,38 @@ public sealed class SvmDrawingTests
         run.Paint.ShouldBe(Paint.Solid(Colour.FromRgb(0xFF0000)));
     }
 
+    /// <summary>
+    /// After a font whose encoding is UTF-16 the first copy of a text is UTF-16 too, with a longer length:
+    /// OpenSymbol's, so every operator of a formula's picture.
+    /// </summary>
+    [Fact]
+    public void AWordInAUnicodeFontIsDrawn()
+    {
+        VectorImage image = VectorImages.Decode(Metafile(
+            (2540, 2540), Font("Liberation Sans", 423, encoding: 0xFFFF),
+            Action(
+                114, 2, Int(1270), Int(635), Int(1), Encoding.Unicode.GetBytes("="), Int(300), Short(0), Short(1),
+                Short(1), Encoding.Unicode.GetBytes("=")),
+            Font("Liberation Sans", 423), Text(0, 635, "E")));
+
+        image.Content.Commands.OfType<GlyphRunCommand>().Select(run => run.Run.Text).ShouldBe(["=", "E"]);
+    }
+
+    /// <summary>A font of a stated width draws its glyphs as wide as the text's record says.</summary>
+    [Fact]
+    public void AFontOfItsOwnWidthIsStretched()
+    {
+        byte[] stretched = Action(
+            114, 2, Int(0), Int(635), Bytes("E"), Int(100), Short(0), Short(1), Short(1), Encoding.Unicode.GetBytes("E"));
+        VectorImage image = VectorImages.Decode(Metafile(
+            (2540, 2540), Font("Liberation Sans", 423, width: 80), stretched, Font("Liberation Sans", 423), stretched));
+
+        List<GlyphRun> runs = [.. image.Content.Commands.OfType<GlyphRunCommand>().Select(command => command.Run)];
+        runs.Count.ShouldBe(2);
+        runs[0].WidthScale.ShouldBe(100 / (423 * 0.667), 0.01);
+        runs[1].WidthScale.ShouldBe(1);
+    }
+
     /// <summary>What is pushed comes back, and only what the push names.</summary>
     [Fact]
     public void APushKeepsWhatItNames()
@@ -104,9 +136,9 @@ public sealed class SvmDrawingTests
             1, Short(unit), Int(x), Int(y), Int(over), Int(under), Int(over), Int(under), [(byte)(scale is null ? 1 : 0)]);
     }
 
-    private static byte[] Font(string family, int height)
+    private static byte[] Font(string family, int height, int encoding = 1, int width = 0)
         => Action(138, 1, Record(
-            1, Bytes(family), Short(0), Int(0), Int(height), Short(1), Short(0), Short(0), Short(5), Short(0),
+            1, Bytes(family), Short(0), Int(width), Int(height), Short(encoding), Short(0), Short(0), Short(5), Short(0),
             Short(0), Short(0), Short(0), Short(0), Short(0), [0, 0, 0, 0]));
 
     private static byte[] Text(int x, int y, string text)
