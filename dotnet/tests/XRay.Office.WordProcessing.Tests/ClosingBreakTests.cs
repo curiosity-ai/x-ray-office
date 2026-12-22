@@ -49,6 +49,22 @@ public sealed class ClosingBreakTests
         paragraph.EndOfText.ShouldNotBeNull().EmSize.Points.ShouldBe(size);
     }
 
+    /// <summary>
+    /// A paragraph of anchored shapes alone is as tall as its mark too, not as the anchors' own run
+    /// (<c>644730BRI0mna000BOX361539B00public0.doc</c>: 20 pt over 11). An empty shape field stands for them.
+    /// </summary>
+    [Fact]
+    public void ADocParagraphOfAnchorsIsAsTallAsItsMark()
+    {
+        PageParagraph paragraph = new MiniDoc()
+            .Paragraph("\u0013 SHAPE \u0014\u0015", chpx: MiniDoc.Sprm16(0x4A43, 40), mark: MiniDoc.Sprm16(0x4A43, 22))
+            .Paragraph("After")
+            .Layout().Blocks.OfType<PageParagraph>().First();
+
+        paragraph.Text.ShouldBeEmpty();
+        paragraph.EmSize.Points.ShouldBe(11);
+    }
+
     /// <summary>And an ODF paragraph names its mark's style.</summary>
     [Fact]
     public void AnOdfParagraphNamesItsMarksStyle()

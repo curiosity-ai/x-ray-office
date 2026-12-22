@@ -1447,13 +1447,16 @@ public sealed partial class Ww8DocumentReader
 
         // Hidden text and tracked deletions leave before anything measures the paragraph, so every
         // consumer below — the runs, the line breaker, the layouter — sees only what is drawn.
+        bool holdsNoText = text.Length == 0;
         (text, positions) = WithoutInvisibleText(text, positions, markPosition);
 
         // The run properties at the paragraph's mark, which is what its mark carries and what an empty
         // paragraph is as tall as. The text's own formatting comes from the runs below.
         int at = Math.Min(Math.Max(start, 0), Math.Max(markPosition, 0));
         Ww8LayoutFormat character = text.Length == 0
-            ? EmptyParagraphCharacterLayout(at, storyStart)
+            // A paragraph of anchored shapes alone is empty too, and its mark rather than the first
+            // anchor's run sizes it: `644730BRI0mna000BOX361539B00public0.doc` anchors at 20 pt over an 11 pt mark.
+            ? EmptyParagraphCharacterLayout(holdsNoText ? Math.Max(markPosition, 0) : at, storyStart)
             : ResolveCharacterLayout(at);
 
         Length size = SizeOf(character);
