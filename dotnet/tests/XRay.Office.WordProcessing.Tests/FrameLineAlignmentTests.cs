@@ -42,6 +42,21 @@ public sealed class FrameLineAlignmentTests
         (page.Frames.Single().Area.Y - (page.BodyArea.Y + lines[3].Top)).Points.ShouldBe(0, 0.1);
     }
 
+    /// <summary>
+    /// A drawing that pushes its own anchor on to the next line stays on the line the anchor had without it.
+    /// </summary>
+    [Fact]
+    public void ADrawingDoesNotFollowTheAnchorItDisplaces()
+    {
+        string text = "<w:r><w:t>" + string.Concat(Enumerable.Repeat("word ", 14)) + "</w:t></w:r>";
+        LaidOutPage page = MiniDocx.Layout(Body("top", 0, text)).Pages[0];
+
+        page.Lines.Count(line => line.ParagraphIndex == 10).ShouldBeGreaterThan(1);
+        (page.Frames.Single().Area.Y
+            - (page.BodyArea.Y + page.Lines.First(line => line.ParagraphIndex == 10).Top)).Points
+            .ShouldBe(0, 0.1);
+    }
+
     private static string Body(string align, int distance, string before = "")
         => string.Concat(Enumerable.Repeat("<w:p><w:r><w:t>one</w:t></w:r></w:p>", 10))
            + $"""

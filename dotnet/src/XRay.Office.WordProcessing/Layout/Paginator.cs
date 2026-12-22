@@ -784,8 +784,9 @@ public sealed class Paginator
         // because a frame need not be anchored in the body: one anchored in a table cell or a header is
         // reached through the flow it landed in, which exists only once a page has been filled. Scanning
         // the blocks instead returned early on exactly those documents and left their frames unplaced.
+        Dictionary<PageFrame, int> anchorLines = new(ReferenceEqualityComparer.Instance);
         FrameResolution resolution = FrameResolution.Of(
-            blocks, withFrames, pages, _options.CollapsesSpacing, _options.AddsCellLineSpacing,
+            blocks, withFrames, pages, anchorLines, _options.CollapsesSpacing, _options.AddsCellLineSpacing,
             _options.CapturesAnchoredObjectsOnPage, _options.CapturesWrappedObjects,
             _options.NarrowsCaptureToBody, _options.DisablesOffPagePositioning);
         if (resolution.IsEmpty) return Numbered(pages, blocks);
@@ -807,7 +808,7 @@ public sealed class Paginator
             }
 
             FrameResolution settled = FrameResolution.Of(
-                blocks, withFrames, next, _options.CollapsesSpacing, _options.AddsCellLineSpacing,
+                blocks, withFrames, next, anchorLines, _options.CollapsesSpacing, _options.AddsCellLineSpacing,
                 _options.CapturesAnchoredObjectsOnPage, _options.CapturesWrappedObjects,
                 _options.NarrowsCaptureToBody, _options.DisablesOffPagePositioning);
             pages = next;

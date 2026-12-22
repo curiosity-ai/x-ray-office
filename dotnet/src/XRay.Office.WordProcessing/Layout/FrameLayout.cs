@@ -824,10 +824,14 @@ internal sealed class FrameResolution
     /// Whether a wrap-through object is exempt from the page clip — see
     /// <see cref="PaginationOptions.DisablesOffPagePositioning"/>.
     /// </param>
+    /// <param name="anchorLines">
+    /// The earliest line each line-anchored frame's anchor has been on, kept from one pass to the next.
+    /// </param>
     public static FrameResolution Of(
         IReadOnlyList<PageBlock> blocks,
         IReadOnlyList<PaginatedSection> sections,
         IReadOnlyList<LaidOutPage> pages,
+        Dictionary<PageFrame, int> anchorLines,
         bool collapsesSpacing = false,
         bool addsCellLineSpacing = false,
         bool capturesOnPage = true,
@@ -837,21 +841,26 @@ internal sealed class FrameResolution
     {
         Dictionary<int, Placement> placements = [];
 
-        // Where a line-anchored frame past its paragraph's first line hangs: the top of the line holding
-        // its anchor, when that line is on the page the paragraph starts on.
+        // Where a line-anchored frame hangs: the top of the line holding its anchor, when that line is on
+        // the page the paragraph starts on. A frame that pushes its own anchor on to a later line stays on
+        // the first one it had, or the two would chase each other from pass to pass.
         Dictionary<PageFrame, Length> lineTops = new(ReferenceEqualityComparer.Instance);
 
         void FindLine(PageParagraph paragraph, PlacedLine line, Length top)
         {
-            if (line.StartsParagraph) return;
-
             foreach (PageFrame frame in paragraph.Frames)
             {
-                if (frame.VerticalOrigin == FrameVerticalOrigin.Line && line.Box.Line.Start <= frame.AnchorOffset
+                if (frame.VerticalOrigin != FrameVerticalOrigin.Line) continue;
+
+                if (line.Box.Line.Start <= frame.AnchorOffset
                     && (frame.AnchorOffset < line.Box.Line.End || line.Box.Line.EndsParagraph))
                 {
-                    lineTops[frame] = top;
+                    anchorLines[frame] = anchorLines.TryGetValue(frame, out int earlier)
+                        ? Math.Min(earlier, line.LineIndex)
+                        : line.LineIndex;
                 }
+
+                if (anchorLines.TryGetValue(frame, out int held) && held == line.LineIndex) lineTops[frame] = top;
             }
         }
 
@@ -875,22 +884,22 @@ internal sealed class FrameResolution
             // because the lines are in order, and a page later in the list cannot hold an earlier start.
             foreach (PlacedLine line in page.Lines)
             {
+                if (line.StartsParagraph && !placements.ContainsKey(line.ParagraphIndex))
+                {
+                    placements[line.ParagraphIndex] = new Placement(
+                        index,
+                        page,
+                        page.ColumnArea(line),
+                        page.BodyArea.Y + line.Top,
+                        page.BodyArea.Y + line.ParagraphTop);
+                }
+
                 if (placements.TryGetValue(line.ParagraphIndex, out Placement start) && start.Index == index
                     && line.ParagraphIndex < blocks.Count
                     && blocks[line.ParagraphIndex] is PageParagraph { Frames.Count: > 0 } anchor)
                 {
                     FindLine(anchor, line, page.BodyArea.Y + line.Top);
                 }
-
-                if (!line.StartsParagraph) continue;
-                if (placements.ContainsKey(line.ParagraphIndex)) continue;
-
-                placements[line.ParagraphIndex] = new Placement(
-                    index,
-                    page,
-                    page.ColumnArea(line),
-                    page.BodyArea.Y + line.Top,
-                    page.BodyArea.Y + line.ParagraphTop);
             }
         }
 
