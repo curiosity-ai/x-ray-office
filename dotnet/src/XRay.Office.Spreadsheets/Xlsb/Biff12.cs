@@ -245,7 +245,7 @@ internal ref struct Biff12Cursor(ReadOnlySpan<byte> data)
             char character = (char)ReadUInt16();
             text.Append(character == '\0' ? '?' : character);
         }
-        return text.ToString();
+        return MsBinary.BiffText.PairedSurrogates(text.ToString());
     }
 
     /// <summary>A cell range: first row, last row, first column, last column, each a signed int.</summary>

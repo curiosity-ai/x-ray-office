@@ -134,6 +134,17 @@ public class BiffRecordReaderTests
     }
 
     [Fact]
+    public void ASurrogateWithoutItsPartnerReadsAsAQuestionMark()
+    {
+        // A pair, a high half before a letter, then a low half: 26.8 shows the pair and two
+        // question marks. A lone half has no UTF-8 form, so whoever wrote the text out lost it.
+        BiffRecordReader stream = new(Record(
+            0x0207, 5, 0, 0x01, 0x3D, 0xD8, 0x00, 0xDE, 0x00, 0xD8, 0x41, 0x00, 0x00, 0xDC), []);
+        stream.MoveNext();
+        stream.ReadString(eightBitLength: false).ShouldBe("\U0001F600?A?");
+    }
+
+    [Fact]
     public void RichTextAndPhoneticTrailersAreSkippedRatherThanReadAsCharacters()
     {
         // The flags say the string carries two formatting runs and four bytes of Asian
