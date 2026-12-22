@@ -105,6 +105,7 @@ internal static class SheetEmptyPages
             {
                 if (!SheetTextLayout.IsAvailable(sheet.CellAt(row, column))) return false;
                 if (sheet.IsMerged(row, column)) return false;
+                if (sheet.Sparklines.ContainsKey((row, column))) return false;
 
                 // A border keeps the page and a background does not, which reads as an oversight
                 // and is not one: Calc asks for `HasAttrFlags::Lines`, and that flag tests the

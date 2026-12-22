@@ -461,6 +461,7 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
             // carrying both draws the icon over the bar.
             _decoration.DrawIconSets(columns, rows, sink);
             _decoration.DrawBorders(columns, rows, sink);
+            DrawSparklines(columns, rows, sink);
 
             foreach (PlacedRow row in rows)
             {
@@ -998,10 +999,33 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
             sheet.HoldsField(row.Row, column.Column)));
     }
 
+    /// <summary>Draws the sparklines of the page's cells, each over the whole of a merged block.</summary>
+    private void DrawSparklines(List<PlacedColumn> columns, List<PlacedRow> rows, IDrawingSink sink)
+    {
+        if (sheet.Sparklines.Count == 0) return;
+
+        foreach (PlacedRow row in rows)
+        {
+            foreach (PlacedColumn column in columns)
+            {
+                if (!sheet.Sparklines.TryGetValue((row.Row, column.Column), out SheetSparkline? sparkline))
+                    continue;
+
+                SheetRange block = sheet.Merges.Covering(row.Row, column.Column)
+                                   ?? new SheetRange(column.Column, row.Row, column.Column, row.Row);
+                if (block.FirstRow != row.Row || block.FirstColumn != column.Column) continue;
+
+                sparkline.Draw(
+                    new DocRect(
+                        column.X, row.Y, SpanWidth(block.ColumnCount, column), SpanHeight(block.RowCount, row)),
+                    _scale, sink);
+            }
+        }
+    }
+
     /// <summary>How wide a cell is, a merge's further columns included.</summary>
     private Length SpanWidth(ContentTableCell cell, PlacedColumn column)
     {
-        Length width = column.Width;
         int span = Math.Max(1, cell.ColumnSpan);
         if (span == 1 && sheet.Merges.Covering(cell.Row, cell.Column) is { } merge
             && merge.FirstRow == cell.Row && merge.FirstColumn == cell.Column)
@@ -1010,6 +1034,12 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
             span = merge.ColumnCount;
         }
 
+        return SpanWidth(span, column);
+    }
+
+    private Length SpanWidth(int span, PlacedColumn column)
+    {
+        Length width = column.Width;
         for (int at = 1; at < span; at++)
         {
             width += SheetDeviceUnits.Snap(
@@ -1020,9 +1050,12 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
 
     /// <summary>How tall a cell is, a merge's further rows included.</summary>
     private Length SpanHeight(ContentTableCell cell, PlacedRow row)
+        => SpanHeight(Math.Max(1, cell.RowSpan), row);
+
+    private Length SpanHeight(int span, PlacedRow row)
     {
         Length height = row.Height;
-        for (int at = 1; at < Math.Max(1, cell.RowSpan); at++)
+        for (int at = 1; at < span; at++)
         {
             height += SheetDeviceUnits.Snap(
                 sheet.Grid.Rows.PrintedSizeAt(row.Row + at)) * _scale;

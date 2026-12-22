@@ -278,6 +278,10 @@ public sealed class SheetLayout
     /// </remarks>
     public SheetDrawings Drawings { get; init; } = SheetDrawings.Empty;
 
+    /// <summary>The sparklines, keyed by the cell each is drawn in.</summary>
+    internal IReadOnlyDictionary<(int Row, int Column), SheetSparkline> Sparklines { get; init; }
+        = new Dictionary<(int Row, int Column), SheetSparkline>();
+
     /// <summary>
     /// The cell notes the sheet holds, for the pages they are listed on.
     /// </summary>

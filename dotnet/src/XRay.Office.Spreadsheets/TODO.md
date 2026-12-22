@@ -1609,16 +1609,13 @@ another file or a deleted sheet (`sc/source/filter/excel/xipivot.cxx:717-733`) a
 reader followed; 26.8 prints the workbook's own 33 pages and so do we. The sheet is still
 extracted, flagged hidden.
 
-`XclImpPivotCache::ReadPivotCacheStream` creates it: a pivot cache whose source is an external or
-deleted sheet has no range to point at, so the filter calls `rDoc.MakeTable`, names the new sheet
-`DPCache` and redirects the cache's source range into it
-(`sc/source/filter/excel/xipivot.cxx:717-733`). LibreOffice then prints it, and it is 42 pages of
-cache rows. Nothing in the file asks for those pages and nothing we could read would produce them.
+### Sparklines: what is left
 
-This is worth stating precisely because it is **19% of the track's whole page error on one
-document**, and because "the reference is wrong" needs a higher bar than it usually gets: the
-mechanism is named, the sheet is demonstrably absent from the file, and the reach was measured
-rather than assumed — `DPCache` appears in **exactly one** of the track's 171 reference PDFs.
+`Ooxml/XlsxSparklines.cs` reads `x14:sparklineGroups` and `Layout/SheetSparkline.cs` draws them. Not
+done: a group's `dateAxis`, whose points stand at their dates and are drawn at equal distances here
+(LibreOffice does the same); `.xlsb`; and OpenDocument's `calcext:sparkline-groups`, which only
+LibreOffice writes. LibreOffice's PDF draws the lines and markers as hairlines, because their sizes are
+device pixels and the PDF writer's device is very fine; ours have the sizes the file states.
 
 ### Fixed: a legacy workbook's pictures never reached its sheets
 
