@@ -1611,11 +1611,21 @@ extracted, flagged hidden.
 
 ### Sparklines: what is left
 
-`Ooxml/XlsxSparklines.cs` reads `x14:sparklineGroups` and `Layout/SheetSparkline.cs` draws them. Not
-done: a group's `dateAxis`, whose points stand at their dates and are drawn at equal distances here
-(LibreOffice does the same); `.xlsb`; and OpenDocument's `calcext:sparkline-groups`, which only
-LibreOffice writes. LibreOffice's PDF draws the lines and markers as hairlines, because their sizes are
-device pixels and the PDF writer's device is very fine; ours have the sizes the file states.
+`Layout/SheetSparklineGroup.cs` turns a group into values and a scale and `Layout/SheetSparkline.cs` draws
+it, for all three formats that hold any: `Ooxml/XlsxSparklines.cs`, `Xlsb/XlsbSparklines.cs` (from
+[MS-XLSB]; LibreOffice skips the records) and `OpenDocument/OdsSparklines.cs` (LibreOffice's own
+`calcext:sparkline-groups`). BIFF8 has none: [MS-XLS] names no such record and Excel drops them.
+
+Not done: a group's `dateAxis`, whose points stand at their dates and are drawn at equal distances
+here, as in LibreOffice.
+
+Where this departs from LibreOffice 26.8.4.1's PDF, all of it what the file states and Excel shows:
+
+- Its lines and axes are lost, being recorded outside the cell's clip, and its markers are 0.05 pt
+  dots. Ours have the sizes the file states. Columns do come out, and ours match them.
+- A group's shared scale is each sparkline's own there; a stated scale squeezes win and loss.
+- Columns of one same value, a defined name as the range, and an `.ods` range on a later sheet draw
+  nothing there. An error is zero there and a gap here. A merged block is drawn several times there.
 
 ### Fixed: a legacy workbook's pictures never reached its sheets
 

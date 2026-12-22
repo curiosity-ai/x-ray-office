@@ -1007,20 +1007,30 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
     {
         if (sheet.Sparklines.Count == 0) return;
 
+        HashSet<(int Row, int Column)> drawn = [];
         foreach (PlacedRow row in rows)
         {
             foreach (PlacedColumn column in columns)
             {
-                if (!sheet.Sparklines.TryGetValue((row.Row, column.Column), out SheetSparkline? sparkline))
-                    continue;
-
                 SheetRange block = sheet.Merges.Covering(row.Row, column.Column)
                                    ?? new SheetRange(column.Column, row.Row, column.Column, row.Row);
-                if (block.FirstRow != row.Row || block.FirstColumn != column.Column) continue;
+                if (!sheet.Sparklines.TryGetValue(
+                        (block.FirstRow, block.FirstColumn), out SheetSparkline? sparkline)
+                    || !drawn.Add((block.FirstRow, block.FirstColumn)))
+                {
+                    continue;
+                }
 
+                // A block that began on an earlier page goes on from where that one left it.
+                Length left = SpanWidth(
+                    column.Column - block.FirstColumn + 1, new PlacedColumn(block.FirstColumn - 1, column.X, Length.Zero));
+                Length above = SpanHeight(
+                    row.Row - block.FirstRow + 1, new PlacedRow(block.FirstRow - 1, row.Y, Length.Zero));
                 sparkline.Draw(
                     new DocRect(
-                        column.X, row.Y, SpanWidth(block.ColumnCount, column), SpanHeight(block.RowCount, row)),
+                        column.X - left, row.Y - above,
+                        left + SpanWidth(block.LastColumn - column.Column + 1, column),
+                        above + SpanHeight(block.LastRow - row.Row + 1, row)),
                     _scale, sink);
             }
         }

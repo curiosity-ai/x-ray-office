@@ -288,7 +288,7 @@ internal static class XlsxConditionalStyles
     /// <c>sheetId</c>. A sheet's own name hides the workbook's of the same spelling, and another
     /// sheet's is not visible at all (ECMA-376 18.2.5).
     /// </remarks>
-    private static Dictionary<string, string> DefinedNames(XElement? workbook, string? sheetName)
+    internal static Dictionary<string, string> DefinedNames(XElement? workbook, string? sheetName)
     {
         Dictionary<string, string> names = new(StringComparer.OrdinalIgnoreCase);
         if (workbook is null) return names;

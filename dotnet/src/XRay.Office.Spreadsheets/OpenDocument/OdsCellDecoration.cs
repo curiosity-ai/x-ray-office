@@ -351,6 +351,11 @@ internal static class OdsCellDecoration
                         "\t", run.Size, run.Family, run.Bold, run.Italic));
                     break;
 
+                // Calc's headers hold text alone, so a picture in one is passed over with whatever
+                // text is inside it: its description, or in a flat file its base64 bytes.
+                case XElement child when child.Name.NamespaceName == OdfNamespaces.Draw:
+                    break;
+
                 // A text:span states formatting and holds the text it applies to, so its children
                 // are taken and its own style is folded over the run they are taken with.
                 case XElement child:

@@ -279,7 +279,7 @@ public sealed class SheetLayout
     public SheetDrawings Drawings { get; init; } = SheetDrawings.Empty;
 
     /// <summary>The sparklines, keyed by the cell each is drawn in.</summary>
-    internal IReadOnlyDictionary<(int Row, int Column), SheetSparkline> Sparklines { get; init; }
+    internal IReadOnlyDictionary<(int Row, int Column), SheetSparkline> Sparklines { get; set; }
         = new Dictionary<(int Row, int Column), SheetSparkline>();
 
     /// <summary>

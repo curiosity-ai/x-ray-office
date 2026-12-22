@@ -116,17 +116,17 @@ public static class XlsxReader
             }
 
             // The same for a sparkline's values, whose hidden cells count too.
-            Dictionary<string, XlsxSparklines.Source?> sparklineSheets =
+            Dictionary<string, SheetSparklineSource?> sparklineSheets =
                 new(StringComparer.OrdinalIgnoreCase);
-            XlsxSparklines.Source? SparklineSheet(string name)
+            SheetSparklineSource? SparklineSheet(string name)
             {
-                if (sparklineSheets.TryGetValue(name, out XlsxSparklines.Source? known)) return known;
+                if (sparklineSheets.TryGetValue(name, out SheetSparklineSource? known)) return known;
 
                 XlsxSheetEntry? other = file.Sheets.FirstOrDefault(
                     one => string.Equals(one.Name, name, StringComparison.OrdinalIgnoreCase));
                 XElement? root = other is null ? null : file.LoadSheet(other);
                 return sparklineSheets[name] =
-                    root is null ? null : XlsxSparklines.Source.Read(root, file.SharedStrings);
+                    root is null ? null : XlsxSparklines.ReadSource(root, file.SharedStrings);
             }
 
             foreach (XlsxSheetEntry entry in file.Sheets)
@@ -220,7 +220,8 @@ public static class XlsxReader
                     Formats = formats,
                     RichText = rich,
                     Drawings = drawings,
-                    Sparklines = XlsxSparklines.Read(worksheet, entry.Name, palette, SparklineSheet),
+                    Sparklines = XlsxSparklines.Read(
+                        worksheet, entry.Name, palette, SparklineSheet, file.Workbook),
                     Notes = setup.PrintsNotes ? reader.ReadNotes(entry) : SheetNotes.Empty,
                     FileName = source.FileName ?? string.Empty,
                 });
