@@ -40,4 +40,50 @@ public sealed class LineEndNotchTests
     [Fact]
     public void AnOpenArrowShaftRunsToItsBack()
         => ShaftEnd("arrow").ShouldBe(504 - (5.5 * 3) + (5.5 * 3 / 15), 0.01);
+
+    /// <summary>
+    /// A curve's marker lies along the chord to where its back meets the curve, and the curve is
+    /// cut there rather than left running through it.
+    /// </summary>
+    [Fact]
+    public void AMarkerOnACurveFollowsTheCurve()
+    {
+        // A quarter of a circle of 100 points: right from the top, down at the end.
+        const double Handle = 100 * 0.5522847498;
+        GraphicsPath curve = new GraphicsPath()
+            .MoveTo(At(0, 0))
+            .CubicTo(At(Handle, 0), At(100, 100 - Handle), At(100, 100));
+
+        (GraphicsPath shaft, IReadOnlyList<GraphicsPath> markers) =
+            LineEnds.Apply(curve, Pen, default, new LineEnd("triangle", "med", "med"));
+
+        // Nine points along the arc less the overlap of a fifteenth, in radians of the circle.
+        shaft.Commands.Count.ShouldBe(2);
+        shaft.Commands[1].Verb.ShouldBe(PathVerb.CubicTo);
+        double left = 9 * 14 / 15.0 / 100;
+        shaft.Commands[1].Point.X.Points.ShouldBe(100 * Math.Cos(left), 0.05);
+        shaft.Commands[1].Point.Y.Points.ShouldBe(100 - (100 * Math.Sin(left)), 0.05);
+
+        // The tip at the end, and the back across the chord: leaning, where the tangent is upright.
+        PathCommand[] marker = [.. markers.ShouldHaveSingleItem().Commands.Where(c => c.Verb != PathVerb.Close)];
+        marker.ShouldContain(c => Math.Abs(c.Point.X.Points - 100) < 0.01 && Math.Abs(c.Point.Y.Points - 100) < 0.01);
+        double back = marker.Average(c => c.Point.X.Points);
+        back.ShouldBeInRange(99.5, 99.95);
+    }
+
+    /// <summary>A line bent at right angles keeps its corners and loses only its ends.</summary>
+    [Fact]
+    public void ABentLineIsShortenedAlongItself()
+    {
+        // The last leg is shorter than the marker, so the cut is on the one before it.
+        GraphicsPath bent = new GraphicsPath().MoveTo(At(0, 0)).LineTo(At(100, 0)).LineTo(At(100, 5));
+
+        (GraphicsPath shaft, _) = LineEnds.Apply(bent, Pen, default, new LineEnd("triangle", "med", "med"));
+
+        shaft.Commands.Count.ShouldBe(2);
+        shaft.Commands[1].Point.X.Points.ShouldBe(105 - (9 * 14 / 15.0), 0.01);
+        shaft.Commands[1].Point.Y.Points.ShouldBe(0, 0.01);
+    }
+
+    private static DocPoint At(double x, double y) => new(Length.FromPoints(x), Length.FromPoints(y));
 }

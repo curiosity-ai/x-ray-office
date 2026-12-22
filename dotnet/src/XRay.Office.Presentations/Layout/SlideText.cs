@@ -360,6 +360,18 @@ public sealed record SlideParagraph(
     public Length DefaultTabInterval { get; init; } = DefaultTabDistance;
 
     /// <summary>
+    /// The stops the paragraph states, in order. Empty for one that states none, which is nearly all.
+    /// </summary>
+    /// <remarks>
+    /// Measured from <see cref="StartIndent"/>, or from the edge of the text area when the paragraph
+    /// has a marker. LibreOffice counts them from the paragraph's own left margin
+    /// (<c>ImpEditEngine::CreateLines</c>, <c>editeng/source/editeng/impedit3.cxx</c>), and all three
+    /// importers put a marked paragraph's indent on the numbering level and leave that margin at
+    /// nought. Read from its PDFs of the same seventeen paragraphs as pptx, ppt and odp.
+    /// </remarks>
+    public IReadOnlyList<TabStop> TabStops { get; init; } = [];
+
+    /// <summary>
     /// Whether the paragraph <em>states</em> its line spacing, as opposed to leaving it at the
     /// default — which is not the same question as whether <see cref="LineSpacing"/> resolves to
     /// single spacing.
@@ -683,8 +695,29 @@ public readonly record struct SlideTextRun(
     bool IsField = false,
     Colour? UnderlineColour = null)
 {
+    /// <summary>
+    /// <c>SMALL_CAPS_PERCENTAGE</c>, <c>include/editeng/svxfont.hxx:35</c>: how large a small
+    /// capital is beside a capital.
+    /// </summary>
+    public const double SmallCapitalProportion = 0.8;
+
     /// <summary>One past the run's last character.</summary>
     public int End => Start + Length;
+
+    /// <summary>The colour behind the run, or null when nothing is.</summary>
+    public Colour? Highlight { get; init; }
+
+    /// <summary>
+    /// The pen round the run's characters, or null for none. Drawn where they are curves, which is
+    /// WordArt; the text of a paragraph is filled only.
+    /// </summary>
+    public Stroke? Outline { get; init; }
+
+    /// <summary>
+    /// Whether the run is the smaller half of small capitals: drawn at
+    /// <see cref="SmallCapitalProportion"/> of a size that still decides how tall its line is.
+    /// </summary>
+    public bool IsSmallCapital { get; init; }
 }
 
 /// <summary>

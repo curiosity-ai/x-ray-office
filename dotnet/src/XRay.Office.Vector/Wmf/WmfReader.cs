@@ -1485,9 +1485,7 @@ internal sealed class WmfReader
 
         if (noSource)
         {
-            // No bitmap at all: the raster operation is meant to combine the destination with the
-            // brush, which a display list cannot express.
-            Warn("PL6033", "A WMF blitted with no source bitmap, which X-Ray.Office cannot reproduce.");
+            PatternBlt(destination, rop);
             return;
         }
 
@@ -1504,7 +1502,7 @@ internal sealed class WmfReader
 
     private void DeviceBlt(WmfRecordType function, uint size, int end)
     {
-        Skip(4);            // raster operation
+        uint rop = U32();
 
         if (function == WmfRecordType.StretchBlt) Skip(4);
 
@@ -1518,13 +1516,15 @@ internal sealed class WmfReader
         int destWidth = I16();
         (int destX, int destY) = ReadYx();
 
-        if (noSource || destWidth == 0 || destHeight == 0)
-        {
-            Warn("PL6033", "A WMF blitted with no source bitmap, which X-Ray.Office cannot reproduce.");
-            return;
-        }
+        if (destWidth == 0 || destHeight == 0) return;
 
         DocRect destination = MapRect((destX, destY, destX + destWidth, destY + destHeight));
+
+        if (noSource)
+        {
+            PatternBlt(destination, rop);
+            return;
+        }
 
         // The inline bitmap is device-dependent: no colour table, no compression, and only the
         // monochrome form is worth reading — which is the same limit emfio's CreateBitmap16 has.
@@ -1544,6 +1544,44 @@ internal sealed class WmfReader
             destWidth,
             destHeight,
             RasterOperations.SourceCopy);
+    }
+
+    /// <summary>
+    /// Fills a rectangle for a blit that carries no bitmap, which is how a recorded
+    /// <c>PatBlt</c> is often written.
+    /// </summary>
+    /// <remarks>
+    /// Copying the brush, black and white need nothing but the rectangle. Any other operation
+    /// combines the brush with what is already there, which a display list cannot read back.
+    /// </remarks>
+    private void PatternBlt(DocRect destination, uint rop)
+    {
+        GraphicsPath rectangle = MetafileGeometry.Rectangle(destination);
+
+        switch (rop)
+        {
+            case RasterOperations.PatternCopy:
+                _painter.Fill(rectangle);
+                break;
+
+            case RasterOperations.Blackness:
+                _painter.FillWith(rectangle, Paint.Solid(Colour.Black));
+                break;
+
+            case RasterOperations.Whiteness:
+                _painter.FillWith(rectangle, Paint.Solid(Colour.White));
+                break;
+
+            case RasterOperations.DestinationCopy:
+                break;
+
+            default:
+                Warn(
+                    "PL6033",
+                    $"A WMF blitted with no source bitmap under raster operation 0x{rop:X8}, which "
+                        + "X-Ray.Office cannot reproduce.");
+                break;
+        }
     }
 
     /// <summary>

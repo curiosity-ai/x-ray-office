@@ -207,4 +207,48 @@ public class PptOutlineRulerTests
             extended: new PptExtendedParagraph(0, PptExtendedParagraph.NoBulletBlip, false, 0),
             depth: 0).ShouldBeFalse();
     }
+
+    // ------------------------------------------------ the numbering of text in the slide list
+
+    /// <summary>
+    /// A placeholder whose text the slide list holds keeps its numbers there too, as pairs of a
+    /// header naming the slide and the text and the entries themselves.
+    /// </summary>
+    [Fact]
+    public void TheSlideListsNumberingIsFoundByItsSlideAndText()
+    {
+        static byte[] Container(ushort type, params byte[][] records)
+        {
+            byte[] record = Record(type, [.. records.SelectMany(r => r)]);
+            record[0] = 0x0F;
+            return record;
+        }
+
+        static byte[] Header(uint slide, int text)
+        {
+            byte[] record = Record(PptRecordTypes.ExtendedParagraphHeaderAtom, [.. BitConverter.GetBytes(slide), 4, 0, 0, 0]);
+            record[0] = (byte)(text << 4);
+            return record;
+        }
+
+        // One entry whose only statement is a scheme and where it starts.
+        static byte[] Entry(byte scheme) => Record(
+            PptRecordTypes.ExtendedParagraphAtom, 0, 0, 0, 3, 1, 0, scheme, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+        DffRecordBuffer stream = new(Container(
+            1000,
+            Container(PptRecordTypes.List, Container(
+                PptRecordTypes.ProgTags, Container(
+                    PptRecordTypes.ProgBinaryTag,
+                    Record(PptRecordTypes.CString, System.Text.Encoding.Unicode.GetBytes("___PPT9")),
+                    Container(
+                        PptRecordTypes.BinaryTagData,
+                        Header(256, 1), Entry(3), Header(256, 1), Entry(7), Header(259, 1), Header(260, 2), Entry(5)))))));
+
+        stream.TryReadHeader(0, out DffRecordHeader document).ShouldBeTrue();
+        var found = PptTextReader.ReadOutlineExtensions(stream, document);
+
+        found.Keys.ShouldBe([(256u, 1u), (260u, 2u)], ignoreOrder: true);
+        found[(256, 1)].ShouldHaveSingleItem();
+    }
 }

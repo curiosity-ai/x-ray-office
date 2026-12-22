@@ -489,6 +489,18 @@ public sealed record ParagraphFormat
     public bool ClampsTabsAtLineEdge { get; init; }
 
     /// <summary>
+    /// Whether a stop beyond the text area's end edge is brought back onto the line, as a slide's text does.
+    /// </summary>
+    /// <remarks>
+    /// EditEngine's rule (<c>editeng/source/editeng/impedit3.cxx</c>:1056): such a stop, whatever its
+    /// alignment, is taken at the width the line has, measured from the area's edge. That leaves the
+    /// line's own indent free after it, so a short word there still fits. Without it a tab at the end of
+    /// a line carries it past the edge, and the word before the tab wraps. A stop inside the area stays
+    /// where it was stated.
+    /// </remarks>
+    public bool KeepsTabsOnTheLine { get; init; }
+
+    /// <summary>
     /// Whether the document carries LibreOffice's <c>TabOverSpacing</c> compatibility setting.
     /// </summary>
     /// <remarks>

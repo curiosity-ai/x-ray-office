@@ -26,11 +26,8 @@ namespace XRay.Office.Presentations.Tests;
 /// scoreboard can see it. Do not re-derive it by looking for the missing verdicts.
 /// </para>
 /// <para>
-/// Only <c>all</c> is implemented. <c>small</c> needs real or synthesised small capitals rather
-/// than upper-casing, LibreOffice's own behaviour there is unmeasured, and seven corpus decks
-/// state it — so it deliberately draws the text as authored, which is what we did before this
-/// existed. <see cref="SmallCapsIsLeftAloneUntilItIsMeasured"/> pins that as a decision rather
-/// than an oversight.
+/// <c>small</c> is the same capitals in two sizes, measured on 26.8.4.1: <c>Ab Cd 12, ef 7</c> at 20
+/// points has <c>A</c> and <c>C</c> at 20 and everything else, blanks and figures too, at 16.
 /// </para>
 /// </remarks>
 public sealed class SlideCapitalisationTests
@@ -66,13 +63,35 @@ public sealed class SlideCapitalisationTests
         => Drawn("<a:p><a:r><a:rPr cap=\"none\"/><a:t>Lorem Ipsum</a:t></a:r></a:p>")
             .ShouldBe("Lorem Ipsum");
 
-    /// <summary>
-    /// <c>cap="small"</c> is read and deliberately not acted on — see the remarks.
-    /// </summary>
     [Fact]
-    public void SmallCapsIsLeftAloneUntilItIsMeasured()
-        => Drawn("<a:p><a:r><a:rPr cap=\"small\"/><a:t>Lorem Ipsum</a:t></a:r></a:p>")
-            .ShouldBe("Lorem Ipsum");
+    public void SmallCapsAreCapitalsInTwoSizes()
+    {
+        SlideParagraph paragraph = PptxTextBody.Read(XElement.Parse(
+            $"<p:txBody xmlns:a=\"{A}\" xmlns:p=\"p\"><a:p><a:r><a:rPr sz=\"2000\" cap=\"small\"/><a:t>Ab Cd 12, ef 7</a:t></a:r>"
+            + "<a:r><a:rPr sz=\"2000\"/><a:t>x</a:t></a:r></a:p></p:txBody>")).Paragraphs.Single();
+
+        paragraph.Text.ShouldBe("AB CD 12, EF 7x");
+        paragraph.Runs.Select(run => (paragraph.Text[run.Start..run.End], run.IsSmallCapital))
+            .ShouldBe([("A", false), ("B ", true), ("C", false), ("D 12, EF 7", true), ("x", false)]);
+    }
+
+    /// <summary>The smaller letters are smaller, and a line of nothing else is as tall as any other.</summary>
+    [Fact]
+    public void ASmallCapitalIsFourFifthsOfItsLinesSize()
+    {
+        IReadOnlyList<PlacedGlyphRun> small = Lines("cap=\"small\""), plain = Lines("");
+
+        small[0].Run.FontSize.Points.ShouldBe(16, 0.05);
+        small[^1].Run.Origin.Y.Points.ShouldBe(plain[^1].Run.Origin.Y.Points, 0.05);
+
+        static IReadOnlyList<PlacedGlyphRun> Lines(string attribute)
+        {
+            string paragraph = $"<a:p><a:r><a:rPr sz=\"2000\" {attribute}/><a:t>low</a:t></a:r></a:p>";
+            return SyntheticSlide.LayOut(SyntheticSlide.Shape(
+                SyntheticSlide.Transform(20, 20, 600, 100),
+                text: SyntheticSlide.Body(paragraph + paragraph))).Shapes[0].Text!.Runs;
+        }
+    }
 
     /// <summary>
     /// The attribute is inherited: a deck that states it once on its master and nowhere else is

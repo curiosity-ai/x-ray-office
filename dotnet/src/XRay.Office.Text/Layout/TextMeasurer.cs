@@ -1210,7 +1210,7 @@ public sealed class LineFiller
     /// already has the indent taken out of it and the frame's edge is that much further right.
     /// </remarks>
     private static Length? RightEdge(ParagraphFormat tabs, bool isFirstLine, Length? lineWidth)
-        => tabs.ClampsTabsAtLineEdge && lineWidth is { } width
+        => (tabs.ClampsTabsAtLineEdge || tabs.KeepsTabsOnTheLine) && lineWidth is { } width
             ? tabs.TabLineOffset(isFirstLine) + width + tabs.EndIndent
             : null;
 

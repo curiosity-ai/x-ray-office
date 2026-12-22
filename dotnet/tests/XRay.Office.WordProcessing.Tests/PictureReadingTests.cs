@@ -330,4 +330,13 @@ public sealed class PictureReadingTests
 
     private static IDocument Open(string name)
         => new WordProcessingReader().Read(DocumentSource.FromFile(Corpus.Require(name)));
+
+    /// <summary>Either byte order of a TIFF is a picture the decoder reads.</summary>
+    [Fact]
+    public void ATiffIsAPicture()
+    {
+        EmbeddedPicture.Raster("II*\0\b\0\0\0"u8).ShouldBe("image/tiff");
+        EmbeddedPicture.Raster("MM\0*\0\0\0\b"u8).ShouldBe("image/tiff");
+        EmbeddedPicture.Raster("II"u8).ShouldBeNull();
+    }
 }

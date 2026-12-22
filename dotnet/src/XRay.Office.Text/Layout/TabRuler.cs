@@ -153,6 +153,14 @@ public static class TabRuler
 
             // The tab itself: it takes no width of its own, it moves the pen to the next stop.
             pending = format.NextTabStop(pen);
+            if (format.KeepsTabsOnTheLine && rightEdge is { } edge && pending.Value.Position > edge)
+            {
+                pending = pending.Value with
+                {
+                    Position = edge - format.EndIndent - format.LineStart(isFirstLine),
+                };
+            }
+
             at = stretchEnd + 1;
         }
 

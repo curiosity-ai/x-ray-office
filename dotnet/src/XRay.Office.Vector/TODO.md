@@ -340,6 +340,7 @@ WMF stored under an `.emf` part name is decoded anyway.
 - [x] Drawing records: `TextOut`, `ExtTextOut`, `Polygon`, `PolyPolygon`, `Polyline`,
       `Rectangle`, `RoundRect`, `Ellipse`, `Arc`, `Chord`, `Pie`, `LineTo`/`MoveTo`,
       `SetPixel`, `PatBlt`, `FillRegion`/`PaintRegion`.
+      A blit with no bitmap fills its rectangle where the operation is a brush copy, black or white.
 - [x] Bitmap records: `StretchDIB`, `DIBBitBlt`, `DIBStretchBlt`, **`SetDIBitsToDevice`**
       (which `emfio` does not implement either), and `BitBlt`/`StretchBlt` for the monochrome
       device-dependent form. A DIB goes through as `RasterImage.Encoded` — a DIB is a BMP

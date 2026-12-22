@@ -281,6 +281,11 @@ picture agree with LibreOffice's, and both are invisible until the colours are c
       boundary is neither convex nor consistently wound, and a mesh that overlaps itself is a
       mesh whose later triangles win. That is what both a type 4 shading and `SkVertices` do, so
       the agreement is free — but a producer that expected blending would get painting.
+- [x] **TIFF**, by `Images/TiffDecoder.cs`, since Skia has no decoder for it: the first image, in strips
+      or tiles, 1 to 16 bits, grey, RGB, palette and CMYK; none, PackBits, LZW and deflate. Not the
+      fax compressions, JPEG-in-TIFF, YCbCr or floating point, which leave the picture out as before.
+- [x] **Pictures shrunk below half their size are averaged** (Skia's mipmaps), and a line thinner than a
+      device pixel is drawn as one, which is what keeps a thumbnail from being speckled or empty.
 - [ ] **A tiled fill stops at 8192 tiles.** A one-point tile over an A4 page is half a million
       image draws. At the cap the grid is drawn as far as it goes and the rest is left unpainted,
       which is visible and therefore reportable, unlike stretching the tile.
