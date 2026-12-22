@@ -111,10 +111,12 @@ public readonly record struct PptHyperlinkRange(int Start, int End);
 /// <param name="DefaultTab">The tab interval in master units, or null when the ruler states none.</param>
 /// <param name="TextOffsets">Where each level's text starts, null for a level the flags omit.</param>
 /// <param name="BulletOffsets">Where each level's bullet starts, on the same terms.</param>
+/// <param name="TabStops">The stops the ruler states, in the file's order, their offsets in master units.</param>
 public sealed record PptTextRuler(
     ushort? DefaultTab,
     IReadOnlyList<ushort?> TextOffsets,
-    IReadOnlyList<ushort?> BulletOffsets)
+    IReadOnlyList<ushort?> BulletOffsets,
+    IReadOnlyList<PptTabStop>? TabStops = null)
 {
     /// <summary>How many outline levels a ruler can speak for.</summary>
     public const int Levels = 5;
@@ -129,6 +131,11 @@ public sealed record PptTextRuler(
     public ushort? BulletOffset(int level)
         => level >= 0 && level < BulletOffsets.Count ? BulletOffsets[level] : null;
 }
+
+/// <summary>One stop of a <see cref="PptTextRuler"/>.</summary>
+/// <param name="Offset">Where it is, in master units.</param>
+/// <param name="Style">Left, centred, right or decimal, as nought to three.</param>
+public readonly record struct PptTabStop(ushort Offset, ushort Style);
 
 /// <summary>
 /// One entry of a shape's <c>ExtendedParagraphAtom</c>: a picture bullet or an automatic number.
@@ -577,9 +584,9 @@ public static class PptTextReader
     /// <remarks>
     /// The field order is the interleaved one <see cref="PptTextRuler"/> describes, and it is the
     /// whole content of the record: a flag skipped is not one value lost but every value after it
-    /// read from the wrong offset. The tab-stop list is stepped over rather than kept, because
-    /// nothing on the slide path consumes an explicit tab stop yet; its size is two words per
-    /// stop, which the count preceding it gives.
+    /// read from the wrong offset. A tab-stop list longer than the record is no list, and nothing
+    /// after it can be placed, which is LibreOffice's own rule for one
+    /// (<c>PPTTextRulerInterpreter</c>, <c>filter/source/msfilter/svdfppt.cxx</c>:4577-4615).
     /// </remarks>
     private static PptTextRuler? ReadRuler(ReadOnlySpan<byte> content)
     {
@@ -591,6 +598,7 @@ public static class PptTextReader
         ushort? defaultTab = null;
         ushort?[] textOffsets = new ushort?[PptTextRuler.Levels];
         ushort?[] bulletOffsets = new ushort?[PptTextRuler.Levels];
+        List<PptTabStop> stops = [];
 
         // Bit 1 is a level count that LibreOffice reads and discards; it still occupies a word.
         if ((flags & 0x0002) != 0) Skip(ref position, 2);
@@ -598,8 +606,16 @@ public static class PptTextReader
 
         if ((flags & 0x0004) != 0)
         {
-            int stops = Take16(content, ref position);
-            Skip(ref position, 4 * stops);
+            int count = Take16(content, ref position);
+            if (count * 4 > content.Length - position)
+            {
+                return defaultTab is null ? null : new PptTextRuler(defaultTab, textOffsets, bulletOffsets);
+            }
+
+            for (int stop = 0; stop < count; stop++)
+            {
+                stops.Add(new PptTabStop(Take16(content, ref position), Take16(content, ref position)));
+            }
         }
 
         for (int level = 0; level < PptTextRuler.Levels; level++)
@@ -608,11 +624,11 @@ public static class PptTextReader
             if ((flags & (256u << level)) != 0) bulletOffsets[level] = Take16(content, ref position);
         }
 
-        bool states = defaultTab is not null;
+        bool states = defaultTab is not null || stops.Count > 0;
         foreach (ushort? value in textOffsets) states |= value is not null;
         foreach (ushort? value in bulletOffsets) states |= value is not null;
 
-        return states ? new PptTextRuler(defaultTab, textOffsets, bulletOffsets) : null;
+        return states ? new PptTextRuler(defaultTab, textOffsets, bulletOffsets, stops) : null;
     }
 
     /// <summary>

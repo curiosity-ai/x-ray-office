@@ -360,6 +360,18 @@ public sealed record SlideParagraph(
     public Length DefaultTabInterval { get; init; } = DefaultTabDistance;
 
     /// <summary>
+    /// The stops the paragraph states, in order. Empty for one that states none, which is nearly all.
+    /// </summary>
+    /// <remarks>
+    /// Measured from <see cref="StartIndent"/>, or from the edge of the text area when the paragraph
+    /// has a marker. LibreOffice counts them from the paragraph's own left margin
+    /// (<c>ImpEditEngine::CreateLines</c>, <c>editeng/source/editeng/impedit3.cxx</c>), and all three
+    /// importers put a marked paragraph's indent on the numbering level and leave that margin at
+    /// nought. Read from its PDFs of the same seventeen paragraphs as pptx, ppt and odp.
+    /// </remarks>
+    public IReadOnlyList<TabStop> TabStops { get; init; } = [];
+
+    /// <summary>
     /// Whether the paragraph <em>states</em> its line spacing, as opposed to leaving it at the
     /// default — which is not the same question as whether <see cref="LineSpacing"/> resolves to
     /// single spacing.

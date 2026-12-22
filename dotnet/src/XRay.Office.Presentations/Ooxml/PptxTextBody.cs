@@ -535,6 +535,11 @@ internal static class PptxTextBody
             if (run.Size > tallest) tallest = run.Size;
         }
 
+        SlideMarker? marker = Marker(
+            chain, theme, level, numbering,
+            DrawingListNumbering.OwnBullet(chain.Take(withinBody)), markerFaces,
+            text.Length > 0);
+
         return new SlideParagraph(
             text.ToString(),
             runs,
@@ -545,11 +550,10 @@ internal static class PptxTextBody
             Length.FromEmu(Emu(chain, "marL")),
             Length.FromEmu(Emu(chain, "indent")),
             Language(Drawing.Child(paragraph, "r")),
-            Marker(
-                chain, theme, level, numbering,
-                DrawingListNumbering.OwnBullet(chain.Take(withinBody)), markerFaces,
-                text.Length > 0))
+            marker)
         {
+            TabStops = TabStops(chain, marker is not null),
+
             // a:defTabSz, whose absence means DrawingML's own default of one inch and not a word
             // processor's half inch. Nearly every master states it explicitly as 914400, which is
             // the same inch — so the value that matters is the fallback.
@@ -561,6 +565,51 @@ internal static class PptxTextBody
                 ? Length.FromEmu(emu)
                 : SlideParagraph.DefaultTabDistance,
         };
+    }
+
+    /// <summary>The most stops one paragraph may state, against a list written to be long.</summary>
+    private const int MaxTabStops = 256;
+
+    /// <summary>
+    /// The stops of the nearest <c>a:tabLst</c> that holds any, taken whole.
+    /// </summary>
+    /// <remarks>
+    /// <strong>A paragraph with an <c>indent</c> and no bullet loses its stops.</strong>
+    /// <c>TextParagraphProperties::pushToPropSet</c>
+    /// (<c>oox/source/drawingml/textparagraphproperties.cxx</c>) replaces the list by a single stop
+    /// at nought, the margin a hanging line reaches anyway, wherever it applies a first-line indent
+    /// of the paragraph's own; and it applies one only when there is no numbering to put it on.
+    /// Followed because the page is compared with LibreOffice's; the format states no such rule.
+    /// </remarks>
+    private static IReadOnlyList<TabStop> TabStops(List<XElement> chain, bool hasMarker)
+    {
+        if (!hasMarker && Stated(chain, "indent") is not null) return [];
+
+        foreach (XElement source in chain)
+        {
+            List<TabStop> stops = [];
+
+            foreach (XElement tab in Drawing.Child(source, "tabLst")?.Elements() ?? [])
+            {
+                if (!Drawing.Is(tab, "tab") || stops.Count >= MaxTabStops) continue;
+
+                stops.Add(new TabStop(
+                    Length.FromEmu(Emu([tab], "pos")),
+                    Drawing.Attribute(tab, "algn") switch
+                    {
+                        "ctr" => TabAlignment.Centre,
+                        "r" => TabAlignment.Right,
+                        "dec" => TabAlignment.DecimalSeparator,
+                        _ => TabAlignment.Left,
+                    }));
+            }
+
+            if (stops.Count == 0) continue;
+
+            return [.. stops.OrderBy(stop => stop.Position.Emu)];
+        }
+
+        return [];
     }
 
     /// <summary>The first source in the chain to state an attribute.</summary>

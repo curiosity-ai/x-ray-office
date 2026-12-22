@@ -949,9 +949,12 @@ Two reference artefacts worth knowing before chasing them:
       only in `PptTextBody`. It moved when `a:spcPct` landed, because that is what made the rule
       measurable on PPTX: on `tdf125551.pptx` every diagram label was 5.6 pt out of place without
       it and 0.028 pt with it. No row of the presentation render sweep moved.
-- [ ] **A shape's own `TextRulerAtom`**, which states per-shape indents and tab stops and overrides
-      the master's per-level ones. Read as far as being skipped. Nothing in the corpus states one
-      that differs from its master, so it cannot be told apart from correct today.
+- [x] **Tab stops**, stated in `a:tabLst`, in a `TextRulerAtom` (the slide's or its master's) and on an
+      ODF automatic paragraph style, measured from the paragraph's margin, or from the text's edge
+      where the paragraph has a marker. Three things follow the reference where the formats say
+      less: an OOXML paragraph that states `indent` and has no bullet loses its stops, a `.ppt` has
+      no stops but its ruler's, and an ODF *common* paragraph style's are ignored. A stop
+      past the text's right edge is taken at the edge less the line's own indent.
 
 ### What renders, and what it was measured against
 

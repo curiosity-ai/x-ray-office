@@ -277,6 +277,25 @@ internal static class PptTextBody
         // (`probes/slides-r108/ulpct2.py`).
         Length size = runs.Count > 0 ? runs[^1].Size : Length.FromPoints(characters.FontHeight);
 
+        SlideMarker? marker = Marker(
+            properties,
+            level,
+            scheme,
+            fonts,
+            runs,
+            linkedBullet,
+            TextFontAt(run, characters, start),
+            run.ExtensionAt(ExtendedIndexAt(run, start)),
+            styles?.Extended.Level(run.Kind, depth) ?? default,
+            bulletPictures,
+            FontHeightAt(run, characters, start),
+            characters.FontHeight,
+            NumberingIsOwn(properties, run.Ruler, run.ExtensionAt(ExtendedIndexAt(run, start)), depth),
+            depth,
+            text.Length > 0,
+            counters,
+            counting);
+
         return new SlideParagraph(
             text,
             runs,
@@ -287,24 +306,7 @@ internal static class PptTextBody
             MasterUnits(textOffset),
             MasterUnits(bulletOffset) - MasterUnits(textOffset),
             Language: null,
-            Marker: Marker(
-                properties,
-                level,
-                scheme,
-                fonts,
-                runs,
-                linkedBullet,
-                TextFontAt(run, characters, start),
-                run.ExtensionAt(ExtendedIndexAt(run, start)),
-                styles?.Extended.Level(run.Kind, depth) ?? default,
-                bulletPictures,
-                FontHeightAt(run, characters, start),
-                characters.FontHeight,
-                NumberingIsOwn(properties, run.Ruler, run.ExtensionAt(ExtendedIndexAt(run, start)), depth),
-                depth,
-                text.Length > 0,
-                counters,
-                counting))
+            Marker: marker)
         {
             // Every binary paragraph, unconditionally -- and that is a measurement rather than a
             // reading. `PPTParagraphObj::ApplyTo` puts the SvxLineSpacingItem (and with it
@@ -362,7 +364,52 @@ internal static class PptTextBody
             // (`svdfppt.cxx:5069-5070`), because a default tab is a property of the shape and a
             // paragraph has no way to state one.
             DefaultTabInterval = DefaultTab(run.Ruler, level),
+            TabStops = text.Contains('\t', StringComparison.Ordinal)
+                ? TabStops(run.Ruler, textOffset, DefaultTab(run.Ruler, level))
+                : [],
         };
+    }
+
+    /// <summary>
+    /// The stops a tab in a paragraph can reach: the ruler's own, then the default ones past them.
+    /// </summary>
+    /// <remarks>
+    /// <c>PPTParagraphObj::ApplyTo</c> (<c>filter/source/msfilter/svdfppt.cxx</c>:6331-6368) writes
+    /// the default stops out as explicit ones, from the first multiple past both the text offset and
+    /// the last stop of the ruler, up to twenty of them and to twelve inches. Which matters because
+    /// they are then measured from the paragraph's margin like every other stop. The stops a
+    /// paragraph's own properties or a master style state are read and dropped there
+    /// (<c>:4998-5019</c>), so they are here too.
+    /// </remarks>
+    private static List<TabStop> TabStops(PptTextRuler? ruler, ushort textOffset, Length interval)
+    {
+        List<TabStop> stops = [];
+        uint last = 0;
+
+        foreach (PptTabStop stop in ruler?.TabStops ?? [])
+        {
+            last = stop.Offset;
+            stops.Add(new TabStop(
+                MasterUnits(stop.Offset),
+                stop.Style switch
+                {
+                    1 => TabAlignment.Centre,
+                    2 => TabAlignment.Right,
+                    3 => TabAlignment.DecimalSeparator,
+                    _ => TabAlignment.Left,
+                }));
+        }
+
+        long from = MasterUnits((ushort)Math.Max(textOffset, last)).Emu;
+        long limit = Length.EmuPerInch * 12L;
+        for (long at = ((from / interval.Emu) + 1) * interval.Emu, made = 0;
+             made < 20 && at < limit;
+             at += interval.Emu, made++)
+        {
+            stops.Add(new TabStop(Length.FromEmu(at)));
+        }
+
+        return [.. stops.OrderBy(stop => stop.Position.Emu)];
     }
 
     /// <summary>The tab interval in force, which the shape's ruler may state for itself.</summary>

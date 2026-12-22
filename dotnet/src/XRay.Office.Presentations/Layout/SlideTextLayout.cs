@@ -1010,6 +1010,9 @@ public static partial class SlideTextLayout
                 : MarkerReach(paragraph, scaling, fonts),
             LineSpacing = paragraph.LineSpacing,
             DefaultTabInterval = paragraph.DefaultTabInterval,
+            TabStops = paragraph.TabStops,
+            TabsRelativeToIndent = paragraph.Marker is null,
+            KeepsTabsOnTheLine = true,
         };
 
         // Itemised by face, so a character the run's own face cannot draw is measured and drawn
@@ -1213,7 +1216,7 @@ public static partial class SlideTextLayout
             paragraph, measured, styles, lines,
             total + ScaledSpace(paragraph.SpaceBefore, scaling)
                   + ScaledSpace(paragraph.SpaceAfter, scaling),
-            scaling, format, fonts.Fallback);
+            scaling, format, width, fonts.Fallback);
     }
 
     /// <summary>
@@ -2248,7 +2251,7 @@ public static partial class SlideTextLayout
 
         return TabRuler.Segments(
             block.Measured.Text, start, end, block.Format,
-            block.Measured.WidthBetween, isFirstLine);
+            block.Measured.WidthBetween, isFirstLine, block.Width - block.Format.TabOrigin);
     }
 
     /// <summary>Emits one stretch of a line, starting at a pen the caller has placed.</summary>
@@ -2605,6 +2608,7 @@ public static partial class SlideTextLayout
         Length Height,
         Scaling Scaling,
         ParagraphFormat Format,
+        Length Width,
         IGlyphFallbackResolver? Fallback = null)
     {
         /// <summary>The space above the paragraph, after the fit's spacing scale.</summary>
