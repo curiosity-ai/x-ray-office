@@ -58,6 +58,9 @@ namespace XRay.Office.WordProcessing.Ww8;
 /// the corpus's <c>.docx</c> — plus whatever share of its <c>.doc</c> — write exactly that shape.
 /// </para>
 /// </param>
+/// <param name="Justification">
+/// <c>jc</c>: 0 the label starts where the first line does, 1 it is centred there, 2 it ends there.
+/// </param>
 public readonly record struct Ww8ListLevel(
     int StartAt,
     byte NumberFormat,
@@ -72,7 +75,8 @@ public readonly record struct Ww8ListLevel(
     byte Follow = 0,
     int HalfPointSize = 0,
     int FontIndex = -1,
-    bool? IsItalic = null)
+    bool? IsItalic = null,
+    byte Justification = 0)
 {
     /// <summary>The <c>nfc</c> meaning "this level draws a bullet, not a number".</summary>
     public const byte BulletFormat = 23;
@@ -449,7 +453,8 @@ public sealed class Ww8Numbering
 
         level = new Ww8ListLevel(
             startAt, numberFormat, numberText, placeholders, isLegal, neverRestarts, restartLimit,
-            indentAt, firstLine, tabPosition, follow, halfPointSize, fontIndex, italic);
+            indentAt, firstLine, tabPosition, follow, halfPointSize, fontIndex, italic,
+            Justification: (byte)(flags & 0x03));
         return true;
     }
 

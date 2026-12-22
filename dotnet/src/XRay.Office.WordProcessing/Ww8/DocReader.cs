@@ -928,6 +928,12 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                 2 => LabelFollow.Nothing,
                 _ => LabelFollow.ListTab,
             },
+            Justification = paragraph.ListLabelJustification switch
+            {
+                1 => LabelJustification.Centre,
+                2 => LabelJustification.End,
+                _ => LabelJustification.Start,
+            },
             TabStop = Core.Units.Length.FromTwips(paragraph.ListTabStop),
         };
     }

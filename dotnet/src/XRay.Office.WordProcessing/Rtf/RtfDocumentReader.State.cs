@@ -1532,7 +1532,8 @@ public sealed partial class RtfDocumentReader
             flow.InTable ? null : state.Frame.Request(),
             state.ParagraphBorders.ToSet(ColourAt),
             ColourAt(state.ShadingColourIndex),
-            FollowOf(flow.ListMarker));
+            FollowOf(flow.ListMarker),
+            JustificationOf(state.ListId, state.ListLevel));
 
         if (cell is not null) cell.Add(new RtfLayoutBlock(recorded));
         else into!.Add(recorded);

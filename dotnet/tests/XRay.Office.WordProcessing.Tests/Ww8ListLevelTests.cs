@@ -172,8 +172,8 @@ public sealed class Ww8ListLevelTests
     /// <summary>
     /// A <c>PlcfLst</c> holding one simple list of one level, parsed back out again.
     /// </summary>
-    private static Ww8ListLevel ParseLevel(
-        byte follow, byte[] paragraphProperties, byte[]? characterProperties = null)
+    internal static Ww8ListLevel ParseLevel(
+        byte follow, byte[] paragraphProperties, byte[]? characterProperties = null, byte flags = 0)
     {
         List<byte> stream = [];
 
@@ -195,6 +195,7 @@ public sealed class Ww8ListLevelTests
         byte[] header = new byte[28];
         BinaryPrimitives.WriteInt32LittleEndian(header, 1);
         header[4] = 0;              // nfc: decimal
+        header[5] = flags;          // jc, fLegal, fNoRestart
         header[15] = follow;        // ixchFollow
         header[24] = (byte)(characterProperties?.Length ?? 0);   // cbGrpprlChpx
         header[25] = (byte)paragraphProperties.Length;

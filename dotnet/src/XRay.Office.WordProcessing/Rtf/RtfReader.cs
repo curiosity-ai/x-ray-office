@@ -499,6 +499,7 @@ public sealed class RtfDocument : IWordProcessingDocument, IPaginatedDocument
                 Font = font,
                 Colour = paragraph.Colour ?? Colour.Transparent,
                 Follow = paragraph.MarkerFollow,
+                Justification = paragraph.MarkerJustification,
                 TabStop = paragraph.Format.StartIndent,
             }
             : null;

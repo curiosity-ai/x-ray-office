@@ -218,6 +218,9 @@ public sealed partial class Ww8DocumentReader
         /// </remarks>
         public (string? FamilyName, Length Size, int Weight, bool IsItalic) MarkFont { get; init; }
 
+        /// <summary>The level's <c>jc</c>; see <see cref="Ww8ListLevel.Justification"/>.</summary>
+        public byte ListLabelJustification { get; init; }
+
         /// <summary>
         /// The text frame this paragraph asks to be part of, empty when it asks for none.
         /// </summary>
@@ -1506,6 +1509,7 @@ public sealed partial class Ww8DocumentReader
             Tracking = TrackingOf(character),
             WidthPerCent = ScaleOf(character),
             MarkFont = MarkFontAt(markPosition),
+            ListLabelJustification = level?.Justification ?? 0,
 
             // `Read_UsePgsuSettings` (`ww8par6.cxx`:5420-5431): a stated sprm in a table turns the grid off
             // whatever it says; unstated, `RES_PARATR_SNAPTOGRID`'s default is on.

@@ -108,7 +108,7 @@ public sealed record PageParagraph : PageBlock
     {
         get => Label is null
             ? _format
-            : _format with { FirstLineIndent = _format.FirstLineIndent + LabelAdvance };
+            : _format with { FirstLineIndent = LabelStart + LabelAdvance };
         init => _format = value;
     }
 
@@ -134,9 +134,10 @@ public sealed record PageParagraph : PageBlock
 
     /// <summary>How far the label pushes the first line's text along, or zero when there is none.</summary>
     internal Length LabelAdvance
-        => Label?.Advance(
-               -_format.FirstLineIndent, _format.StartIndent + _format.FirstLineIndent, _format)
-           ?? Length.Zero;
+        => Label?.Advance(-LabelStart, _format.StartIndent + LabelStart, _format) ?? Length.Zero;
+
+    /// <summary>Where the label's own pen stands, as a first-line indent.</summary>
+    private Length LabelStart => _format.FirstLineIndent + (Label?.PenShift ?? Length.Zero);
 
     /// <summary>
     /// The colour filled behind the whole paragraph, or null when it has none.

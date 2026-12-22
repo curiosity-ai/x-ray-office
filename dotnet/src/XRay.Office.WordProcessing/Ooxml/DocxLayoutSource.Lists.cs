@@ -131,6 +131,7 @@ public sealed partial class DocxLayoutSource
                     ? WordThemeColour.Read(stated, _theme)
                     : text.Colour) ?? Core.Graphics.Colour.Transparent,
                 Follow = follow,
+                Justification = definition.Justification,
                 TabStop = tabStop,
             },
             format);

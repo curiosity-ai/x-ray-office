@@ -171,6 +171,7 @@ public readonly record struct RtfLayoutRun(
 /// </param>
 /// <param name="Shading">Its <c>\cbpat</c> background, or null when it is not shaded.</param>
 /// <param name="MarkerFollow">What separates <paramref name="ListMarker"/> from the text.</param>
+/// <param name="MarkerJustification">Which part of it stands at the first line's start.</param>
 public readonly record struct RtfLayoutParagraph(
     string Text,
     ParagraphFormat Format,
@@ -193,7 +194,8 @@ public readonly record struct RtfLayoutParagraph(
     Layout.ParagraphFrameRequest? FrameRequest = null,
     Layout.ParagraphBorderSet? Borders = null,
     Colour? Shading = null,
-    Layout.LabelFollow MarkerFollow = Layout.LabelFollow.Nothing);
+    Layout.LabelFollow MarkerFollow = Layout.LabelFollow.Nothing,
+    Layout.LabelJustification MarkerJustification = Layout.LabelJustification.Start);
 
 /// <summary>
 /// A floating frame as RTF states it: a shape's rectangle, its wrap, and the text inside it.

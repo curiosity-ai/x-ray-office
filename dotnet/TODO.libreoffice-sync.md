@@ -188,6 +188,9 @@ does not have it; 26.8.4.1 does, so the decision is worth taking again.
 - When a table follows a page break, 26.8.4.1 drops the space above the first paragraph of its first cell. The port keeps it.
 - A table never moves out of the way of a text frame (`SwTabFrame::CalcFlyOffsets`). The reference puts one that meets a
   frame under it or narrows it; the port leaves it where it stands.
+- ODF's `AddParaTableSpacingAtStart` = false drops the space above the first paragraph of a page only, not of a frame,
+  a cell or a running head (`odt/imageWithCaption.odt`, 6 pt).
+- A right or centred label in ODF's old label-width-and-position mode is drawn from the left.
 - A break that clears floating objects is read from DOCX only, not from `sprmCLbcCRJ`, RTF's `\lbr` or ODF's `loext:clear`.
 - A `.doc` freeform (`pVertices`) is drawn as its rectangle. A StarView metafile is drawn without its gradients, hatches,
   free-form clips and nested pictures.

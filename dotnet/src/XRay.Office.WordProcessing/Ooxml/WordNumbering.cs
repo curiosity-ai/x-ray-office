@@ -30,6 +30,12 @@ public sealed class WordNumberingLevel
             : null;
         ParagraphStyleId = Word.Value(element, "pStyle");
         Suffix = Word.Value(element, "suff");
+        Justification = Word.Value(element, "lvlJc") switch
+        {
+            "right" or "end" => Layout.LabelJustification.End,
+            "center" => Layout.LabelJustification.Centre,
+            _ => Layout.LabelJustification.Start,
+        };
         IsLegalNumbering = Word.Child(element, "isLgl") is not null;
         RunProperties = Word.Child(element, "rPr");
         ParagraphProperties = Word.Child(element, "pPr");
@@ -52,6 +58,9 @@ public sealed class WordNumberingLevel
     /// level: <c>%1.</c> renders as "3." and <c>%1.%2</c> as "3.2".
     /// </summary>
     public string LevelText { get; }
+
+    /// <summary>The <c>w:lvlJc</c>: which part of the label stands at the first line's start.</summary>
+    public Layout.LabelJustification Justification { get; }
 
     /// <summary>The value the first item at this level takes.</summary>
     public int Start { get; }
