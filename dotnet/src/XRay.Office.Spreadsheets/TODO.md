@@ -3438,9 +3438,9 @@ Not yet, and why:
   nothing else, and rounding in either unit is worse than truncating. One portion comes out
   *wider* in LibreOffice than the font's advances allow, which no rounding rule explains and
   hinting would. The plain path has no such difference and still agrees to 0.006 pt.
-- **A rich cell's underline, strikethrough and escapement are read past.** All three formats state
-  them per run and the drawing IR has no underline, so a superscript footnote marker inside a cell
-  draws on the baseline at full size.
+- **Superscript and subscript are drawn at LibreOffice's automatic size and shift** (58 %, and up or
+  down by the face's own share), whatever percentages an OpenDocument style states. They are read from
+  runs and from whole cells in all three formats; `.xlsb` states them and is not read for them.
 - **Extraction still reports a rich cell as one `ContentRun`.** The portions are a rendering
   structure; splitting the content tree would need `ContentRun` to carry a font, which it
   deliberately does not.

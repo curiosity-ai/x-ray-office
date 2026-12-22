@@ -75,4 +75,34 @@ public class XlsxCellLayoutTests
         bool cut = sink.Clips.Exists(clip => Math.Abs(clip.Height.Points - 10) < 0.2);
         cut.ShouldBe(set);
     }
+
+    [Fact]
+    public void ACellInSuperscriptOrSubscriptIsSmallerAndOffTheLine()
+    {
+        DrawnPage page = Read(
+            "<sheetData><row r=\"1\">" + Text("A1", "line") + Text("B1", "up", 3) + Text("C1", "down", 4)
+            + "</row></sheetData>").Drawn();
+
+        DrawnGlyphRun line = Run(page, "line");
+        line.Run.FontSize.Points.ShouldBe(20, 0.1);
+
+        foreach ((string text, int direction) in new[] { ("up", -1), ("down", 1) })
+        {
+            DrawnGlyphRun moved = Run(page, text);
+            moved.Run.FontSize.Points.ShouldBe(11.6, 0.1);
+            Math.Sign((moved.Origin.Y - line.Origin.Y).Points).ShouldBe(direction);
+        }
+    }
+
+    [Fact]
+    public void ARunInSuperscriptStandsAboveTheTextBesideIt()
+    {
+        DrawnPage page = Read(
+            "<sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><r><t>m</t></r>"
+            + "<r><rPr><vertAlign val=\"superscript\"/><sz val=\"20\"/><rFont val=\"Liberation Sans\"/></rPr><t>2</t></r>"
+            + "</is></c></row></sheetData>").Drawn();
+
+        Run(page, "2").Origin.Y.ShouldBeLessThan(Run(page, "m").Origin.Y);
+        Run(page, "2").Run.FontSize.Points.ShouldBe(11.6, 0.1);
+    }
 }

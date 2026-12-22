@@ -505,7 +505,7 @@ internal static class SheetOptimalRowHeights
                     && !sheet.HoldsField(cell.Row, cell.Column);
 
                 IReadOnlyList<SheetTextPortion>? portions =
-                    sheet.RichText.At(cell.Row, cell.Column, text);
+                    sheet.PortionsOf(cell.Row, cell.Column, text, cell.Value, format);
 
                 // A turned cell's size is its text's *width* put through the angle, which
                 // `RotatedHeight` reproduces — but only along Calc's direct-output path, which is

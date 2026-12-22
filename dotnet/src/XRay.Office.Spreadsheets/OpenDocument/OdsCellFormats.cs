@@ -487,6 +487,8 @@ internal static class OdsCellFormats
                 IsStruckThrough = Struck(
                     Span(styleName, "text-line-through-style", OdfNamespaces.Style))
                     ?? cellFormat.IsStruckThrough,
+                Escapement = Escapement(Span(styleName, "text-position", OdfNamespaces.Style))
+                    ?? cellFormat.Escapement,
                 Colour = colour ?? cellFormat.Colour,
 
                 // A span's own `fo:color` is a hard character attribute and a cell-level one is
@@ -494,6 +496,23 @@ internal static class OdsCellFormats
                 // field's colour. See `SheetCellFormat.ColourIsHard`.
                 ColourIsHard = colour is not null,
             };
+        }
+
+        /// <summary>
+        /// The direction a <c>style:text-position</c> states. Its own percentages are not kept: a cell is
+        /// drawn with the automatic ones, which are what an exporter writes.
+        /// </summary>
+        private static SheetEscapement? Escapement(string? stated)
+        {
+            string first = stated?.Trim().Split(' ')[0] ?? string.Empty;
+            if (first.Length == 0) return null;
+            if (first == "super") return SheetEscapement.Superscript;
+            if (first == "sub") return SheetEscapement.Subscript;
+            return double.TryParse(
+                       first.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out double shift)
+                   && shift != 0
+                ? shift > 0 ? SheetEscapement.Superscript : SheetEscapement.Subscript
+                : SheetEscapement.None;
         }
 
         private string? Span(string styleName, string property, string ns)
@@ -595,6 +614,7 @@ internal static class OdsCellFormats
                     Text(styleName, "text-underline-style"),
                     Text(styleName, "text-underline-type")) ?? SheetUnderline.None,
                 IsStruckThrough = Struck(Text(styleName, "text-line-through-style")) ?? false,
+                Escapement = Escapement(Text(styleName, "text-position")) ?? SheetEscapement.None,
                 Colour = Rgb(Text(styleName, "color")) ?? Colour.Black,
                 Horizontal = HorizontalOf(styleName),
                 Vertical = VerticalOf(Cell(styleName, "vertical-align", OdfNamespaces.Style)),

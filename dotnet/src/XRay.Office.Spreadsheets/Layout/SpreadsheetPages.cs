@@ -993,7 +993,8 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
             row.Row,
             column.Column,
             new DocRect(column.X, row.Y, SpanWidth(cell, column), SpanHeight(cell, row)),
-            sheet.RichText.At(row.Row, column.Column, text),
+            sheet.PortionsOf(
+                row.Row, column.Column, text, cell.Value, sheet.Formats.At(row.Row, column.Column)),
             sheet.HoldsField(row.Row, column.Column)));
     }
 

@@ -20,10 +20,12 @@ namespace XRay.Office.Spreadsheets.MsBinary;
 /// <c>FF_*</c> codes SpreadsheetML's <c>&lt;family val="N"/&gt;</c> uses, and LibreOffice reads
 /// both into one field (<c>sc/source/filter/oox/stylesbuffer.cxx:672</c>).
 /// </param>
+/// <param name="Escapement">Superscript, subscript or neither.</param>
 internal readonly record struct BiffFont(
     string Name, Length Height, int Weight, bool IsItalic, int ColourIndex,
     SheetUnderline Underline = SheetUnderline.None, bool IsStruckThrough = false,
-    FontFamilyClass DeclaredClass = FontFamilyClass.Unknown);
+    FontFamilyClass DeclaredClass = FontFamilyClass.Unknown,
+    SheetEscapement Escapement = SheetEscapement.None);
 
 /// <summary>A cell format's alignment half, as an <c>XF</c> record states it.</summary>
 internal readonly record struct BiffAlignment(
@@ -200,6 +202,7 @@ internal sealed class XlsCellFormats
             IsItalic = font.IsItalic,
             Underline = font.Underline,
             IsStruckThrough = font.IsStruckThrough,
+            Escapement = font.Escapement,
             Colour = ColourAt(font.ColourIndex),
 
             // BIFF is the format where a stated colour beats a hyperlink field's, and 0x7FFF is
@@ -255,6 +258,7 @@ internal sealed class XlsCellFormats
             IsItalic = font.IsItalic,
             Underline = font.Underline,
             IsStruckThrough = font.IsStruckThrough,
+            Escapement = font.Escapement,
             Colour = ColourAt(font.ColourIndex),
             ColourIsHard = font.ColourIndex != AutomaticColour,
         };

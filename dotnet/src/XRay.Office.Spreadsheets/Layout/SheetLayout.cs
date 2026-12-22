@@ -515,6 +515,21 @@ public sealed class SheetLayout
     }
 
     /// <summary>
+    /// The portions a cell's text is drawn in, or null when it is all in the cell's own format.
+    /// </summary>
+    /// <remarks>
+    /// A string whose whole font is raised or lowered is one portion, because only rich text carries
+    /// that: the importer makes such a cell rich (<c>Font::needsRichTextFormat</c>,
+    /// <c>sc/source/filter/oox/stylesbuffer.cxx:907</c>).
+    /// </remarks>
+    internal IReadOnlyList<SheetTextPortion>? PortionsOf(
+        int row, int column, string text, object? value, SheetCellFormat format)
+        => RichText.At(row, column, text)
+           ?? (format.Escapement != SheetEscapement.None && text.Length > 0 && value is (null or string)
+               ? [new SheetTextPortion(0, text.Length, format)]
+               : null);
+
+    /// <summary>
     /// The same blocks as <see cref="MergedRanges"/>, indexed for per-cell questions.
     /// </summary>
     /// <remarks>

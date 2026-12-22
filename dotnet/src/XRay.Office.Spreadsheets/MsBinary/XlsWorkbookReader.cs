@@ -725,13 +725,19 @@ internal sealed class XlsWorkbookReader
         int weight = (flags & 0x0001) != 0 ? BoldWeight : NormalWeight;
         int colour = AutomaticColourIndex;
         SheetUnderline underline = SheetUnderline.None;
+        SheetEscapement escapement = SheetEscapement.None;
         FontFamilyClass declared = FontFamilyClass.Unknown;
 
         if (_stream.RecordLeft >= 10)
         {
             colour = _stream.ReadUInt16();
             weight = _stream.ReadUInt16();
-            _stream.Skip(2);                    // escapement
+            escapement = _stream.ReadUInt16() switch
+            {
+                1 => SheetEscapement.Superscript,
+                2 => SheetEscapement.Subscript,
+                _ => SheetEscapement.None,
+            };
             underline = Underline(_stream.ReadByte());
 
             // The family byte, which is the Windows FF_* code and the only thing that decides what
@@ -756,7 +762,8 @@ internal sealed class XlsWorkbookReader
             colour,
             underline,
             strike,
-            declared));
+            declared,
+            escapement));
     }
 
     /// <summary>

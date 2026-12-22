@@ -545,7 +545,7 @@ internal static class SheetTextLayout
         IDrawingSink sink, double scale, SheetTextSegment segment, PlacedLine line, Colour colour,
         bool field)
         => Rules(sink, scale, Line(segment.Underline, field), segment.StruckThrough, segment.Face,
-                 segment.Size, line.X + segment.Offset, segment.Width, line.Baseline, colour);
+                 segment.Size, line.X + segment.Offset, segment.Width, line.Baseline - segment.Raise, colour);
 
     private static void Rules(
         IDrawingSink sink,
