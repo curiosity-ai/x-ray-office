@@ -383,4 +383,13 @@ public readonly record struct PlacedGlyphRun(
     GlyphRun Run,
     Colour Colour,
     IReadOnlyList<DocRect>? Rules = null,
-    Colour? UnderlineColour = null);
+    Colour? UnderlineColour = null)
+{
+    /// <summary>What is drawn behind the glyphs, or null for nothing.</summary>
+    public TextHighlight? Highlight { get; init; }
+}
+
+/// <summary>A filled box behind a run of text.</summary>
+/// <param name="Box">Where it is, in the space the run is placed in.</param>
+/// <param name="Colour">What it is filled with.</param>
+public readonly record struct TextHighlight(DocRect Box, Colour Colour);

@@ -1025,6 +1025,7 @@ internal sealed partial class PptxSlideLayout
                     ShapeTransform.WithoutScale(placement, scaleX, scaleY), warped),
                 Bounds = bounds,
                 Fill = warp.Fill,
+                Line = warp.Line,
                 Picture = Picture(shape, slide, bounds, ShapeTransform.TurnOf(placement, bounds)),
             };
         }
@@ -2068,7 +2069,7 @@ internal sealed partial class PptxSlideLayout
     /// <c>lineproperties.cxx</c> leaves the width unset and the draw layer draws the thinnest line
     /// the device can.
     /// </remarks>
-    private static Stroke? Pen(XElement line, DrawingTheme? theme)
+    internal static Stroke? Pen(XElement line, DrawingTheme? theme)
     {
         if (BestSolidLinePaint(line, theme) is not { } paint) return null;
 

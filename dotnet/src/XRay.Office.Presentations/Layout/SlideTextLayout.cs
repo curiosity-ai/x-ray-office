@@ -986,11 +986,16 @@ public static partial class SlideTextLayout
             // advance, and a line that fits at that width wraps at the full one.
             Length escaped = run.Escapement.SizeOf(size);
 
-            runs.Add(new FormattedRun(run.Start, run.Length, face, escaped, Tracking: run.Tracking));
+            runs.Add(new FormattedRun(
+                run.Start, run.Length, face,
+                run.IsSmallCapital ? escaped * SlideTextRun.SmallCapitalProportion : escaped,
+                Tracking: run.Tracking,
+                MetricEmSize: run.IsSmallCapital ? escaped : default));
             styles.Add(new RunStyle(
                 run.Colour, reference, face, run.IsUnderlined, run.IsStruckThrough,
                 run.Escapement.RiseOf(size), size, run.IsShadowed, run.Escapement,
-                run.IsUnderlined ? run.UnderlineColour : null));
+                run.IsUnderlined ? run.UnderlineColour : null,
+                run.Highlight));
         }
 
         if (first is null) return null;
@@ -1314,8 +1319,8 @@ public static partial class SlideTextLayout
             if (!touches && !contains) continue;
 
             LineMetrics metrics = LineSpacing.Resolve(run.Face, device);
-            Length up = Rounded(metrics.ScaledAscent(run.EmSize));
-            Length down = Rounded(metrics.ScaledDescent(run.EmSize));
+            Length up = Rounded(metrics.ScaledAscent(run.LineEmSize));
+            Length down = Rounded(metrics.ScaledDescent(run.LineEmSize));
 
             Length rise = i < styles.Count ? styles[i].Rise : Length.Zero;
             if (rise > Length.Zero) up += rise;
@@ -2289,6 +2294,9 @@ public static partial class SlideTextLayout
             foreach (PositionedGlyph glyph in glyphs.Glyphs) advance += glyph.Advance;
 
             Colour colour = block.ColourAt(run.Start);
+            TextHighlight? highlight = block.HighlightAt(run.Start) is { } behind
+                ? Highlighted(run.Face, block.NominalSizeAt(run.Start), pen, baseline, advance, behind)
+                : null;
 
             // The shadow is the same glyphs drawn first, down and to the right, and it carries
             // neither the underline nor the strikethrough — those are drawn once, over the top.
@@ -2297,14 +2305,21 @@ public static partial class SlideTextLayout
                 placed.Add(new PlacedGlyphRun(
                     glyphs with { Origin = new DocPoint(pen + offset, pitch + offset) },
                     ShadowColour(colour),
-                    null));
+                    null)
+                {
+                    Highlight = highlight,
+                });
+                highlight = null;
             }
 
             placed.Add(new PlacedGlyphRun(
                 glyphs,
                 colour,
                 Rules(block.DecorationAt(run.Start), run.Face, run.EmSize, pen, pitch, advance),
-                block.UnderlineColourAt(run.Start)));
+                block.UnderlineColourAt(run.Start))
+            {
+                Highlight = highlight,
+            });
 
             // The pen carries across the runs of a line, so the second run starts where the first
             // ended rather than back at the margin.
@@ -2396,6 +2411,25 @@ public static partial class SlideTextLayout
         => ((text.B * 29) + (text.G * 151) + (text.R * 76)) >> 8 < 8
             ? Colour.FromRgb(0xC0C0C0)
             : Colour.Black;
+
+    /// <summary>
+    /// The box behind a highlighted run: its advance across, and up and down the ascent and the
+    /// descent of its own face at its own size.
+    /// </summary>
+    /// <remarks>
+    /// The run's box and not the line's, so beside larger text it is shorter than the line; and the
+    /// box of a superscript is the one its text would have on the baseline at full size. Both
+    /// measured on LibreOffice 26.8.4.1, which also leaves the gap a tab makes bare.
+    /// </remarks>
+    private static TextHighlight Highlighted(
+        OpenTypeFace face, Length size, Length left, Length baseline, Length width, Colour colour)
+    {
+        LineMetrics metrics = LineSpacing.Resolve(face);
+        Length ascent = metrics.ScaledAscent(size);
+
+        return new TextHighlight(
+            new DocRect(left, baseline - ascent, width, ascent + metrics.ScaledDescent(size)), colour);
+    }
 
     /// <summary>
     /// The rectangles a run's underline and strikethrough fill, or null when it has neither.
@@ -2587,6 +2621,7 @@ public static partial class SlideTextLayout
     /// both and neither <see cref="Rise"/> nor <see cref="NominalSize"/> carries the pair. See
     /// <see cref="FixedCellBox"/>.
     /// </param>
+    /// <param name="Highlight">The colour behind the run, or null for none.</param>
     private readonly record struct RunStyle(
         Colour Colour,
         FontReference? Font,
@@ -2597,7 +2632,8 @@ public static partial class SlideTextLayout
         Length NominalSize = default,
         bool IsShadowed = false,
         SlideEscapement Escapement = default,
-        Colour? UnderlineColour = null);
+        Colour? UnderlineColour = null,
+        Colour? Highlight = null);
 
     /// <summary>One paragraph, measured and broken.</summary>
     private sealed record Block(
@@ -2643,6 +2679,12 @@ public static partial class SlideTextLayout
 
         /// <summary>The colour of the underline under a character, null for the text's own.</summary>
         public Colour? UnderlineColourAt(int index) => StyleAt(index).UnderlineColour;
+
+        /// <summary>What is behind a character, null when nothing is.</summary>
+        public Colour? HighlightAt(int index) => StyleAt(index).Highlight;
+
+        /// <summary>The size a character would take were it neither escaped nor a small capital.</summary>
+        public Length NominalSizeAt(int index) => StyleAt(index).NominalSize;
 
         /// <summary>
         /// How far above the line's baseline a character is drawn, zero for ordinary text.

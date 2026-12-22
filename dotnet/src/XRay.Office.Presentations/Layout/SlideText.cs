@@ -695,8 +695,29 @@ public readonly record struct SlideTextRun(
     bool IsField = false,
     Colour? UnderlineColour = null)
 {
+    /// <summary>
+    /// <c>SMALL_CAPS_PERCENTAGE</c>, <c>include/editeng/svxfont.hxx:35</c>: how large a small
+    /// capital is beside a capital.
+    /// </summary>
+    public const double SmallCapitalProportion = 0.8;
+
     /// <summary>One past the run's last character.</summary>
     public int End => Start + Length;
+
+    /// <summary>The colour behind the run, or null when nothing is.</summary>
+    public Colour? Highlight { get; init; }
+
+    /// <summary>
+    /// The pen round the run's characters, or null for none. Drawn where they are curves, which is
+    /// WordArt; the text of a paragraph is filled only.
+    /// </summary>
+    public Stroke? Outline { get; init; }
+
+    /// <summary>
+    /// Whether the run is the smaller half of small capitals: drawn at
+    /// <see cref="SmallCapitalProportion"/> of a size that still decides how tall its line is.
+    /// </summary>
+    public bool IsSmallCapital { get; init; }
 }
 
 /// <summary>

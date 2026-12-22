@@ -481,6 +481,14 @@ internal static class PptxTextBody
         StringBuilder text = new();
         List<SlideTextRun> runs = [];
 
+        void Append(XElement child, string content)
+        {
+            XElement? own = Drawing.Child(child, "rPr");
+            AppendRun(
+                runs, text, Run(own, sources, text.Length, content.Length, theme, defaultTypeface), content,
+                First(own, sources.Defaults, element => Drawing.Attribute(element, "cap")));
+        }
+
         foreach (XElement child in paragraph.Elements())
         {
             if (Drawing.Is(child, "r"))
@@ -488,13 +496,20 @@ internal static class PptxTextBody
                 string content = Drawing.Child(child, "t")?.Value ?? string.Empty;
                 if (content.Length == 0) continue;
 
-                runs.Add(Run(
-                    Drawing.Child(child, "rPr"), sources, text.Length, content.Length,
-                    theme, defaultTypeface));
-                text.Append(Capitalised(content, Drawing.Child(child, "rPr"), sources));
+                Append(child, content);
             }
             else if (Drawing.Is(child, "br"))
             {
+                // A break is a run like any other (`TextRun::insertAt` writes the properties and then
+                // the control character), which shows wherever it is all its line has: a blank line
+                // between two others is as tall as the break that made it.
+                //
+                // The paragraph's last break takes a:endParaRPr over its own properties, and so
+                // does the empty line after it (`TextParagraph::insertAt`, n#759180).
+                XElement? own = Drawing.Child(child, "rPr");
+                if (!child.ElementsAfterSelf().Any(IsRun)) own = Merged(own, Drawing.Child(paragraph, "endParaRPr"));
+
+                runs.Add(Run(own, sources, text.Length, 1, theme, defaultTypeface));
                 text.Append(LineSeparator);
             }
             else if (Drawing.Is(child, "fld"))
@@ -512,10 +527,7 @@ internal static class PptxTextBody
                     ?? string.Empty;
                 if (content.Length == 0) continue;
 
-                runs.Add(Run(
-                    Drawing.Child(child, "rPr"), sources, text.Length, content.Length,
-                    theme, defaultTypeface));
-                text.Append(Capitalised(content, Drawing.Child(child, "rPr"), sources));
+                Append(child, content);
             }
         }
 
@@ -565,6 +577,28 @@ internal static class PptxTextBody
                 ? Length.FromEmu(emu)
                 : SlideParagraph.DefaultTabDistance,
         };
+    }
+
+    private static bool IsRun(XElement element)
+        => Drawing.Is(element, "r") || Drawing.Is(element, "br") || Drawing.Is(element, "fld");
+
+    /// <summary>One set of run properties laid over another, attribute by attribute and child by child.</summary>
+    private static XElement? Merged(XElement? under, XElement? over)
+    {
+        if (under is null || over is null) return over ?? under;
+
+        XElement merged = new(over);
+        foreach (XAttribute attribute in under.Attributes())
+        {
+            if (merged.Attribute(attribute.Name) is null) merged.Add(new XAttribute(attribute));
+        }
+
+        foreach (XElement child in under.Elements())
+        {
+            if (merged.Element(child.Name) is null) merged.Add(new XElement(child));
+        }
+
+        return merged;
     }
 
     /// <summary>The most stops one paragraph may state, against a list written to be long.</summary>
@@ -1049,7 +1083,26 @@ internal static class PptxTextBody
             // A hyperlink run is an EditEngine field, which changes how it breaks and how the
             // lines it spills onto are stacked — see SlideTextRun.IsField and SlideTextLayout.
             IsField: field,
-            UnderlineColour: UnderlineColour(runProperties, defaults));
+            UnderlineColour: UnderlineColour(runProperties, defaults))
+        {
+            Highlight = First(runProperties, defaults, element => Highlight(element, theme)),
+            Outline = Outline(First(runProperties, defaults, element => Drawing.Child(element, "ln")), theme),
+        };
+    }
+
+    /// <summary>The pen a character's <c>a:ln</c> draws round it, or null for none.</summary>
+    private static Stroke? Outline(XElement? line, DrawingTheme? theme)
+        => line is null || Drawing.Child(line, "noFill") is not null ? null : PptxSlideLayout.Pen(line, theme);
+
+    /// <summary>The colour <c>a:highlight</c> puts behind a run's text.</summary>
+    private static Colour? Highlight(XElement properties, DrawingTheme? theme)
+    {
+        foreach (XElement child in Drawing.Child(properties, "highlight")?.Elements() ?? [])
+        {
+            if (DrawingColour.Read(child)?.Resolve(theme) is { } colour) return colour;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -1157,11 +1210,10 @@ internal static class PptxTextBody
     /// the extraction must not.
     /// </para>
     /// <para>
-    /// <strong>Only <c>all</c> is implemented.</strong> <c>small</c> needs real or synthesised
-    /// small capitals — a smaller face for the lower-case letters, not merely upper-casing them —
-    /// and LibreOffice's own behaviour has not been measured here, so it is left drawing the text
-    /// as authored, exactly as before. Seven corpus decks state it. Guessing at it would trade a
-    /// known-absent feature for a wrong one.
+    /// <c>small</c> is the same letters in two sizes: a capital at the run's own and everything else,
+    /// figures and blanks included, at four fifths of it, which is how
+    /// <c>SvxFont::DoOnCapitals</c> (<c>editeng/source/items/svxfont.cxx:233</c>) divides the text
+    /// and how 26.8.4.1 draws it.
     /// </para>
     /// <para>
     /// The length guard is not defensive padding. Run offsets index this same buffer, so a
@@ -1172,16 +1224,32 @@ internal static class PptxTextBody
     /// reference did not draw.
     /// </para>
     /// </remarks>
-    private static string Capitalised(string content, XElement? runProperties, RunSources sources)
+    private static void AppendRun(
+        List<SlideTextRun> runs, StringBuilder text, SlideTextRun run, string content, string? capitals)
     {
-        if (First(runProperties, sources.Defaults, element => Drawing.Attribute(element, "cap"))
-            is not "all")
+        string upper = capitals is "all" or "small" ? content.ToUpperInvariant() : content;
+        if (upper.Length != content.Length) upper = content;
+
+        text.Append(upper);
+
+        if (capitals is not "small")
         {
-            return content;
+            runs.Add(run);
+            return;
         }
 
-        string upper = content.ToUpperInvariant();
-        return upper.Length == content.Length ? upper : content;
+        for (int start = 0, end; start < content.Length; start = end)
+        {
+            bool capital = char.IsUpper(content[start]);
+            for (end = start + 1; end < content.Length && char.IsUpper(content[end]) == capital;) end++;
+
+            runs.Add(run with
+            {
+                Start = run.Start + start,
+                Length = end - start,
+                IsSmallCapital = !capital,
+            });
+        }
     }
 
     private static T? First<T>(XElement? own, XElement?[] defaults, Func<XElement, T?> read)

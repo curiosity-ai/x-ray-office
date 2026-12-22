@@ -701,7 +701,12 @@ internal static class OdfTextBody
             // implicit "a hyperlink is underlined" rule here as there is in DrawingML.
             IsUnderlined: format.IsUnderlined,
             IsStruckThrough: format.IsStruckThrough,
-            Escapement: Escaped(format.Position));
+            Escapement: Escaped(format.Position))
+        {
+            // "transparent", which LibreOffice states on every run without one, is no colour.
+            Highlight = file.Styles.ResolveProperty(
+                cascade, OdfPropertyKind.Text, OdfNamespaces.FoCompatible, "background-color").AsColour(),
+        };
     }
 
     /// <summary>
