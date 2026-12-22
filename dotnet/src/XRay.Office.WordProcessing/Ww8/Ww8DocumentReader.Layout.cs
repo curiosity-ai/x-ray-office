@@ -209,6 +209,19 @@ public sealed partial class Ww8DocumentReader
         public int WidthPerCent { get; init; } = 100;
 
         /// <summary>
+        /// The font of the paragraph's mark, which the empty line behind a break that ends the paragraph
+        /// is as tall as. Null family for the document's default.
+        /// </summary>
+        /// <remarks>
+        /// <c>SwWW8ImplReader::FinalizeTextNode</c> (<c>ww8par.cxx</c>:2600) sets the mark's formatting aside
+        /// for it. Its own run counts: <c>1245685 1 Comment.doc</c> ends coloured text with a mark that is not.
+        /// </remarks>
+        public (string? FamilyName, Length Size, int Weight, bool IsItalic) MarkFont { get; init; }
+
+        /// <summary>The level's <c>jc</c>; see <see cref="Ww8ListLevel.Justification"/>.</summary>
+        public byte ListLabelJustification { get; init; }
+
+        /// <summary>
         /// The text frame this paragraph asks to be part of, empty when it asks for none.
         /// </summary>
         /// <remarks>
@@ -1194,6 +1207,7 @@ public sealed partial class Ww8DocumentReader
                     Picture = PictureOf(shape),
                     Members = GroupMembers(shape, anchor),
                     WrittenByWord97 = WrittenByWord97,
+                    StackingOrder = Drawings.StackingOrder(anchor.ShapeId),
 
                     // SwWW8ImplReader::IsInlineEscherHack, ww8par.hxx:1737 — the innermost open field
                     // being a SHAPE is the whole of the test, and ww8graf.cxx:2355 then anchors the
@@ -1433,13 +1447,16 @@ public sealed partial class Ww8DocumentReader
 
         // Hidden text and tracked deletions leave before anything measures the paragraph, so every
         // consumer below — the runs, the line breaker, the layouter — sees only what is drawn.
+        bool holdsNoText = text.Length == 0;
         (text, positions) = WithoutInvisibleText(text, positions, markPosition);
 
         // The run properties at the paragraph's mark, which is what its mark carries and what an empty
         // paragraph is as tall as. The text's own formatting comes from the runs below.
         int at = Math.Min(Math.Max(start, 0), Math.Max(markPosition, 0));
         Ww8LayoutFormat character = text.Length == 0
-            ? EmptyParagraphCharacterLayout(at, storyStart)
+            // A paragraph of anchored shapes alone is empty too, and its mark rather than the first
+            // anchor's run sizes it: `644730BRI0mna000BOX361539B00public0.doc` anchors at 20 pt over an 11 pt mark.
+            ? EmptyParagraphCharacterLayout(holdsNoText ? Math.Max(markPosition, 0) : at, storyStart)
             : ResolveCharacterLayout(at);
 
         Length size = SizeOf(character);
@@ -1494,6 +1511,8 @@ public sealed partial class Ww8DocumentReader
             AutoKerning = character.AutoKerning ?? false,
             Tracking = TrackingOf(character),
             WidthPerCent = ScaleOf(character),
+            MarkFont = MarkFontAt(markPosition),
+            ListLabelJustification = level?.Justification ?? 0,
 
             // `Read_UsePgsuSettings` (`ww8par6.cxx`:5420-5431): a stated sprm in a table turns the grid off
             // whatever it says; unstated, `RES_PARATR_SNAPTOGRID`'s default is on.
@@ -1512,6 +1531,15 @@ public sealed partial class Ww8DocumentReader
             TextFrame = ResolveTextFrame(markPosition),
             DropCap = ResolveDropCap(markPosition),
         };
+    }
+
+    /// <summary>The font of a paragraph's mark: its own formatting over what the paragraph's style sets.</summary>
+    private (string? FamilyName, Length Size, int Weight, bool IsItalic) MarkFontAt(int position)
+    {
+        Ww8LayoutFormat mark = ResolveCharacterLayout(position);
+
+        return (mark.FontIndex is { } index ? Fonts.Name(index) : null, SizeOf(mark),
+                mark.IsBold == true ? 700 : 400, mark.IsItalic == true);
     }
 
     /// <summary>

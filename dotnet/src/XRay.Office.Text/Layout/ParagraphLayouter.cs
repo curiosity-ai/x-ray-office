@@ -236,7 +236,7 @@ public sealed class ParagraphLayouter
             BaselineIn(height, natural, naturalAscent, paragraph.LineSpacing.Mode);
 
         WrappedLines? wrapped = obstacles is { IsEmpty: false }
-            ? new WrappedLines(obstacles, paragraph, areaWidth, (_, _) => height)
+            ? new WrappedLines(obstacles, paragraph, areaWidth, text, (_, _) => height)
             : null;
 
         List<TextLine> lines = _filler.Fill(
@@ -276,6 +276,8 @@ public sealed class ParagraphLayouter
                     : paragraph.TextGrid is { } grid
                         ? OnGrid(grid, paragraph.LineSpacing, natural, naturalAscent, isFirst)
                         : (height, baseline, spaceAbove);
+
+            if (!shares) lineHeight += wrapped?.Clearance(i, lines, top + space.Descent, lineHeight) ?? Length.Zero;
 
             boxes.Add(new LineBox(
                 lines[i],
@@ -356,7 +358,7 @@ public sealed class ParagraphLayouter
             : Length.Zero;
 
         WrappedLines? wrapped = obstacles is { IsEmpty: false }
-            ? new WrappedLines(obstacles, paragraph, areaWidth, HeightOfLine)
+            ? new WrappedLines(obstacles, paragraph, areaWidth, measured.Text, HeightOfLine)
             : null;
 
         Length lastNatural = Length.Zero;
@@ -398,6 +400,9 @@ public sealed class ParagraphLayouter
             Length spaceAdd = Justification(
                 paragraph, lines[i], measured.Text, space.Width,
                 isLast: i == lines.Count - 1);
+
+            // Below the text, so after the baseline is settled.
+            if (!shares) height += wrapped?.Clearance(i, lines, top + space.Descent, height) ?? Length.Zero;
 
             boxes.Add(new LineBox(
                 lines[i],
@@ -941,6 +946,7 @@ public sealed class ParagraphLayouter
         ILineObstacles obstacles,
         ParagraphFormat format,
         Length areaWidth,
+        string text,
         Func<int, IReadOnlyList<TextLine>, Length> heightOfLine)
     {
         /// <summary>
@@ -973,6 +979,14 @@ public sealed class ParagraphLayouter
             {
                 int line = _spaces.Count;
 
+                // A manual break ends the line, room beside the frame or not: what follows it starts at
+                // the left again. Only known now that the stretch has been filled.
+                if (line > 0 && line <= broken.Count && broken[line - 1].End is var end and > 0
+                    && LineFiller.IsLineSeparator(text[end - 1]))
+                {
+                    _shares[line - 1] = false;
+                }
+
                 // Only the stretches that end their line advance the paragraph. The ones before them sit
                 // on the same baseline as the stretch after, so adding their height would leave a blank
                 // line under every frame that text passes on both sides of.
@@ -1004,14 +1018,55 @@ public sealed class ParagraphLayouter
             // The heights of the lines already broken are now known exactly, so the tops of the lines
             // after them are too. Refreshing keeps the placing pass and the filling pass in step. A
             // continuation keeps its line's height rather than measuring its own share of the text.
+            RefreshHeights(broken);
+            return _spaces[index];
+        }
+
+        private void RefreshHeights(IReadOnlyList<TextLine> broken)
+        {
+            Length top = Length.Zero;
             for (int line = 0; line < Math.Min(_heights.Count, broken.Count); line++)
             {
                 _heights[line] = line > 0 && _shares[line - 1]
                     ? _heights[line - 1]
                     : heightOfLine(line, broken);
+
+                if (_shares[line]) continue;
+
+                _heights[line] += Clearance(line, broken, top + _spaces[line].Descent, _heights[line]);
+                top += _spaces[line].Descent + _heights[line];
+            }
+        }
+
+        /// <summary>
+        /// How much taller a line is for ending in a break that clears the frames beside it.
+        /// </summary>
+        /// <remarks>
+        /// <c>SwBreakPortion::Format</c> (<c>sw/source/core/text/porrst.cxx</c>:205): the break portion
+        /// reaches down to the lowest frame it clears, so the next line starts under it. A right-to-left
+        /// paragraph honours only a break clearing every frame.
+        /// </remarks>
+        /// <param name="index">The line.</param>
+        /// <param name="broken">The lines filled so far.</param>
+        /// <param name="top">Where its text's box starts, below any descent.</param>
+        /// <param name="height">How tall it is without the break.</param>
+        public Length Clearance(int index, IReadOnlyList<TextLine> broken, Length top, Length height)
+        {
+            if (format.ClearingBreaks.Count == 0) return Length.Zero;
+
+            TextLine line = broken[index];
+            int end = index + 1 < broken.Count ? broken[index + 1].Start : int.MaxValue;
+
+            foreach (ClearingBreak at in format.ClearingBreaks)
+            {
+                if (at.Offset < line.Start || at.Offset >= end) continue;
+                if (format.IsRightToLeft && at.Clear != LineBreakClear.All) continue;
+
+                Length bottom = obstacles.BottomToClear(_spaces[index].Left + line.Width, at.Clear);
+                return Length.Max(bottom - top - height, Length.Zero);
             }
 
-            return _spaces[index];
+            return Length.Zero;
         }
 
         /// <summary>The stretch the paragraph's own indents would have given a line.</summary>

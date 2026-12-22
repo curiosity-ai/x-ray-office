@@ -91,6 +91,59 @@ internal static class DocxFrames
         DocxPictures? pictures = null,
         DocxFrameContext context = default)
     {
+        List<PageFrame> frames = ReadPlaced(drawing, content, anchorOffset, pictures, context);
+        return context.IsInTable && frames.Count > 0 && Child(drawing, "anchor") is { } anchor
+            ? [.. frames.Select(frame => InTable(frame, anchor, context.CompatibilityMode))]
+            : frames;
+    }
+
+    /// <summary>
+    /// A frame anchored in a table, with the origins Word means there.
+    /// </summary>
+    /// <remarks>
+    /// <c>GraphicImport::lcl_attribute</c> (<c>sw/source/writerfilter/dmapper/GraphicImport.cxx</c>:707 and
+    /// :762-812). Word 2013 lays every object out in its cell whatever the attribute says, and so does any
+    /// version for one placed against its line or its character. In the cell, "page" is the cell's
+    /// margin, every vertical alignment is the top, and a text box takes "page" across for its paragraph.
+    /// An object not laid out in the cell is placed against the page's margins where it states its column.
+    /// </remarks>
+    private static PageFrame InTable(PageFrame frame, XElement anchor, int compatibilityMode)
+    {
+        bool isInCell = anchor.Attribute("layoutInCell")?.Value is not ("0" or "false" or "off")
+            || compatibilityMode > 14
+            || frame.VerticalOrigin == FrameVerticalOrigin.Line
+            || frame.HorizontalOrigin == FrameHorizontalOrigin.Character;
+
+        if (!isInCell)
+        {
+            return frame.HorizontalOrigin is FrameHorizontalOrigin.Column or FrameHorizontalOrigin.Paragraph
+                ? frame with { HorizontalOrigin = FrameHorizontalOrigin.PageMargin }
+                : frame;
+        }
+
+        return frame with
+        {
+            IsLaidOutInCell = true,
+            HorizontalOrigin = frame.HorizontalOrigin == FrameHorizontalOrigin.Page
+                               && frame.ObjectKind == FrameObjectKind.TextBoxShape
+                ? FrameHorizontalOrigin.Column
+                : frame.HorizontalOrigin,
+            VerticalOrigin = frame.VerticalOrigin == FrameVerticalOrigin.Page
+                ? FrameVerticalOrigin.PageMargin
+                : frame.VerticalOrigin,
+            VerticalAlignment = frame.VerticalAlignment == FrameVerticalAlignment.Offset
+                ? FrameVerticalAlignment.Offset
+                : FrameVerticalAlignment.Top,
+        };
+    }
+
+    private static List<PageFrame> ReadPlaced(
+        XElement drawing,
+        Func<XElement, IReadOnlyList<PageBlock>>? content,
+        int anchorOffset,
+        DocxPictures? pictures,
+        DocxFrameContext context)
+    {
         ArgumentNullException.ThrowIfNull(drawing);
 
         XElement? anchor = Child(drawing, "anchor");
@@ -291,11 +344,15 @@ internal static class DocxFrames
 
         if (warp.SuppressesText) blocks = [];
 
+        // The glyphs of a WordArt body are not turned over with the shape they are bent along.
+        (bool across, bool down) = warp.IsWarped ? default : Mirrors(shapeProperties);
+
         return new PageFrame
         {
             Size = new DocSize(width, height),
             RotationDegrees = Rotation(shapeProperties),
             TextRotationDegrees = TextRotation(placed, Rotation(shapeProperties)),
+            TextDirection = TextDirection(placed),
             Fill = paint.Fill,
             Gradient = paint.Gradient,
             BorderColour = paint.Line,
@@ -308,8 +365,11 @@ internal static class DocxFrames
             ZOrder = ZOrder(anchor),
             Preset = preset,
             Adjustments = adjustments,
+            MirrorsOutlineAcross = across,
+            MirrorsOutlineDown = down,
             Glow = Glow(placed, shapeProperties, context),
             SoftEdge = SoftEdge(placed, shapeProperties),
+            Shadow = Shadow(shapeProperties, context),
             FillOutline = fillOutline,
             StrokeOutline = strokeOutline,
             IsLine = isLine,
@@ -354,6 +414,36 @@ internal static class DocxFrames
         => DrawingEffects.Glow(properties is null ? null : Child(properties, "effectLst"), context.Theme) is { } glow
             ? new ShapeGlow(glow.Colour, glow.Radius, AppliesEffectsTwice(placed, properties))
             : null;
+
+    /// <summary>
+    /// The drop shadow a shape or a picture states in its <c>a:effectLst</c>, or takes from the theme by its
+    /// <c>wps:style/a:effectRef</c>.
+    /// </summary>
+    /// <remarks>
+    /// A picture that is neither turned nor a shape becomes a Writer graphic, whose shadow moves as far
+    /// across as down: <c>GraphicImport.cxx</c>:1773-1801 takes the average of the two distances.
+    /// </remarks>
+    private static FrameShadow? Shadow(XElement? properties, DocxFrameContext context)
+    {
+        if (properties is null) return null;
+
+        XElement? style = properties.Parent?.Elements().FirstOrDefault(child => child.Name.LocalName == "style");
+        DrawingShadow? stated = DrawingEffects.OuterShadow(Child(properties, "effectLst"), context.Theme)
+            ?? DrawingEffects.OuterShadow(DrawingEffects.ThemeEffects(context.Styles, style), context.Theme);
+        if (stated is not { } shadow) return null;
+
+        DocPoint offset = new(shadow.OffsetX, shadow.OffsetY);
+        if (properties.Parent?.Name.LocalName == "pic" && Rotation(properties) == 0)
+        {
+            Length mean = (Abs(offset.X) + Abs(offset.Y)) / 2;
+            offset = new DocPoint(
+                offset.X > Length.Zero ? mean : -mean, offset.Y > Length.Zero ? mean : -mean);
+        }
+
+        return new FrameShadow(offset, shadow.Colour, shadow.Opacity);
+
+        static Length Abs(Length value) => value < Length.Zero ? -value : value;
+    }
 
     /// <summary>A shape's or a picture's soft edge, as <see cref="Glow"/>.</summary>
     private static ShapeSoftEdge? SoftEdge(XElement placed, XElement? properties)
@@ -655,9 +745,8 @@ internal static class DocxFrames
         {
             PageFrame frame = frames[index];
 
-            double turned = orientation.Mirrors
-                ? Modulo(orientation.TurnDegrees - frame.RotationDegrees, 180)
-                : orientation.TurnDegrees + frame.RotationDegrees;
+            (double turned, bool across, bool down) = orientation.Orient(
+                frame.RotationDegrees, frame.MirrorsOutlineAcross, frame.MirrorsOutlineDown);
 
             DocRect placed = orientation.Turn(
                 new DocRect(frame.GroupOffset.X, frame.GroupOffset.Y,
@@ -670,6 +759,8 @@ internal static class DocxFrames
                 Size = new DocSize(placed.Width, placed.Height),
                 GroupOffset = new DocPoint(placed.X, placed.Y),
                 RotationDegrees = turned,
+                MirrorsOutlineAcross = across,
+                MirrorsOutlineDown = down,
             };
         }
     }
@@ -793,12 +884,9 @@ internal static class DocxFrames
         if (offset is null || extent is null) return null;
 
         // The member's own turn, and the turn it ends up with once the groups above it are added.
-        // A group that mirrors what is in it reverses the member's own turn, since a mirror and a
-        // rotation do not commute: `R(phi) . Fh . R(r)` is `R(phi - r) . Fh`.
         double stated = Rotation(properties);
-        double rotation = transform.Mirrors
-            ? Modulo(transform.TurnDegrees - stated, 180)
-            : transform.TurnDegrees + stated;
+        (bool ownAcross, bool ownDown) = Mirrors(properties);
+        (double rotation, bool across, bool down) = transform.Orient(stated, ownAcross, ownDown);
 
         DocRect within = transform.Map(
             Raw(offset, "x"), Raw(offset, "y"), Raw(extent, "cx"), Raw(extent, "cy"),
@@ -838,11 +926,15 @@ internal static class DocxFrames
             Adjustments = adjustments,
             FillOutline = fillOutline,
             StrokeOutline = strokeOutline,
+            MirrorsOutlineAcross = across,
+            MirrorsOutlineDown = down,
+            Shadow = Shadow(properties, context),
 
             // The member's own, not the envelope's: a group states one rotation per shape and none
             // of its own beyond the child transform, which is a scale and a translation.
             RotationDegrees = rotation,
             TextRotationDegrees = TextRotation(shape, stated),
+            TextDirection = TextDirection(shape),
             Fill = paint.Fill,
             Gradient = paint.Gradient,
             BorderColour = paint.Line,
@@ -926,15 +1018,32 @@ internal static class DocxFrames
         /// </para>
         /// <para>
         /// A mirroring map is factored as <c>R(φ) ∘ Fh</c>, which leaves φ free by 180° — the same
-        /// map is also <c>R(φ+180) ∘ Fv</c> — so the smaller of the two is taken. Nothing here can
-        /// mirror a frame, and LibreOffice does not mirror a shape's text either, so dropping the
-        /// mirror and keeping the turn is the closer of the two available answers.
+        /// map is also <c>R(φ+180) ∘ Fv</c> — so the smaller of the two is taken, and
+        /// <see cref="Orient"/> carries the mirror that goes with it. A shape's text is not mirrored,
+        /// here or in LibreOffice.
         /// </para>
         /// </remarks>
         public double TurnDegrees
             => Swaps
                 ? (M12 < 0 ? 90 : 270)
                 : ((Mirrors ? -M11 : M11) < 0 ? 180 : 0);
+
+        /// <summary>
+        /// How something inside these groups ends up turned and mirrored, from its own turn and mirrors.
+        /// </summary>
+        /// <remarks>
+        /// A mirror and a rotation do not commute: <c>R(φ) ∘ Fh ∘ R(r)</c> is <c>R(φ - r) ∘ Fh</c>. The
+        /// angle is then brought within a quarter turn of upright, since a shape's text turns with it and is
+        /// never mirrored; taking a half turn off <c>R(α) ∘ Fh</c> leaves <c>Fv</c> in the place of
+        /// <c>Fh</c>.
+        /// </remarks>
+        public (double Degrees, bool Across, bool Down) Orient(double degrees, bool across, bool down)
+        {
+            if (!Mirrors) return (TurnDegrees + degrees, across, down);
+
+            double turned = Modulo(TurnDegrees - degrees, 360);
+            return turned is > 90 and <= 270 ? (turned - 180, across, !down) : (turned, !across, down);
+        }
 
         /// <summary>
         /// A nested group's transform, composed inside this one — <em>including where the nested group
@@ -1449,6 +1558,16 @@ internal static class DocxFrames
     /// </remarks>
     private static XElement? BodyProperties(XElement shape) => Descendant(shape, "bodyPr");
 
+    /// <summary>Which way a shape's text runs — <c>wps:bodyPr/@vert</c>.</summary>
+    /// <remarks>Stacked upright letters are read as horizontal text.</remarks>
+    private static CellTextDirection TextDirection(XElement shape)
+        => BodyProperties(shape)?.Attribute("vert")?.Value switch
+        {
+            "vert270" => CellTextDirection.BottomToTopLeftToRight,
+            "vert" or "eaVert" or "mongolianVert" => CellTextDirection.TopToBottomRightToLeft,
+            _ => CellTextDirection.LeftToRight,
+        };
+
     /// <summary>
     /// The distance between a text box's edge and its text, from <c>wps:bodyPr</c>.
     /// </summary>
@@ -1662,6 +1781,16 @@ internal static class DocxFrames
     private static double Rotation(XElement? properties)
         => Angle((properties is null ? null : Child(properties, "xfrm"))?.Attribute("rot")?.Value) ?? 0;
 
+    /// <summary>A shape's <c>flipH</c> and <c>flipV</c>.</summary>
+    private static (bool Across, bool Down) Mirrors(XElement? properties)
+        => properties is not null && Child(properties, "xfrm") is { } transformation
+            ? (IsSet(transformation, "flipH"), IsSet(transformation, "flipV"))
+            : default;
+
+    /// <summary>A positive remainder, for an angle that a mirror has left free by a half turn.</summary>
+    private static double Modulo(double value, double by)
+        => ((value % by) + by) % by;
+
     /// <summary>
     /// The angle a shape's own text is drawn at, which its <c>wps:bodyPr</c> may state
     /// independently of the shape's.
@@ -1685,10 +1814,6 @@ internal static class DocxFrames
     /// The tolerance is a hundredth of a degree rather than exact equality because the angle comes
     /// from an integer count of sixtieths and a file may state 5399999 as readily as 5400000.
     /// </remarks>
-    /// <summary>A positive remainder, for an angle that a mirror has left free by a half turn.</summary>
-    private static double Modulo(double value, double by)
-        => ((value % by) + by) % by;
-
     private static bool IsQuarterTurn(double degrees)
         => Math.Abs((((degrees % 180) + 180) % 180) - 90) < 0.01;
 
@@ -2108,6 +2233,9 @@ internal readonly record struct DocxFrameContext(
     bool InHeaderFooter = false,
     int CompatibilityMode = 0)
 {
+    /// <summary>Whether the drawing is anchored in a table cell.</summary>
+    public bool IsInTable { get; init; }
+
     /// <summary>
     /// The theme's <c>a:fmtScheme</c>, which a shape's <c>wps:style</c> indexes into, or null when
     /// the part declared none.

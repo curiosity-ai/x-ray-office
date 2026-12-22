@@ -260,9 +260,12 @@ public sealed class RtfDocument : IWordProcessingDocument, IPaginatedDocument
             List<PageTableCell> cells = new(row.Cells.Count);
             foreach (RtfLayoutCell cell in row.Cells)
             {
+                List<PageBlock> blocks = Convert(fonts, cell.Blocks);
+                NestedTableFiller.Drop(blocks);
+
                 cells.Add(new PageTableCell
                 {
-                    Blocks = Convert(fonts, cell.Blocks),
+                    Blocks = blocks,
                     Column = cell.Column,
                     ColumnSpan = cell.ColumnSpan,
                     RowSpan = cell.RowSpan,
@@ -474,10 +477,9 @@ public sealed class RtfDocument : IWordProcessingDocument, IPaginatedDocument
     /// is set in. The other three formats put the label's formatting in the numbering definition instead.
     /// </para>
     /// <para>
-    /// <see cref="LabelFollow.Nothing"/> rather than a tab, even though the group ends with one: RTF
-    /// writes the same distance twice — as the tab and as the paragraph's <c>\fi</c> hanging indent — and
-    /// <see cref="PageLabel.Advance"/> already fills a hanging indent. Reading the tab as well would need
-    /// the <c>\tx</c> stop the list happens to have set, and would put the text in the same place.
+    /// The group ends with the tab that follows the label, and it is a tab like any other: it goes to the
+    /// first stop past the label, which a paragraph may state inside its hanging indent —
+    /// <c>\tx220\tx720\li720\fi-720</c> is how macOS writes every list — and to the indent where it does not.
     /// </para>
     /// <para>
     /// The paragraph's reference goes with it, since the face is the paragraph's. A label left
@@ -496,7 +498,9 @@ public sealed class RtfDocument : IWordProcessingDocument, IPaginatedDocument
             {
                 Font = font,
                 Colour = paragraph.Colour ?? Colour.Transparent,
-                Follow = LabelFollow.Nothing,
+                Follow = paragraph.MarkerFollow,
+                Justification = paragraph.MarkerJustification,
+                TabStop = paragraph.Format.StartIndent,
             }
             : null;
 

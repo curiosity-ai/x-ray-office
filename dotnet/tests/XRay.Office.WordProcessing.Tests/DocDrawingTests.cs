@@ -231,6 +231,36 @@ public sealed class DocDrawingTests
         frame.Spacing.Left.Twips.ShouldBe(114);
     }
 
+    /// <summary>
+    /// The order the shapes come in is the order they are stacked in, whatever their identifiers and
+    /// wherever they are anchored.
+    /// </summary>
+    /// <remarks>
+    /// Drawn in the text's order instead, a bulletin's panel covered the words in front of it
+    /// (words-03).
+    /// </remarks>
+    [Fact]
+    public void TheDrawingsOrderIsTheStackingOrder()
+    {
+        // The first is the drawing's own, which holds the others.
+        byte[] shapes = [.. Shape(1024), .. Shape(1030), .. Shape(1026), .. Shape(1028)];
+        byte[] art = [.. Record(0xF000, []), 0, .. Record(0xF002, Record(0xF003, shapes))];
+
+        Ww8Drawings drawings = Ww8Drawings.Read([], [], art, headerRangeStart: 0, []);
+
+        drawings.ShapeCount.ShouldBe(3);
+        drawings.StackingOrder(1030).ShouldBeLessThan(drawings.StackingOrder(1026));
+        drawings.StackingOrder(1026).ShouldBeLessThan(drawings.StackingOrder(1028));
+        drawings.StackingOrder(99).ShouldBe(0, "what the drawing does not hold is under all of it");
+
+        static byte[] Shape(int id)
+            => Record(0xF004, Record(0xF00A, [.. BitConverter.GetBytes(id), 0, 0, 0, 0], version: 2, instance: 1));
+
+        static byte[] Record(int type, byte[] content, int version = 0xF, int instance = 0)
+            => [.. BitConverter.GetBytes((ushort)(version | (instance << 4))), .. BitConverter.GetBytes((ushort)type),
+                .. BitConverter.GetBytes(content.Length), .. content];
+    }
+
     private static IDocument Open(string name)
         => new WordProcessingReader().Read(DocumentSource.FromFile(Corpus.Require(name)));
 

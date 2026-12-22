@@ -486,6 +486,14 @@ public sealed class MeasuredParagraph
             }
         }
 
+        // A run of no length at the very end of the text is what the empty line behind a closing break is as
+        // tall as. It draws nothing and widens nothing, and only a line that starts there can see it.
+        if (text.Length > 0 && runs.Count > 0 && runs[^1] is { Length: 0 } last && last.Start == text.Length)
+        {
+            measured.Add(new MeasuredRun(
+                last, ShapedText.Empty, LineSpacing.Resolve(last.Face, grid, leadingAboveText)));
+        }
+
         // Every run itemised away, which happens when the paragraph's whole text is format control
         // characters — a paragraph whose entire content is manual line breaks, since U+2028 is what all
         // four word-processing readers and both DrawingML readers emit for one and
@@ -1091,7 +1099,9 @@ public sealed class MeasuredParagraph
         foreach (MeasuredRun run in _runs)
         {
             bool touches = run.Run.Start < end && start < run.Run.End;
-            bool contains = start == end && run.Run.Covers(start);
+            bool contains = start == end
+                && (run.Run.Covers(start)
+                    || (start == Text.Length && run.Run.Length == 0 && run.Run.Start == start));
             if (!touches && !contains) continue;
 
             int from = Math.Max(start, run.Run.Start);

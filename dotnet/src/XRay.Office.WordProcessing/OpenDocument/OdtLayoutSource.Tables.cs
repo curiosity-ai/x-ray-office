@@ -421,6 +421,7 @@ public sealed partial class OdtLayoutSource
 
             string? styleName = child.Attribute(XName.Get("style-name", OdfNamespaces.Table))?.Value;
             List<PageBlock> blocks = ReadCell(child);
+            if (_collapsesNestedTableFiller) NestedTableFiller.Drop(blocks);
 
             for (int i = 0; i < repeat && column < PageTable.MaxColumns; i++)
             {

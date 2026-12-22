@@ -130,6 +130,7 @@ public sealed partial class OdtLayoutSource
         _endnotes = NumberingIn(stylesRoot, "endnote", NoteNumbering.Endnotes);
         _blanksAreTransparentToHeight =
             Setting(settings, "IgnoreTabsAndBlanksForLineCalculation") == "true";
+        _collapsesNestedTableFiller = CollapsesNestedTableFiller(settings);
         _shrinksJustifiedBlanks = ShrinksJustifiedBlanks(settings);
         _breaksWrappedTables = BreaksWrappedTables(settings);
         _tabsRelativeToIndent = TabsRelativeToIndent(settings);
@@ -176,6 +177,7 @@ public sealed partial class OdtLayoutSource
     /// instead of quietly diverging from it. See <see cref="PageParagraph.BlanksAreTransparentToHeight"/>.
     /// </remarks>
     private readonly bool _blanksAreTransparentToHeight;
+    private readonly bool _collapsesNestedTableFiller;
 
     /// <summary>
     /// Whether a justified line may squeeze its blanks below their natural width, as the document's
@@ -462,6 +464,16 @@ public sealed partial class OdtLayoutSource
     internal static bool DropCapPunctuation(XElement? settings)
         => ConfigurationSettings(settings) is not { } configuration
            || Item(configuration, "DropCapPunctuation") == "true";
+
+    /// <summary>Whether the empty paragraph behind a cell's nested table is laid out as nothing.</summary>
+    /// <remarks>
+    /// Absent from a document's configuration settings it is off (<c>xmlimp.cxx</c>:1603-1604), and on where
+    /// there are none, as <see cref="DropCapPunctuation"/> is. See <see cref="NestedTableFiller"/>.
+    /// </remarks>
+    /// <param name="settings">The document's <c>office:settings</c>, or null.</param>
+    internal static bool CollapsesNestedTableFiller(XElement? settings)
+        => ConfigurationSettings(settings) is not { } configuration
+           || Item(configuration, "CollapseEmptyCellPara") == "true";
 
     /// <summary>
     /// The <c>ooo:configuration-settings</c> set, or null when the document has none Writer would read.
@@ -1236,6 +1248,7 @@ public sealed partial class OdtLayoutSource
             Format = format,
             Label = label,
             EmSize = text.Size,
+            EndOfText = MarkOf(element, styleName),
             Language = text.Language,
             WidthPerCent = text.WidthPerCent,
             Shaping = new ShapingOptions(
@@ -1258,6 +1271,22 @@ public sealed partial class OdtLayoutSource
                 drop.StyleName is { Length: > 0 } dropStyle ? DropStyle(styleName, dropStyle) : null,
                 DropCapPunctuationRule)
             : read;
+    }
+
+    /// <summary>
+    /// The font of the paragraph's mark, from <c>loext:marker-style-name</c>, or null when it is the
+    /// paragraph's own.
+    /// </summary>
+    private FormattedRun? MarkOf(XElement paragraph, string? paragraphStyle)
+    {
+        if (paragraph.Attribute(XName.Get("marker-style-name", OdfNamespaces.LoExt))?.Value is not { Length: > 0 } name)
+            return null;
+
+        OdfTextStyle style = Resolve(
+            [new OdfStyleReference(paragraphStyle, OdfStyleFamily.Paragraph),
+             new OdfStyleReference(name, OdfStyleFamily.Text)]);
+
+        return Face(style) is { } face ? new FormattedRun(0, 0, face, style.Size) : null;
     }
 
     /// <summary>The width paragraphs are broken at, which a drop cap's line count is decided at.</summary>

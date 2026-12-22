@@ -420,50 +420,11 @@ public sealed partial class DocxLayoutSource
 
         List<PageBlock> blocks = [];
         Walk(element, blocks, depth: 0);
-        DropNestedTableFiller(blocks);
+        NestedTableFiller.Drop(blocks);
         SuppressAutoSpacingInLists(blocks);
         SuppressAutoSpacingInCell(blocks);
         ParagraphBorderJoin.Apply(blocks);
         return blocks;
-    }
-
-    /// <summary>
-    /// Drops the empty paragraph OOXML makes mandatory after a nested table.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A <c>w:tc</c> may not end with a <c>w:tbl</c>, so Word writes an empty paragraph after every
-    /// nested table whether or not the author put one there. LibreOffice does not lay it out, and the
-    /// difference is a whole line per nested table — on <c>UG.CAO.00133</c>'s header the row is
-    /// 26.35 pt in the reference against our 36.65.
-    /// </para>
-    /// <para>
-    /// <strong>The rule is stated from the reference rather than from the specification</strong>, by
-    /// varying what one real cell holds and reading the drawn cell edges back out of both PDFs
-    /// (<c>dotnet/probes/words-r44/header-row-mutations.py</c>). Seven variants, one rule fitting all
-    /// of them to a tenth of a point:
-    /// </para>
-    /// <list type="bullet">
-    /// <item>table then one empty paragraph — the paragraph is not laid out;</item>
-    /// <item>table then a paragraph with text — laid out, so it is emptiness that decides;</item>
-    /// <item>table then <em>two</em> empty paragraphs — <strong>both</strong> laid out, because the last
-    /// one follows a paragraph rather than a table;</item>
-    /// <item>empty paragraph, table, empty paragraph — the leading one is laid out and the trailing one
-    /// is not, so it is neither "the cell's first" nor "every empty paragraph".</item>
-    /// </list>
-    /// <para>
-    /// Hence the two conditions together: the <em>last</em> block, and the block before it a table.
-    /// Applied in the DOCX reader rather than in the layout because the shape is OOXML's own — an ODF
-    /// cell may end with a table, so an empty paragraph after one there is the author's.
-    /// </para>
-    /// </remarks>
-    private static void DropNestedTableFiller(List<PageBlock> blocks)
-    {
-        if (blocks.Count < 2) return;
-        if (blocks[^1] is not PageParagraph last || blocks[^2] is not PageTable) return;
-        if (last.Text.Length > 0 || last.Frames.Count > 0 || last.Notes.Count > 0) return;
-
-        blocks.RemoveAt(blocks.Count - 1);
     }
 
     /// <summary>
@@ -502,7 +463,7 @@ public sealed partial class DocxLayoutSource
             && WordParagraphFormats.IsAutoSpaced(
                 _styles, Word.Child(first.Source as XElement, "pPr"), _tableStyle, before: true))
         {
-            blocks[0] = first with { Format = first.Format with { SpaceBefore = Length.Zero } };
+            blocks[0] = first with { Format = first.DeclaredFormat with { SpaceBefore = Length.Zero } };
         }
 
         if (blocks.Count > 0 && blocks[^1] is PageParagraph last
@@ -510,7 +471,7 @@ public sealed partial class DocxLayoutSource
             && WordParagraphFormats.IsAutoSpaced(
                 _styles, Word.Child(last.Source as XElement, "pPr"), _tableStyle, before: false))
         {
-            blocks[^1] = last with { Format = last.Format with { SpaceAfter = Length.Zero } };
+            blocks[^1] = last with { Format = last.DeclaredFormat with { SpaceAfter = Length.Zero } };
         }
     }
 
@@ -537,7 +498,7 @@ public sealed partial class DocxLayoutSource
             && WordParagraphFormats.IsAutoSpaced(
                 _styles, Word.Child(first.Source as XElement, "pPr"), _tableStyle, before: true))
         {
-            blocks[0] = first with { Format = first.Format with { SpaceBefore = Length.Zero } };
+            blocks[0] = first with { Format = first.DeclaredFormat with { SpaceBefore = Length.Zero } };
         }
     }
 
@@ -599,13 +560,13 @@ public sealed partial class DocxLayoutSource
 
             if (autoBefore && current.Format.SpaceBefore != Length.Zero)
             {
-                blocks[i] = current with { Format = current.Format with { SpaceBefore = Length.Zero } };
+                blocks[i] = current with { Format = current.DeclaredFormat with { SpaceBefore = Length.Zero } };
             }
 
             if (WordParagraphFormats.GrabBagStatesAutoSpacing(_styles, previousProperties, before: false)
                 && previous.Format.SpaceAfter != Length.Zero)
             {
-                blocks[i - 1] = previous with { Format = previous.Format with { SpaceAfter = Length.Zero } };
+                blocks[i - 1] = previous with { Format = previous.DeclaredFormat with { SpaceAfter = Length.Zero } };
             }
         }
 
@@ -1307,7 +1268,11 @@ public sealed partial class DocxLayoutSource
                     StartsNewPage = startsPage || format.StartsNewPage,
                     StartsNewColumn = startsColumn,
                 }
-                : format) with { TextGrid = TextGridOf(properties) },
+                : format) with
+            {
+                TextGrid = TextGridOf(properties),
+                ClearingBreaks = walker.ClearingBreaks,
+            },
             Label = label,
 
             // #i3952#: a tab or a run of spaces does not raise a line's height in a Word document, and a
@@ -1342,6 +1307,7 @@ public sealed partial class DocxLayoutSource
             // paragraph set end to end in one scaled style carries no runs at all.
             WidthPerCent = text.WidthPerCent,
             Runs = runs,
+            EndOfText = new FormattedRun(0, 0, markFace ?? textFace, mark.Size, Item: mark.FontItem),
             Fields = walker.Fields,
             Notes = NotesOf(walker.Notes),
             Frames = FramesOf(
@@ -1408,6 +1374,7 @@ public sealed partial class DocxLayoutSource
                     StartsNewPage = !cut.IsColumn,
                     StartsNewColumn = cut.IsColumn,
                     TextGrid = read.Format.TextGrid,
+                    ClearingBreaks = ClearingBreaksIn(read.Format, cut.At, end),
                 },
                 Frames =
                 [
@@ -1422,7 +1389,10 @@ public sealed partial class DocxLayoutSource
             pieces.Add(part.Text.Length == 0 ? AsMark(part) : part);
         }
 
-        PageParagraph head = Cut(read, 0, headEnd, isLast: false);
+        PageParagraph head = Cut(read, 0, headEnd, isLast: false) with
+        {
+            Format = read.DeclaredFormat with { ClearingBreaks = ClearingBreaksIn(read.Format, 0, headEnd) },
+        };
         _brokenOff = pieces;
         return head.Text.Length == 0 ? AsMark(head) : head;
 
@@ -1470,6 +1440,13 @@ public sealed partial class DocxLayoutSource
 
     /// <summary>What a paragraph's breaks cut off it, waiting for <see cref="Walk{T}"/> to add after it.</summary>
     private List<PageParagraph> _brokenOff = [];
+
+    private static IReadOnlyList<ClearingBreak> ClearingBreaksIn(ParagraphFormat whole, int start, int end)
+        => whole.ClearingBreaks.Count == 0
+            ? whole.ClearingBreaks
+            : [.. whole.ClearingBreaks
+                .Where(at => at.Offset >= start && at.Offset < end)
+                .Select(at => at with { Offset = at.Offset - start })];
 
     /// <summary>The part of a paragraph between two breaks, with everything its text carries but its frames.</summary>
     private static PageParagraph Cut(PageParagraph whole, int start, int end, bool isLast) => whole with
@@ -2100,6 +2077,7 @@ public sealed partial class DocxLayoutSource
                 new DocxFrameContext(_theme, InHeaderFooter, _compatibilityMode)
                 {
                     Styles = _shapeStyles,
+                    IsInTable = _tableDepth > 0,
                 }));
         }
 
@@ -2570,6 +2548,19 @@ public sealed partial class DocxLayoutSource
         /// <summary>The legacy form checkboxes in the paragraph, with the offsets they sit at.</summary>
         internal List<CheckBoxAnchor> CheckBoxes => _checkBoxes;
 
+        /// <summary>The line breaks stating <c>w:clear</c>.</summary>
+        internal List<ClearingBreak> ClearingBreaks => _clearingBreaks;
+
+        private readonly List<ClearingBreak> _clearingBreaks = [];
+
+        private static LineBreakClear ClearOf(XElement lineBreak) => Word.Attribute(lineBreak, "clear") switch
+        {
+            "left" => LineBreakClear.Left,
+            "right" => LineBreakClear.Right,
+            "all" => LineBreakClear.All,
+            _ => LineBreakClear.None,
+        };
+
         private readonly List<CheckBoxAnchor> _checkBoxes = [];
 
         /// <summary>Whether a <c>w:checkBox</c> is ticked.</summary>
@@ -2886,7 +2877,11 @@ public sealed partial class DocxLayoutSource
                         {
                             case "page": AddBreak(isColumn: false); break;
                             case "column" when _breaksColumns: AddBreak(isColumn: true); break;
-                            default: Emit(LineSeparator.ToString()); break;
+                            default:
+                                if (ClearOf(child) is var clear and not LineBreakClear.None)
+                                    _clearingBreaks.Add(new ClearingBreak(_builder.Length, clear));
+                                Emit(LineSeparator.ToString());
+                                break;
                         }
 
                         break;

@@ -404,6 +404,9 @@ public sealed record ParagraphFormat
     /// </remarks>
     public TextGridSnap? TextGrid { get; init; }
 
+    /// <summary>The line breaks that clear the floating frames beside them; nearly always none.</summary>
+    public IReadOnlyList<ClearingBreak> ClearingBreaks { get; init; } = [];
+
     /// <summary>The paragraph's own tab stops, in ascending position order.</summary>
     public IReadOnlyList<TabStop> TabStops { get; init; } = [];
 

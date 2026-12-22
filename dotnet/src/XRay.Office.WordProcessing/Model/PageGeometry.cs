@@ -399,6 +399,15 @@ public sealed record PageGeometry
     public Length Gutter { get; init; }
 
     /// <summary>
+    /// True when the gutter is on the right of the page rather than the left: <c>w:rtlGutter</c>, which a
+    /// document bound on its right edge states.
+    /// </summary>
+    public bool IsGutterOnRight { get; init; }
+
+    /// <summary>Where the text area begins, from the page's left edge.</summary>
+    private Length TextLeft => IsGutterOnRight ? Margins.Left : Margins.Left + Gutter;
+
+    /// <summary>
     /// The distance from the top of the page to the top of the header.
     /// </summary>
     /// <remarks>
@@ -445,7 +454,9 @@ public sealed record PageGeometry
     /// <c>SwHeadFootFrame::FormatPrt</c> grows a header only where the frame's size is a minimum and
     /// <c>SwHeaderAndFooterEatSpacingItem</c> is on, which is what the DOC and DOCX importers always set
     /// (<c>ww8par6.cxx</c>:652, <c>dmapper/PropertyMap.cxx</c>:1148) — so the Word formats leave this
-    /// false and their headers grow.
+    /// false and their headers grow, except where a section says otherwise by stating a <em>negative</em>
+    /// top margin: the body stays at its magnitude, whatever the header holds. See
+    /// <see cref="WithSignedMargins"/>.
     /// </para>
     /// <para>
     /// ODF says which it means: <c>svg:height</c> is a fixed height and <c>fo:min-height</c> is a floor.
@@ -456,6 +467,38 @@ public sealed record PageGeometry
 
     /// <summary>True when the footer's height is fixed, as <see cref="HasFixedHeaderHeight"/> is.</summary>
     public bool HasFixedFooterHeight { get; init; }
+
+    /// <summary>The least height a header or footer has: Writer's <c>MIN_HEAD_FOOT_HEIGHT</c>, 1 mm.</summary>
+    internal static readonly Length LeastHeadHeight = Length.FromMm100(100);
+
+    /// <summary>
+    /// The page with a Word document's negative top or bottom margin read as what it means: that far from the
+    /// edge, and no further however much the header or footer holds.
+    /// </summary>
+    /// <remarks>
+    /// <c>SectionPropertyMap::SetTopMargin</c> (<c>dmapper/PropertyMap.hxx</c>:408) and
+    /// <c>wwSectionManager::GetPageULData</c> (<c>ww8par6.cxx</c>:581). Taken as a signed offset instead, the
+    /// body of a section without a header started above the paper.
+    /// </remarks>
+    internal PageGeometry WithSignedMargins()
+    {
+        if (Margins.Top >= Length.Zero && Margins.Bottom >= Length.Zero) return this;
+
+        Length top = Magnitude(Margins.Top);
+        Length bottom = Magnitude(Margins.Bottom);
+        (Length above, Length below) = PageMarginFit.Apply(Size.Height, top, bottom);
+
+        return this with
+        {
+            Margins = Margins with { Top = above, Bottom = below },
+            HeaderHeight = Floor(above - HeaderDistance),
+            FooterHeight = Floor(below - FooterDistance),
+            HasFixedHeaderHeight = HasFixedHeaderHeight || Margins.Top < Length.Zero,
+            HasFixedFooterHeight = HasFixedFooterHeight || Margins.Bottom < Length.Zero,
+        };
+
+        static Length Magnitude(Length margin) => margin < Length.Zero ? Length.Zero - margin : margin;
+    }
 
     /// <summary>
     /// How far below the body's last possible line the footer's first line starts, or null when the
@@ -595,7 +638,7 @@ public sealed record PageGeometry
 
     /// <summary>The text area's rectangle on the page.</summary>
     public DocRect TextArea =>
-        new(Margins.Left + Gutter, Margins.Top, TextWidth, TextHeight);
+        new(TextLeft, Margins.Top, TextWidth, TextHeight);
 
     /// <summary>
     /// One column's rectangle on the page.
@@ -626,13 +669,13 @@ public sealed record PageGeometry
         if (Ruler is { } ruler)
         {
             return new DocRect(
-                Margins.Left + Gutter + ruler.OffsetOf(at), Margins.Top, ruler.WidthAt(at), TextHeight);
+                TextLeft + ruler.OffsetOf(at), Margins.Top, ruler.WidthAt(at), TextHeight);
         }
 
         Length width = ColumnWidth;
 
         return new DocRect(
-            Margins.Left + Gutter + ((width + ColumnGap) * at), Margins.Top, width, TextHeight);
+            TextLeft + ((width + ColumnGap) * at), Margins.Top, width, TextHeight);
     }
 
     /// <summary>
@@ -656,7 +699,7 @@ public sealed record PageGeometry
     /// </para>
     /// </remarks>
     public DocRect HeaderArea
-        => new(Margins.Left + Gutter, HeaderDistance, TextWidth, Floor(Margins.Top - HeaderDistance));
+        => new(TextLeft, HeaderDistance, TextWidth, Floor(Margins.Top - HeaderDistance));
 
     /// <summary>
     /// The rectangle the footer occupies.
@@ -683,7 +726,7 @@ public sealed record PageGeometry
         {
             Length bottom = Size.Height - FooterDistance;
             Length height = Floor(bottom - Margins.Top - TextHeight);
-            return new DocRect(Margins.Left + Gutter, bottom - height, TextWidth, height);
+            return new DocRect(TextLeft, bottom - height, TextWidth, height);
         }
     }
 

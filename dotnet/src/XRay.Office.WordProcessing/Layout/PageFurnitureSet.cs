@@ -109,16 +109,22 @@ public sealed class PageFurnitureSet
     /// spacing — see <see cref="PaginationOptions.AddsCellLineSpacing"/>. A header laid out as a table is
     /// the ordinary way a Word document puts a logo beside a title, so this reaches many of them.
     /// </param>
+    /// <param name="anchorsClearTheirTables">
+    /// Whether a paragraph anchoring a floating table as wide as the running head starts under it — see
+    /// <see cref="FlowLayouter.LayOut"/>. The same flags as <see cref="PaginationOptions.CollapsesUpperAtPageTop"/>.
+    /// </param>
     public PlacedFlow? Header(
         WritingSection section,
         PageGeometry geometry,
         int pageNumber,
         bool isFirstPageOfSection,
         bool collapsesSpacing = false,
-        bool addsCellLineSpacing = false)
+        bool addsCellLineSpacing = false,
+        bool anchorsClearTheirTables = false)
         => Resolve(
             _headers, _laidOutHeaders, section, geometry.HeaderArea, pageNumber, isFirstPageOfSection,
-            offsetFromTop: Length.Zero, collapsesSpacing, addsCellLineSpacing);
+            offsetFromTop: Length.Zero, collapsesSpacing, addsCellLineSpacing, anchorsClearTheirTables,
+            floatsCountForHeight: true);
 
     /// <summary>
     /// The footer a page takes, laid out, or null when it has none.
@@ -134,6 +140,7 @@ public sealed class PageFurnitureSet
     /// <param name="isFirstPageOfSection">True for the section's own first page.</param>
     /// <param name="collapsesSpacing">As <see cref="Header"/>'s.</param>
     /// <param name="addsCellLineSpacing">As <see cref="Header"/>'s.</param>
+    /// <param name="anchorsClearTheirTables">As <see cref="Header"/>'s.</param>
     /// <remarks>
     /// A footer is suppressed on a title page exactly as a header is. This used to pass
     /// <c>mayBeSuppressed: false</c>, on the grounds that the corpus evidence for footers contradicted
@@ -148,10 +155,12 @@ public sealed class PageFurnitureSet
         int pageNumber,
         bool isFirstPageOfSection,
         bool collapsesSpacing = false,
-        bool addsCellLineSpacing = false)
+        bool addsCellLineSpacing = false,
+        bool anchorsClearTheirTables = false)
         => Resolve(
             _footers, _laidOutFooters, section, geometry.FooterArea, pageNumber, isFirstPageOfSection,
-            offsetFromTop: geometry.FooterOffset, collapsesSpacing, addsCellLineSpacing);
+            offsetFromTop: geometry.FooterOffset, collapsesSpacing, addsCellLineSpacing, anchorsClearTheirTables,
+            floatsCountForHeight: false);
 
 
     private PlacedFlow? Resolve(
@@ -163,7 +172,9 @@ public sealed class PageFurnitureSet
         bool isFirstPageOfSection,
         Length? offsetFromTop,
         bool collapsesSpacing,
-        bool addsCellLineSpacing)
+        bool addsCellLineSpacing,
+        bool anchorsClearTheirTables,
+        bool floatsCountForHeight)
     {
         PageFurnitureSlot? chosen = ChosenSlot(
             slots, pageNumber, isFirstPageOfSection,
@@ -195,7 +206,9 @@ public sealed class PageFurnitureSet
 
             // A running head or foot is the one flow where a positioned table is a frame its neighbours do
             // not move out of the way of — see `FlowLayouter.LayOut`, which carries the measurement.
-            floatsPositionedTables: true);
+            floatsPositionedTables: true,
+            anchorsClearTheirTables: anchorsClearTheirTables,
+            floatsCountForHeight: floatsCountForHeight);
         cache[key] = placed;
         return placed;
     }

@@ -511,6 +511,11 @@ public sealed partial class Ww8DocumentReader
                     format = format with { RowAlignment = sprm.Word & 3 };
                     break;
 
+                case Ww8SprmReader.Ids.CellTextFlow:
+                    if (Ww8CellTextFlow.Read(sprm.Operand.Span) is { } flow)
+                        format = format with { CellTextFlows = [.. format.CellTextFlows ?? [], flow] };
+                    break;
+
                 case Ww8SprmReader.Ids.TableDefinition:
                     format = format with { TableDefinition = ReadTableDefinition(sprm.Operand) };
                     break;
@@ -981,6 +986,9 @@ public readonly record struct Ww8ParagraphFormat
     /// colour instead of a palette index.
     /// </remarks>
     public IReadOnlyList<Ww8CellBorderChange>? CellBorderChanges { get; init; }
+
+    /// <summary>The directions the row's <c>sprmTTextFlow</c>s give its cells' text, in order.</summary>
+    public IReadOnlyList<Ww8CellTextFlow>? CellTextFlows { get; init; }
 
     /// <summary>
     /// The table's six default borders, when the row states them.

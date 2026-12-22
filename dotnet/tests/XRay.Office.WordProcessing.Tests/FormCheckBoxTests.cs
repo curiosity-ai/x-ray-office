@@ -112,6 +112,35 @@ public sealed class FormCheckBoxTests
         inline.Offset.ShouldBe(0);
     }
 
+    /// <summary>
+    /// A line holding only a box is as tall as the box's own run asks, not as the paragraph's.
+    /// </summary>
+    /// <remarks>
+    /// The rows of an EASA Form 2 hold 8 pt boxes in 11 pt paragraphs, and each was three points too
+    /// tall (words-13).
+    /// </remarks>
+    [Fact]
+    public void ALineHoldingOnlyABoxIsAsTallAsItsRun()
+    {
+        const string Box = """
+            <w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="C"/>
+              <w:enabled/><w:calcOnExit w:val="0"/><w:checkBox><w:sizeAuto/><w:default w:val="0"/></w:checkBox>
+              </w:ffData></w:fldChar></w:r>
+            <w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:instrText xml:space="preserve"> FORMCHECKBOX </w:instrText></w:r>
+            <w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:fldChar w:fldCharType="end"/></w:r>
+            """;
+        const string Mark = """<w:pPr><w:spacing w:before="0" w:after="0"/><w:rPr><w:sz w:val="40"/></w:rPr></w:pPr>""";
+
+        IReadOnlyList<PlacedLine> lines = MiniDocx.Layout(
+            $"<w:p>{Mark}{Box}</w:p><w:p><w:r><w:t>after</w:t></w:r></w:p>",
+            """
+            <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Liberation Serif" w:hAnsi="Liberation Serif"/>
+            <w:sz w:val="40"/></w:rPr></w:rPrDefault></w:docDefaults>
+            """).Pages[0].Lines;
+
+        (lines[1].Top - lines[0].Top).Points.ShouldBe(9.2, 0.3);
+    }
+
     private static List<DocRect> Stroked(MemoryStream package)
     {
         Sink sink = Draw(package);

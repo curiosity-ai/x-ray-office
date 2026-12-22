@@ -56,8 +56,9 @@ public sealed class Ww8Fib
         // which is the only reason one parser can read six Word versions.
         int csw = BinaryPrimitives.ReadUInt16LittleEndian(stream[0x20..]);
         int cslwOffset = 0x22 + (2 * csw);
-        int cslw = BinaryPrimitives.ReadUInt16LittleEndian(stream[cslwOffset..]);
+        int cslw = CountAt(stream, cslwOffset);
         int longsOffset = cslwOffset + 2;
+        if (longsOffset + (4 * cslw) > stream.Length) throw PastTheEnd();
 
         int[] longs = new int[cslw];
         for (int i = 0; i < cslw; i++)
@@ -76,7 +77,7 @@ public sealed class Ww8Fib
         HeaderTextBoxTextLength = At(longs, 10);
 
         int pairsCountOffset = longsOffset + (4 * cslw);
-        int pairsCount = BinaryPrimitives.ReadUInt16LittleEndian(stream[pairsCountOffset..]);
+        int pairsCount = CountAt(stream, pairsCountOffset);
         int pairsOffset = pairsCountOffset + 2;
 
         _fileOffsets = new uint[pairsCount];
@@ -99,6 +100,13 @@ public sealed class Ww8Fib
             : (ushort)0;
 
         static int At(int[] values, int index) => index < values.Length ? values[index] : 0;
+
+        static int CountAt(ReadOnlySpan<byte> bytes, int at) => at + 2 <= bytes.Length
+            ? BinaryPrimitives.ReadUInt16LittleEndian(bytes[at..])
+            : throw PastTheEnd();
+
+        static MalformedDocumentException PastTheEnd() => new(
+            "The File Information Block states more entries than the WordDocument stream holds.");
     }
 
     /// <summary>Parses the FIB from the start of the <c>WordDocument</c> stream.</summary>
@@ -117,24 +125,27 @@ public sealed class Ww8Fib
                 + "Information Block.");
         }
 
-        Ww8Fib fib = new(stream);
-        if (fib.Identifier != Signature)
+        // The signature and the version first: Word 95 has no self-describing counts, so its bytes at
+        // their offsets say nothing about where its arrays are.
+        ushort identifier = BinaryPrimitives.ReadUInt16LittleEndian(stream);
+        if (identifier != Signature)
         {
             throw new MalformedDocumentException(
-                $"The WordDocument stream starts with 0x{fib.Identifier:X4} rather than the WW8 "
+                $"The WordDocument stream starts with 0x{identifier:X4} rather than the WW8 "
                 + $"signature 0x{Signature:X4}.");
         }
 
-        if (fib.Version < MinimumVersion)
+        ushort version = BinaryPrimitives.ReadUInt16LittleEndian(stream[2..]);
+        if (version < MinimumVersion)
         {
             throw new UnsupportedFormatException(
                 Core.Formats.DocumentFormat.Doc,
-                $"The document was written by Word 95 or earlier (nFib {fib.Version}); only Word "
+                $"The document was written by Word 95 or earlier (nFib {version}); only Word "
                 + "97 and later are supported. Earlier versions use a different sprm numbering "
                 + "and would be misread rather than merely incomplete.");
         }
 
-        return fib;
+        return new Ww8Fib(stream);
     }
 
     /// <summary>The magic number, which should be <see cref="Signature"/>.</summary>

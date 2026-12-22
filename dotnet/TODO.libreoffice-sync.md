@@ -186,5 +186,15 @@ does not have it; 26.8.4.1 does, so the decision is worth taking again.
 - When LibreOffice re-applies a style it cloned for a `TOC \t` or `STYLEREF` field, it also discards the paragraph's own
   spacing, indents and alignment. That loses formatting and is not copied.
 - When a table follows a page break, 26.8.4.1 drops the space above the first paragraph of its first cell. The port keeps it.
-- About 20 damaged `.doc` files escape with an `ArgumentOutOfRangeException` from `Ww8Fib.cs` instead of the package's
-  own exception (`tdf59896.doc` is one).
+- A table never moves out of the way of a text frame (`SwTabFrame::CalcFlyOffsets`). The reference puts one that meets a
+  frame under it or narrows it; the port leaves it where it stands.
+- ODF's `AddParaTableSpacingAtStart` = false drops the space above the first paragraph of a page only, not of a frame,
+  a cell or a running head (`odt/imageWithCaption.odt`, 6 pt).
+- A right or centred label in ODF's old label-width-and-position mode is drawn from the left.
+- `info-bulletin-601.doc` page 6 states its cells centred, and LibreOffice imports them so and draws them at the top.
+  The port centres them, as the file says.
+- A break that clears floating objects is read from DOCX only, not from `sprmCLbcCRJ`, RTF's `\lbr` or ODF's `loext:clear`.
+- A `.doc` freeform (`pVertices`) is drawn as its rectangle. A StarView metafile is drawn without its gradients, hatches,
+  free-form clips and nested pictures.
+- A character such as U+2103 is East Asian to LibreOffice and takes that font, whose line is taller
+  (`1228841571067_2009_TPPT_13.doc`). The port draws it from the paragraph's own font's fallback.

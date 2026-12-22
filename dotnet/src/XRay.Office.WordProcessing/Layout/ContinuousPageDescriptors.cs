@@ -153,6 +153,7 @@ public static class ContinuousPageDescriptors
                 {
                     Margins = margins,
                     Gutter = own.Page.Gutter,
+                    IsGutterOnRight = own.Page.IsGutterOnRight,
                     Columns = own.Page.Columns,
                     ColumnGap = own.Page.ColumnGap,
                     ColumnRuler = own.Page.ColumnRuler,

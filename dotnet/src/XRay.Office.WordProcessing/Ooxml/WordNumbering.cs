@@ -9,6 +9,7 @@ public sealed class WordNumberingLevel
 {
     internal WordNumberingLevel(XElement element)
     {
+        Element = element;
         Level = Word.Attribute(element, "ilvl") is { } ilvl
                 && int.TryParse(ilvl, out int parsed) ? parsed : 0;
         NumberFormat = Word.Value(element, "numFmt") ?? "decimal";
@@ -29,10 +30,19 @@ public sealed class WordNumberingLevel
             : null;
         ParagraphStyleId = Word.Value(element, "pStyle");
         Suffix = Word.Value(element, "suff");
+        Justification = Word.Value(element, "lvlJc") switch
+        {
+            "right" or "end" => Layout.LabelJustification.End,
+            "center" => Layout.LabelJustification.Centre,
+            _ => Layout.LabelJustification.Start,
+        };
         IsLegalNumbering = Word.Child(element, "isLgl") is not null;
         RunProperties = Word.Child(element, "rPr");
         ParagraphProperties = Word.Child(element, "pPr");
     }
+
+    /// <summary>The <c>w:lvl</c> itself, which an instance's override is merged over.</summary>
+    internal XElement Element { get; }
 
     /// <summary>The zero-based level this definition applies to.</summary>
     public int Level { get; }
@@ -48,6 +58,9 @@ public sealed class WordNumberingLevel
     /// level: <c>%1.</c> renders as "3." and <c>%1.%2</c> as "3.2".
     /// </summary>
     public string LevelText { get; }
+
+    /// <summary>The <c>w:lvlJc</c>: which part of the label stands at the first line's start.</summary>
+    public Layout.LabelJustification Justification { get; }
 
     /// <summary>The value the first item at this level takes.</summary>
     public int Start { get; }
@@ -249,9 +262,58 @@ public sealed class WordNumbering
                     _startOverrides[(numId, level)] = startValue;
 
                 if (Word.Child(over, "lvl") is { } replacement)
-                    _overrides[(numId, level)] = new WordNumberingLevel(replacement);
+                {
+                    _overrides[(numId, level)] = new WordNumberingLevel(
+                        Merged(replacement, AbstractLevel(abstractId, level)));
+                }
             }
         }
+    }
+
+    /// <summary>The level an abstract definition states at exactly this depth, or null.</summary>
+    private WordNumberingLevel? AbstractLevel(string abstractId, int level)
+        => _abstractNumbering.TryGetValue(
+               FollowStyleLink(abstractId), out Dictionary<int, WordNumberingLevel>? levels)
+            ? levels.GetValueOrDefault(level)
+            : null;
+
+    /// <summary>
+    /// An override's <c>w:lvl</c> with everything it leaves unsaid taken from the abstract level.
+    /// </summary>
+    /// <remarks>
+    /// An override changes what it states and nothing else: <c>ListDef::GetMergedPropertyValues</c>
+    /// (<c>dmapper/NumberingManager.cxx</c>) lays the override's own properties over the abstract
+    /// definition's, asking only the abstract one for defaults. So a level overridden without a
+    /// <c>w:start</c> keeps the abstract start, where a level that states none anywhere starts at zero.
+    /// The indents and the label's character properties merge one attribute at a time for the same reason.
+    /// </remarks>
+    private static XElement Merged(XElement replacement, WordNumberingLevel? inherited)
+    {
+        if (inherited is null) return replacement;
+
+        XElement merged = new(replacement);
+        Fill(merged, inherited.Element, depth: 0);
+        return merged;
+
+        static void Fill(XElement target, XElement source, int depth)
+        {
+            foreach (XAttribute attribute in source.Attributes())
+            {
+                if (target.Attribute(attribute.Name) is null) target.Add(new XAttribute(attribute));
+            }
+
+            foreach (XElement child in source.Elements())
+            {
+                if (target.Element(child.Name) is not { } own) target.Add(new XElement(child));
+                else if (Merges(child, depth)) Fill(own, child, depth + 1);
+            }
+        }
+
+        // The level's own elements and a toggle carry one value each; only the property bags and the two
+        // elements whose attributes are properties of their own have anything to merge.
+        static bool Merges(XElement element, int depth) => depth == 0
+            ? element.Name.LocalName is "pPr" or "rPr"
+            : depth == 1 && element.Name.LocalName is ("ind" or "rFonts");
     }
 
     /// <summary>
