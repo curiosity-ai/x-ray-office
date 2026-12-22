@@ -103,6 +103,80 @@ public sealed class NestedTableFillerTests
         cell[0].ShouldBeOfType<PageParagraph>();
     }
 
+    /// <summary>The same paragraph in a DOC, where it is every bit as mandatory.</summary>
+    /// <remarks>Each row of 762.doc stood a line too tall in the planning list's 23 pages.</remarks>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 3)]
+    public void ADocDropsItToo(int empties, int blocks)
+    {
+        const ushort InTable = 0x2416, Depth = 0x6649, InnerCell = 0x244B, InnerRowEnd = 0x244C, RowEnd = 0x2417;
+        byte[] definition = MiniDoc.Sprm(0xD608, [26, 0, 1, 0, 0, 0xD0, 0x07, .. new byte[20]]);
+        byte[] outer = MiniDoc.Sprm(InTable, 1);
+        byte[] inner = [.. outer, .. MiniDoc.Sprm32(Depth, 2)];
+
+        MiniDoc document = new MiniDoc()
+            .Paragraph("inner", [.. inner, .. MiniDoc.Sprm(InnerCell, 1)])
+            .Paragraph("", [.. inner, .. MiniDoc.Sprm(InnerCell, 1), .. MiniDoc.Sprm(InnerRowEnd, 1), .. definition]);
+        for (int i = 1; i < empties; i++) document.Paragraph("", outer);
+
+        Outer(document
+            .Paragraph("", outer, end: '\a')
+            .Paragraph("", [.. outer, .. MiniDoc.Sprm(RowEnd, 1), .. definition], end: '\a')
+            .Paragraph("After").Layout()).Count.ShouldBe(blocks);
+    }
+
+    /// <summary>And in an RTF.</summary>
+    [Fact]
+    public void AnRtfDropsItToo()
+        => Outer(Pages(Encoding.ASCII.GetBytes(
+            @"{\rtf1\ansi\trowd\cellx5000\pard\intbl\itap2 inner\nestcell"
+            + @"{\*\nesttableprops\trowd\cellx2000\nestrow}\pard\intbl\cell\row\pard After\par}"), "filler.rtf"))
+            .ShouldHaveSingleItem().ShouldBeOfType<PageTable>();
+
+    /// <summary>
+    /// An ODF document states the setting. Without the item it predates it and the paragraph is the
+    /// author's (<c>xmlimp.cxx</c>:1603-1604); without any settings Writer's default, on, stands.
+    /// </summary>
+    [Theory]
+    [InlineData("true", 1)]
+    [InlineData("false", 2)]
+    [InlineData("", 2)]
+    [InlineData(null, 1)]
+    public void AnOdfDocumentSaysWhetherItDoes(string? stated, int blocks)
+    {
+        string item = stated is null or "" ? "" :
+            $"""<config:config-item config:name="CollapseEmptyCellPara" config:type="boolean">{stated}</config:config-item>""";
+        string settings = stated is null ? "" :
+            $"""<office:settings><config:config-item-set config:name="ooo:configuration-settings">{item}</config:config-item-set></office:settings>""";
+
+        string document = $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+                xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+                xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+                xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0"
+                xmlns:ooo="http://openoffice.org/2004/office"
+                office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">{settings}<office:body><office:text>
+            <table:table><table:table-column/><table:table-row><table:table-cell>
+              <table:table><table:table-column/><table:table-row><table:table-cell><text:p>inner</text:p></table:table-cell></table:table-row></table:table>
+              <text:p/>
+            </table:table-cell></table:table-row></table:table><text:p>After</text:p></office:text></office:body></office:document>
+            """;
+
+        Outer(Pages(Encoding.UTF8.GetBytes(document), "filler.fodt")).Count.ShouldBe(blocks);
+    }
+
+    private static IReadOnlyList<PageBlock> Outer(WordProcessingPages pages)
+        => pages.Blocks.OfType<PageTable>().First().Rows[0].Cells[0].Blocks;
+
+    private static WordProcessingPages Pages(byte[] file, string name)
+    {
+        using DocumentSource source = DocumentSource.FromStream(new MemoryStream(file), name);
+        using IDocument document = new WordProcessingReader().Read(source);
+        return (WordProcessingPages)((IPaginatedDocument)document).Layout();
+    }
+
     private static IReadOnlyList<PageBlock> Cell(string content)
     {
         using IDocument document = Open(content);

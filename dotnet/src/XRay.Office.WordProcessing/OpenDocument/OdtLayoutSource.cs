@@ -130,6 +130,7 @@ public sealed partial class OdtLayoutSource
         _endnotes = NumberingIn(stylesRoot, "endnote", NoteNumbering.Endnotes);
         _blanksAreTransparentToHeight =
             Setting(settings, "IgnoreTabsAndBlanksForLineCalculation") == "true";
+        _collapsesNestedTableFiller = CollapsesNestedTableFiller(settings);
         _shrinksJustifiedBlanks = ShrinksJustifiedBlanks(settings);
         _breaksWrappedTables = BreaksWrappedTables(settings);
         _tabsRelativeToIndent = TabsRelativeToIndent(settings);
@@ -176,6 +177,7 @@ public sealed partial class OdtLayoutSource
     /// instead of quietly diverging from it. See <see cref="PageParagraph.BlanksAreTransparentToHeight"/>.
     /// </remarks>
     private readonly bool _blanksAreTransparentToHeight;
+    private readonly bool _collapsesNestedTableFiller;
 
     /// <summary>
     /// Whether a justified line may squeeze its blanks below their natural width, as the document's
@@ -462,6 +464,16 @@ public sealed partial class OdtLayoutSource
     internal static bool DropCapPunctuation(XElement? settings)
         => ConfigurationSettings(settings) is not { } configuration
            || Item(configuration, "DropCapPunctuation") == "true";
+
+    /// <summary>Whether the empty paragraph behind a cell's nested table is laid out as nothing.</summary>
+    /// <remarks>
+    /// Absent from a document's configuration settings it is off (<c>xmlimp.cxx</c>:1603-1604), and on where
+    /// there are none, as <see cref="DropCapPunctuation"/> is. See <see cref="NestedTableFiller"/>.
+    /// </remarks>
+    /// <param name="settings">The document's <c>office:settings</c>, or null.</param>
+    internal static bool CollapsesNestedTableFiller(XElement? settings)
+        => ConfigurationSettings(settings) is not { } configuration
+           || Item(configuration, "CollapseEmptyCellPara") == "true";
 
     /// <summary>
     /// The <c>ooo:configuration-settings</c> set, or null when the document has none Writer would read.

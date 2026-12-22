@@ -646,9 +646,12 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
             List<PageTableCell> cells = new(row.Cells.Count);
             foreach (Ww8LayoutCell cell in row.Cells)
             {
+                List<PageBlock> blocks = BlocksOf(fonts, [.. cell.Blocks], grids: grids);
+                NestedTableFiller.Drop(blocks);
+
                 cells.Add(new PageTableCell
                 {
-                    Blocks = BlocksOf(fonts, [.. cell.Blocks], grids: grids),
+                    Blocks = blocks,
                     Column = cell.Column,
                     ColumnSpan = cell.ColumnSpan,
                     RowSpan = cell.RowSpan,

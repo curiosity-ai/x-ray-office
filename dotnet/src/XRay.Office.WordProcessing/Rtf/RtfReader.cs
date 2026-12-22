@@ -260,9 +260,12 @@ public sealed class RtfDocument : IWordProcessingDocument, IPaginatedDocument
             List<PageTableCell> cells = new(row.Cells.Count);
             foreach (RtfLayoutCell cell in row.Cells)
             {
+                List<PageBlock> blocks = Convert(fonts, cell.Blocks);
+                NestedTableFiller.Drop(blocks);
+
                 cells.Add(new PageTableCell
                 {
-                    Blocks = Convert(fonts, cell.Blocks),
+                    Blocks = blocks,
                     Column = cell.Column,
                     ColumnSpan = cell.ColumnSpan,
                     RowSpan = cell.RowSpan,
