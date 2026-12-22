@@ -166,8 +166,11 @@ public static class DiagramParts
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(graphicData);
 
-        string? id = graphicData.Element(XName.Get("relIds", Uri))
-            ?.Attribute(XName.Get(attribute, OoxmlNamespaces.Relationships))?.Value;
+        // Some old Word versions wrote the element in the main DrawingML namespace instead (cda42b8ab22).
+        XElement? relIds = graphicData.Element(XName.Get("relIds", Uri))
+            ?? graphicData.Element(XName.Get("relIds", OoxmlNamespaces.DrawingML));
+
+        string? id = relIds?.Attribute(XName.Get(attribute, OoxmlNamespaces.Relationships))?.Value;
 
         return source.Target(partName, id) is { } target ? source.Load(target) : null;
     }
