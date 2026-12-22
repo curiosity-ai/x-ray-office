@@ -737,7 +737,8 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
         column => SheetDeviceUnits.Snap(sheet.Grid.Columns.PrintedSizeAt(column)) * _scale,
         band.Left,
         band.Right,
-        sheet.CellBreaksStartLines);
+        sheet.CellBreaksStartLines,
+        row => !sheet.Grid.Rows.IsOptimalSize(row));
 
     /// <summary>Which band a placed column belongs to, by where it sits on the paper.</summary>
     /// <remarks>

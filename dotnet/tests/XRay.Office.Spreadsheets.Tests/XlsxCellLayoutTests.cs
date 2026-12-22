@@ -59,4 +59,20 @@ public class XlsxCellLayoutTests
 
         pages.Sheets[0].IsMerged(0, 0).ShouldBeFalse();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATextTallerThanARowOfSetHeightIsCutToIt(bool set)
+    {
+        string height = set ? "customHeight=\"1\"" : string.Empty;
+        SpreadsheetPages pages = Read(
+            $"<sheetData><row r=\"1\" ht=\"10\" {height}>" + Text("A1", "tall") + "</row></sheetData>");
+
+        PlacedDrawingSink sink = new();
+        pages.Pages[0].Draw(sink);
+
+        bool cut = sink.Clips.Exists(clip => Math.Abs(clip.Height.Points - 10) < 0.2);
+        cut.ShouldBe(set);
+    }
 }

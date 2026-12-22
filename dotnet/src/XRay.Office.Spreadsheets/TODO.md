@@ -1712,8 +1712,8 @@ Two corrections to the paragraphs above, both measured rather than reasoned:
 
 `SkipOutsideFormat` in `SheetTextLayout`, `sheet-vclip-row.fods` and
 `probes/sheets-b011-01/results.md` carry the rule, the eighteen authored cases it was fitted to and
-the reach. **The vertical hard clip — the first half of this section — is still not implemented**,
-and it remains ink-only.
+the reach. The vertical hard clip, the first half of this section, is `heightClip` in the same file:
+text taller than its cell is cut to it in a row whose height is set, and runs over in any other.
 
 ### `INDEX_Digital_Transformation_Toolkits.xls`: six pages of pictures we never draw *(closed — see above)*
 
