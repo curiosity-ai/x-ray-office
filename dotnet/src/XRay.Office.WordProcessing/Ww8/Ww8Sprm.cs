@@ -195,6 +195,9 @@ public static class Ww8SprmReader
         /// <summary>Which cell the third starts at.</summary>
         public const int CellShadingThirdStart = 44;
 
+        /// <summary><c>sprmTTextFlow</c>: which way the text of a range of a row's cells runs.</summary>
+        public const ushort CellTextFlow = 0x7629;
+
         /// <summary><c>sprmTCellPadding</c>: cell padding for a range of a row's cells.</summary>
         public const ushort CellPadding = 0xD632;
 

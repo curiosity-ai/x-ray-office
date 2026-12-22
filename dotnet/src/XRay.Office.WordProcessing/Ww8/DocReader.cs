@@ -655,6 +655,8 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                     Padding = cell.Padding,
                     Shading = cell.Shading,
                     Borders = cell.Borders,
+                    VerticalAlignment = cell.VerticalAlignment,
+                    TextDirection = cell.TextDirection,
                 });
             }
 
