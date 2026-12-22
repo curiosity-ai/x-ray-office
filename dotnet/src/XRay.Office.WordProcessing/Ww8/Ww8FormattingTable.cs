@@ -52,13 +52,17 @@ public sealed class Ww8FormattingTable
         Ww8FormattingTable table = new(paragraphs);
         Ww8Plcf pages = Ww8Plcf.Parse(index, recordSize: 4);
 
+        // Each paragraph has its own properties in the stream, so a file that asks for more than the stream
+        // holds several times over is damaged, and would otherwise be copied out once an entry.
+        long hugeBytes = Math.Min((8L * (data?.Length ?? 0)) + (1 << 20), 1 << 28);
+
         for (int i = 0; i < pages.Count; i++)
         {
             uint pageNumber = BinaryPrimitives.ReadUInt32LittleEndian(pages.Record(i));
             long pageStart = (long)pageNumber * PageSize;
             if (pageStart < 0 || pageStart + PageSize > wordDocument.Length) continue;
 
-            table.ReadPage(wordDocument.AsMemory((int)pageStart, PageSize), data);
+            table.ReadPage(wordDocument.AsMemory((int)pageStart, PageSize), data, ref hugeBytes);
         }
 
         table._entries.Sort((left, right) => left.Start.CompareTo(right.Start));
@@ -98,7 +102,7 @@ public sealed class Ww8FormattingTable
         return (default, 0, 0);
     }
 
-    private void ReadPage(ReadOnlyMemory<byte> page, byte[]? data)
+    private void ReadPage(ReadOnlyMemory<byte> page, byte[]? data, ref long hugeBytes)
     {
         ReadOnlySpan<byte> span = page.Span;
 
@@ -120,7 +124,7 @@ public sealed class Ww8FormattingTable
             if (wordOffset == 0) continue;
 
             ReadOnlyMemory<byte> properties = IsParagraphs
-                ? ResolveHuge(ReadParagraphProperties(page, wordOffset * 2), data)
+                ? ResolveHuge(ReadParagraphProperties(page, wordOffset * 2), data, ref hugeBytes)
                 : ReadCharacterProperties(page, wordOffset * 2);
 
             if (!properties.IsEmpty) _entries.Add(new Entry(start, end, properties));
@@ -183,7 +187,7 @@ public sealed class Ww8FormattingTable
     /// it at the same place, <c>WW8Fkp</c>'s constructor (<c>sw/source/filter/ww8/ww8scan.cxx</c>):
     /// <c>sprmPHugePapx</c> replaces the PAPX, and <c>sprmPTableProps</c> (0x646B) is put in front of it.
     /// </remarks>
-    private static ReadOnlyMemory<byte> ResolveHuge(ReadOnlyMemory<byte> papx, byte[]? data)
+    private static ReadOnlyMemory<byte> ResolveHuge(ReadOnlyMemory<byte> papx, byte[]? data, ref long hugeBytes)
     {
         // The istd, the sprm's id and its four-byte operand.
         if (data is null || papx.Length < 8) return papx;
@@ -196,7 +200,8 @@ public sealed class Ww8FormattingTable
         long at = BinaryPrimitives.ReadUInt32LittleEndian(span[4..]);
         if (at + 2 > data.Length) return papx;
         int length = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan((int)at));
-        if (at + 2 + length > data.Length) return papx;
+        if (at + 2 + length > data.Length || length > hugeBytes) return papx;
+        hugeBytes -= length;
 
         ReadOnlySpan<byte> own = isPrefix ? span[2..] : default;
         byte[] resolved = new byte[2 + length + own.Length];
