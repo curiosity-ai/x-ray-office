@@ -341,12 +341,12 @@ public sealed class LineFiller
         IReadOnlyList<int> opportunities = _breaker.FindBreakOpportunities(text, language);
         HashSet<int> mandatory = [.. _breaker.FindMandatoryBreaks(text, language)];
 
-        // A field's own stretches break at every cell, which is a break the iterator does not
-        // offer and cannot be asked for: it is added here rather than in the breaker because it
-        // belongs to the *content* — one range of one paragraph — and not to the language's rules.
+        // A field is one portion, so nothing inside it is an opportunity and both its ends are. Here
+        // rather than in the breaker because it belongs to the *content* — one range of one
+        // paragraph — and not to the language's rules.
         if (cellBroken is { Count: > 0 })
         {
-            opportunities = CellBreaks.Merge(opportunities, cellBroken, text);
+            opportunities = CellBreaks.Merge(opportunities, cellBroken, text.Length);
         }
 
         // A justified paragraph in a file that asks for Word 2013's justification may overrun its room
@@ -366,6 +366,7 @@ public sealed class LineFiller
             ? Hyphenators.For(language)
             : null;
         int hyphenatedRun = 0;
+        Length fieldLimit = Length.Zero;
 
         while (lineStart < text.Length)
         {
@@ -373,6 +374,23 @@ public sealed class LineFiller
             Length limit = widthOfLine is not null
                 ? widthOfLine(lines.Count, lines)
                 : lines.Count == 0 ? firstLineWidth ?? availableWidth : availableWidth;
+
+            // A field at the start of its line and wider than it is filled to the cell, every
+            // sub-line against the width of the line it started on, and is alone there: what follows
+            // begins the next line. See <see cref="CellBrokenSpan"/>.
+            if (CellBreaks.SpanAt(cellBroken, lineStart) is { } field)
+            {
+                if (lineStart == field.Start) fieldLimit = limit;
+
+                if (FieldLine(text, field, lineStart, fieldLimit, widthBetween, tabs, lines.Count == 0)
+                    is { } filled)
+                {
+                    lines.Add(filled);
+                    hyphenatedRun = 0;
+                    lineStart = filled.End;
+                    continue;
+                }
+            }
 
             int chosen = -1;
             Length chosenWidth = Length.Zero;
@@ -483,7 +501,7 @@ public sealed class LineFiller
             bool forceChop = false;
 
             if (chosen > lineStart && chosen < text.Length && text[chosen - 1] == '/'
-                && !CellBreaks.BreaksInside(cellBroken, chosen))
+                && CellBreaks.SpanAt(cellBroken, chosen - 1) is null)
             {
                 int glued = GluedAcrossSolidus(text, chosen);
 
@@ -621,6 +639,26 @@ public sealed class LineFiller
             widthOfLine);
 
         return lines;
+    }
+
+    /// <summary>
+    /// One line of a field wider than its line, or null where the field fits and is ordinary content.
+    /// </summary>
+    private static TextLine? FieldLine(
+        string text,
+        CellBrokenSpan field,
+        int start,
+        Length limit,
+        Func<int, int, Length> widthBetween,
+        ParagraphFormat? tabs,
+        bool isFirst)
+    {
+        Length WidthTo(int to) => Measure(text, start, to, widthBetween, tabs, isFirst, limit);
+
+        if (start == field.Start && WidthTo(field.End) <= limit) return null;
+
+        int end = CellBreaks.Cut(text, start, field.End, limit, WidthTo);
+        return new TextLine(start, end, end, WidthTo(end), EndsParagraph: end >= text.Length);
     }
 
     /// <summary>

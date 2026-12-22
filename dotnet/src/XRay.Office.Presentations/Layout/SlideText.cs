@@ -281,6 +281,18 @@ public sealed record SlideTextBody
     public bool FontIndependentLineSpacing { get; init; } = true;
 
     /// <summary>
+    /// Whether a hard line break straight after a hyperlink wider than its line is not drawn as a line.
+    /// </summary>
+    /// <remarks>
+    /// The field ends its own line, so the break behind it would open an empty one. The
+    /// <c>IgnoreBreakAfterMultilineField</c> compatibility flag (tdf#148966) makes the painter skip that
+    /// line, while the height that anchors the box still counts it. Set for a PPTX import only
+    /// (<c>sd/source/ui/docshell/docshel4.cxx</c>, <c>DrawDocShell::ImportFrom</c>); a <c>.ppt</c> and an
+    /// ODF deck draw the empty line.
+    /// </remarks>
+    public bool IgnoresBreakAfterWideField { get; init; }
+
+    /// <summary>
     /// The reference device this body's vertical metrics are quantised through.
     /// </summary>
     /// <remarks>

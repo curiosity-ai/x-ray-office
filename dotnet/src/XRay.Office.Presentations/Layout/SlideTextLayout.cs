@@ -135,6 +135,9 @@ public static partial class SlideTextLayout
                         placed, markerPictures, block, lines[0], area.X, top, fonts, body.Device);
                 }
 
+                // The empty line a break after a wide field opens, which a PPTX counts and does not draw.
+                if (body.IgnoresBreakAfterWideField && lines[line].FollowsWideField) continue;
+
                 Emit(placed, block, lines[line], area.X, top, line == 0);
 
                 // A field's continuation line is one *ascent* below its predecessor, not one line
@@ -886,15 +889,14 @@ public static partial class SlideTextLayout
             : null;
 
     /// <summary>
-    /// The stretches of a paragraph that are fields, and so break between characters.
+    /// The stretches of a paragraph that are fields, each one unbreakable portion.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A field is one portion to EditEngine, and an over-long one is not moved down and not
-    /// offered to the break iterator: it is filled to the cell
-    /// (<c>editeng/source/editeng/impedit3.cxx</c>:1101-1200). So <em>“the reference breaks a long
-    /// URL at any character where we break only at <c>-</c> and <c>/</c>”</em> is not a URL rule
-    /// and not a hyphenation rule.
+    /// A field is one portion to EditEngine: it moves whole to the next line when it does not fit, and
+    /// is filled to the cell only when it is wider than a line. See <see cref="CellBrokenSpan"/>. So
+    /// <em>“the reference breaks a long URL at any character where we break only at <c>-</c> and
+    /// <c>/</c>”</em> is not a URL rule and not a hyphenation rule.
     /// </para>
     /// <para>
     /// Established by variant rather than by reading: on
@@ -905,14 +907,8 @@ public static partial class SlideTextLayout
     /// <para>
     /// <strong>One stretch per run, and adjacent runs are not merged</strong> — which is what the
     /// DrawingML importer produces, one <c>com.sun.star.text.TextField.URL</c> per <c>a:r</c>
-    /// (<c>oox/source/drawingml/textrun.cxx</c>:149-157). Measured: a link split across two runs
-    /// and the same link in one are drawn span for span identically by 26.2.4.2, because a break
-    /// at the junction is never the one the fill wants. <c>probes/pptx-field-r82/</c>'s <c>v8</c>.
-    /// </para>
-    /// <para>
-    /// A one-character run is skipped because nothing inside it can break; the only thing it
-    /// forgoes is the stretch's own start, which is an opportunity for exactly one line in a
-    /// hundred thousand and which no corpus document reaches.
+    /// (<c>oox/source/drawingml/textrun.cxx</c>:149-157). The junction of two is a portion boundary, so
+    /// the second moves down whole when it does not fit behind the first.
     /// </para>
     /// </remarks>
     /// <returns>
@@ -926,7 +922,7 @@ public static partial class SlideTextLayout
 
         foreach (SlideTextRun run in paragraph.Runs)
         {
-            if (!run.IsField || run.Length <= 1) continue;
+            if (!run.IsField || run.Length == 0) continue;
 
             fields ??= [];
             fields.Add(new CellBrokenSpan(run.Start, run.Length));
@@ -1173,11 +1169,26 @@ public static partial class SlideTextLayout
         // from — stay exactly as they were.
         if (fields is not null)
         {
-            for (int index = 0; index < lines.Count; index++)
+            for (int index = 1; index < lines.Count; index++)
             {
-                if (ContinuesField(fields, lines[index].Box.Line.Start))
+                PlacedLine before = lines[index - 1];
+                PlacedLine line = lines[index];
+
+                if (ContinuesField(fields, line.Box.Line.Start))
                 {
-                    lines[index] = lines[index] with { ContinuesField = true };
+                    // The painter only moves the pen down, so a spill starts where the field did,
+                    // whatever indent the paragraph gives its other lines.
+                    LineBox box = paragraph.Alignment is TextAlignment.Centre or TextAlignment.End
+                        ? line.Box
+                        : line.Box with { Left = before.Box.Left };
+                    lines[index] = line with { Box = box, ContinuesField = true };
+                }
+                else if (before.ContinuesField
+                         && line.Box.Line.VisibleEnd <= line.Box.Line.Start + 1
+                         && line.Box.Line.Start < paragraph.Text.Length
+                         && IsLineSeparator(paragraph.Text[line.Box.Line.Start]))
+                {
+                    lines[index] = line with { FollowsWideField = true };
                 }
             }
         }
@@ -2136,6 +2147,12 @@ public static partial class SlideTextLayout
     /// rather than assigning is what keeps a line whose ascent was already short where it was.
     /// </para>
     /// <para>
+    /// The four fifths is upstream 3682493b88d (tdf#163206, first released in 26.8.3): before it the
+    /// cap was the text height times the factor, which left the baseline too low in the reduced line.
+    /// Measured on <c>odp-shrink-to-fit.fodp</c>, 15 pt text at 80 %: every baseline of the fitted
+    /// block is 2.665 pt higher in 26.8.4.1 than under the old rule, the pitch unchanged.
+    /// </para>
+    /// <para>
     /// <strong>In hundredths of a millimetre, like every other line height here.</strong> The
     /// branch is <c>fround(pLine-&gt;GetHeight() * fSpacingFactor)</c> and <c>SetHeight</c> takes a
     /// <c>sal_uInt16</c> of the outliner's map unit, which for a draw object is 1/100 mm — so the
@@ -2147,12 +2164,6 @@ public static partial class SlideTextLayout
     /// <para>
     /// The paragraph that *does* state one never reaches here — its caller takes the <c>Prop</c>
     /// branch instead, because the two are alternatives in EditEngine and composing them would
-    /// The four fifths is upstream 3682493b88d (tdf#163206, first released in 26.8.3): before it the
-    /// cap was the text height times the factor, which left the baseline too low in the reduced line.
-    /// Measured on <c>odp-shrink-to-fit.fodp</c>, 15 pt text at 80 %: every baseline of the fitted
-    /// block is 2.665 pt higher in 26.8.4.1 than under the old rule, the pitch unchanged.
-    /// </para>
-    /// <para>
     /// apply this scale twice.
     /// </para>
     /// </remarks>
@@ -2162,6 +2173,11 @@ public static partial class SlideTextLayout
 
         Length height = Length.FromMm100(
             (long)Math.Floor((line.Height.Mm100 * scaling.Spacing) + 0.5));
+
+        // Four fifths of the height just rounded, `fround(4.0 * nHeight / 5.0)`, not of the unrounded
+        // product: the two differ by a unit where the first rounding crosses a half.
+        Length ascent = Length.FromMm100(
+            (long)Math.Floor((height.Mm100 * ShortSpacingAscent) + 0.5));
 
         return line with
         {
@@ -2174,11 +2190,6 @@ public static partial class SlideTextLayout
     /// Emits one line's glyph runs, one per formatting change along it, placed at its tab stops.
     /// </summary>
     /// <remarks>
-        // Four fifths of the height just rounded, `fround(4.0 * nHeight / 5.0)`, not of the unrounded
-        // product: the two differ by a unit where the first rounding crosses a half.
-        Length ascent = Length.FromMm100(
-            (long)Math.Floor((height.Mm100 * ShortSpacingAscent) + 0.5));
-
     /// <para>
     /// A tab is the one character whose width is not a property of the font: it advances the pen to
     /// the next stop. Letting it be shaped like any other character advances the pen by whatever
@@ -2707,10 +2718,15 @@ public static partial class SlideTextLayout
     /// formatter: it is stacked one ascent below its predecessor and contributes nothing to the
     /// block's measured height.
     /// </param>
+    /// <param name="FollowsWideField">
+    /// Whether the line holds nothing but the hard break behind such a field — see
+    /// <see cref="SlideTextBody.IgnoresBreakAfterWideField"/>.
+    /// </param>
     private readonly record struct PlacedLine(
         LineBox Box,
         Length Ascent,
         Length Height,
         Length TextHeight,
-        bool ContinuesField = false);
+        bool ContinuesField = false,
+        bool FollowsWideField = false);
 }
