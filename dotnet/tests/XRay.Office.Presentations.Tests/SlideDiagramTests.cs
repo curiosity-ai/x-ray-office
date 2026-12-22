@@ -205,6 +205,44 @@ public class SlideDiagramTests
         words.ShouldBe(["Alpha", "Beta", "Gamma"]);
     }
 
+    /// <summary>
+    /// A frame naming its parts with <c>a:relIds</c> draws the diagram <c>dgm:relIds</c> would.
+    /// </summary>
+    /// <remarks>
+    /// Some decks, apparently Office 2008 for Mac's, write the element in the main DrawingML
+    /// namespace. LibreOffice 49bd7e314bd, which is on master only: 26.8 and 27.2 beta 1 draw
+    /// nothing for one, so the expectation is this deck's own shapes.
+    /// </remarks>
+    [Fact]
+    public void AReferenceInTheMainNamespaceFindsTheSameParts()
+    {
+        using MemoryStream package = new();
+        package.Write(File.ReadAllBytes(Corpus.Require(Deck)));
+        using (System.IO.Compression.ZipArchive zip =
+               new(package, System.IO.Compression.ZipArchiveMode.Update, leaveOpen: true))
+        {
+            System.IO.Compression.ZipArchiveEntry entry = zip.GetEntry("ppt/slides/slide1.xml")!;
+            string xml;
+            using (StreamReader reader = new(entry.Open())) xml = reader.ReadToEnd();
+            string moved = xml.Replace(
+                "<dgm:relIds xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\"",
+                "<a:relIds", StringComparison.Ordinal);
+            moved.ShouldNotBe(xml);
+
+            entry.Delete();
+            using StreamWriter writer = new(zip.CreateEntry("ppt/slides/slide1.xml").Open());
+            writer.Write(moved);
+        }
+
+        using IDocument read = new PresentationReader().Read(
+            DocumentSource.FromBytes(package.ToArray(), "moved.pptx"));
+
+        ((SlidePages)((IPaginatedDocument)read).Layout()).Slides[0].Shapes
+            .Select(shape => (shape.Name, shape.Bounds))
+            .ShouldBe(Slide().Shapes.Select(shape => (shape.Name, shape.Bounds)));
+        read.Content.GetText().ShouldContain("Alpha");
+    }
+
     private static GlyphRun OnlyRun(PlacedShape shape)
     {
         PlacedText text = shape.Text.ShouldNotBeNull();
