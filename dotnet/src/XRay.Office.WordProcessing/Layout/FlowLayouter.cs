@@ -64,6 +64,16 @@ public static class FlowLayouter
     /// flow's height instead of stacking. True for a running head or foot and false everywhere else; see
     /// the remarks for the measurement that decides it.
     /// </param>
+    /// <param name="floatsCountForHeight">
+    /// Whether a floated table's reach counts towards the flow's height. True for a running head, whose body
+    /// moves down clear of the frame, and false for a foot: <c>SwHeadFootFrame::FormatSize</c>
+    /// (<c>sw/source/core/layout/hffrm.cxx</c>:276) sums its paragraphs alone, so the frame hangs down from
+    /// them and past the foot's own edge.
+    /// </param>
+    /// <param name="anchorsClearTheirTables">
+    /// Whether the paragraph behind a floated table that fills the flow's width starts under it. True in a
+    /// running head or foot of a Word 2013 document or later; see the remarks.
+    /// </param>
     /// <remarks>
     /// <para>
     /// Nothing is clipped and nothing overflows into a second rectangle: content taller than the area is
@@ -90,6 +100,15 @@ public static class FlowLayouter
     /// 20.15 pt lower spacing — and that one step, repeated on all 31 pages, is what cost it a page.
     /// </para>
     /// <para>
+    /// <b>26.8 made an exception of the anchor paragraph itself in a Word 2013 document.</b>
+    /// <c>SwTextFly::InitAnchoredObjList</c> (<c>sw/source/core/text/txtfly.cxx</c>:886-945) lets a running
+    /// head's text wrap when <c>TAB_OVER_SPACING</c> is set and <c>TAB_OVER_MARGIN</c> is not, and then only
+    /// round a frame with text in it that the paragraph itself anchors. Such a table as wide as the head has
+    /// nothing beside it, so the paragraph goes under it and the body moves down by its height: 12.65 pt on
+    /// every page of <c>PAT-047 - Architecture and Detailed Design Assessment.docx</c>. A narrower one, whose
+    /// anchor stands beside it, is left as it was.
+    /// </para>
+    /// <para>
     /// The body is deliberately not given the same treatment. There <c>bWrapAllowed</c> is true
     /// (<c>sw/source/core/text/txtfly.cxx</c>, the <c>!IsInFootnote() &amp;&amp; !bFooterHeader</c> arm), so
     /// the anchor's text goes <em>below</em> the fly — which is what stacking already approximates — and no
@@ -110,6 +129,8 @@ public static class FlowLayouter
         bool collapsesSpacing = false,
         bool addsCellLineSpacing = false,
         bool floatsPositionedTables = false,
+        bool anchorsClearTheirTables = false,
+        bool floatsCountForHeight = true,
         AnchoredObstacles? anchored = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
@@ -186,7 +207,14 @@ public static class FlowLayouter
 
                 if (floats)
                 {
-                    floated = Length.Max(floated, top + height + nested.LowerSpacing);
+                    Length under = top + height + nested.LowerSpacing;
+                    if (floatsCountForHeight) floated = Length.Max(floated, under);
+
+                    if (anchorsClearTheirTables && i + 1 < blocks.Count && blocks[i + 1] is PageParagraph
+                        && Paginator.FillsTheColumn(nested, area))
+                    {
+                        top = under;
+                    }
                 }
                 else
                 {
@@ -306,8 +334,7 @@ public static class FlowLayouter
         // taken as given either way.
         //
         // The flow is as tall as the lower of the two edges — what it stacked, and what a floated table
-        // reaches with its lower spacing. A running foot holding a positioned table is bottom-aligned
-        // against the second of those exactly as it would be against the first.
+        // reaches with its lower spacing. A running foot is bottom-aligned against the first alone.
         Length reach = Length.Max(top, floated);
         Length shift = offsetFromTop ?? (area.Height - reach);
 

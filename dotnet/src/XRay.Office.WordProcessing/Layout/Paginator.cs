@@ -1076,14 +1076,14 @@ public sealed class Paginator
                 page,
                 pageFurniture?.Header(
                     pageFurnitureSection, pageFurnitureGeometry, pageNumber, pageIsSectionFirst,
-                    _options.CollapsesSpacing, _options.AddsCellLineSpacing));
+                    _options.CollapsesSpacing, _options.AddsCellLineSpacing, _options.CollapsesUpperAtPageTop));
 
             body = PulledUpBy(
                 body,
                 page,
                 pageFurniture?.Footer(
                     pageFurnitureSection, pageFurnitureGeometry, pageNumber, pageIsSectionFirst,
-                    _options.CollapsesSpacing, _options.AddsCellLineSpacing));
+                    _options.CollapsesSpacing, _options.AddsCellLineSpacing, _options.CollapsesUpperAtPageTop));
 
             bodyHeight = body.TextHeight;
         }
@@ -2926,10 +2926,10 @@ public sealed class Paginator
             ? (null, null)
             : (furniture.Header(
                    section, geometry, pageNumber, first,
-                   _options.CollapsesSpacing, _options.AddsCellLineSpacing),
+                   _options.CollapsesSpacing, _options.AddsCellLineSpacing, _options.CollapsesUpperAtPageTop),
                furniture.Footer(
                    section, geometry, pageNumber, first,
-                   _options.CollapsesSpacing, _options.AddsCellLineSpacing));
+                   _options.CollapsesSpacing, _options.AddsCellLineSpacing, _options.CollapsesUpperAtPageTop));
 
     /// <summary>
     /// A page's geometry with the body moved down to clear a running head that outgrew its margin.
@@ -3801,7 +3801,7 @@ public sealed class Paginator
     /// wider strip than that keeps the behaviour it had, which is to stay in the flow.
     /// </para>
     /// </remarks>
-    private static bool FillsTheColumn(PageTable table, DocRect area)
+    internal static bool FillsTheColumn(PageTable table, DocRect area)
     {
         if (area.Width <= Length.Zero) return false;
 

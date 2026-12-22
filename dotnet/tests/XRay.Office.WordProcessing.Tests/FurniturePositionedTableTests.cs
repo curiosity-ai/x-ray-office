@@ -87,6 +87,49 @@ public sealed class FurniturePositionedTableTests
         head.Lines[0].Top.ShouldBe(Length.Zero);
     }
 
+    /// <summary>
+    /// From Word 2013 on, 26.8 wraps the anchor paragraph's own text round the table, so behind one as wide as
+    /// the head it starts under it. An older document's, or one with room beside the table, does not move.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 9360, true)]
+    [InlineData(true, 6000, false)]
+    [InlineData(false, 9360, false)]
+    public void BehindATableAsWideAsTheHeadTheParagraphStartsUnderIt(bool clears, int width, bool under)
+    {
+        PageTable table = Table(positioned: true, lower: Lower) with { ColumnWidths = [Length.FromTwips(width)] };
+
+        PlacedFlow head = Furniture(table, ShortParagraph).Header(
+            new WritingSection { Page = Geometry }, Geometry, pageNumber: 1, isFirstPageOfSection: true,
+            anchorsClearTheirTables: clears).ShouldNotBeNull();
+
+        head.Lines[0].Top.ShouldBe(under ? RowHeight + Lower : Length.Zero);
+        head.Advance.ShouldBe(RowHeight + Lower + (under ? Head(ShortParagraph).Advance : Length.Zero));
+    }
+
+    /// <summary>
+    /// A running foot is as tall as its paragraphs, so a positioned table hangs down from them.
+    /// </summary>
+    /// <remarks>
+    /// <c>SwHeadFootFrame::FormatSize</c> (<c>hffrm.cxx</c>:276) sums the paragraphs alone. In 26.8.4.1 the
+    /// page number of <c>HC-Bulletin-template.docx</c>, in such a table, stands 14 pt lower than it did here
+    /// when the table's reach was counted.
+    /// </remarks>
+    [Fact]
+    public void ARunningFootDoesNotGrowForAPositionedTable()
+    {
+        WritingSection section = new() { Page = Geometry };
+
+        PlacedFlow alone = Foot(ShortParagraph)
+            .Footer(section, Geometry, pageNumber: 1, isFirstPageOfSection: true).ShouldNotBeNull();
+        PlacedFlow foot = Foot(Table(positioned: true, lower: Lower), ShortParagraph)
+            .Footer(section, Geometry, pageNumber: 1, isFirstPageOfSection: true).ShouldNotBeNull();
+
+        foot.Advance.ShouldBe(alone.Advance);
+        foot.Lines[0].Top.ShouldBe(alone.Lines[0].Top);
+        foot.Tables[0].Area.Y.ShouldBe(foot.Area.Y + foot.Lines[0].Top);
+    }
+
     /// <summary>The control: an ordinary table in a running head still stacks.</summary>
     /// <remarks>
     /// Here so that the change cannot be mistaken for having taken every table out of the flow, and so
@@ -184,18 +227,18 @@ public sealed class FurniturePositionedTableTests
     /// <summary>The blocks laid out as a running head, at the geometry's header area.</summary>
     private static PlacedFlow Head(params PageBlock[] blocks)
     {
-        PageFurnitureSet furniture = new(
-            new Dictionary<PageFurnitureSlot, IReadOnlyList<PageBlock>>
-            {
-                [PageFurnitureSlot.Default] = blocks,
-            });
-
-        PlacedFlow? head = furniture.Header(
+        PlacedFlow? head = Furniture(blocks).Header(
             new WritingSection { Page = Geometry }, Geometry, pageNumber: 1, isFirstPageOfSection: true);
 
         head.ShouldNotBeNull();
         return head!;
     }
+
+    private static PageFurnitureSet Furniture(params PageBlock[] blocks) => new(
+        new Dictionary<PageFurnitureSlot, IReadOnlyList<PageBlock>> { [PageFurnitureSlot.Default] = blocks });
+
+    private static PageFurnitureSet Foot(params PageBlock[] blocks) => new(
+        footers: new Dictionary<PageFurnitureSlot, IReadOnlyList<PageBlock>> { [PageFurnitureSlot.Default] = blocks });
 
     /// <summary>The one table of a <c>w:body</c> holding a table with the given <c>w:tblPr</c> children.</summary>
     private static PageTable ReadTable(string tableProperties)
