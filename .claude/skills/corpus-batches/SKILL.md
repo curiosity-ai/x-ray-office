@@ -969,10 +969,10 @@ obvious suspect is the wrong one:
 
 **This is not the RID pin failing.** Verified on this commit: a clean `dotnet build` of the
 CLI, a bare solution `dotnet build`, and a `dotnet publish` each produce **31 MB** with only
-`bin/Debug/net10.0/linux-x64/` — no `runtimes/` at all. The pin does exactly what
+`bin/Debug/net11.0/linux-x64/` — no `runtimes/` at all. The pin does exactly what
 `Directory.Build.props` claims.
 
-The 550 MB is a `bin/Debug/net10.0/runtimes/` carrying all sixteen RIDs, present in every
+The 550 MB is a `bin/Debug/net11.0/runtimes/` carrying all sixteen RIDs, present in every
 agent worktree and absent from the main checkout. That is the layout MSBuild emits when
 `RuntimeIdentifier` is empty, so some command run inside those worktrees built the CLI
 without the pin applying. **I could not reproduce it** with the three builds above, so treat

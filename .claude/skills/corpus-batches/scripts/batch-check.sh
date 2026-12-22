@@ -74,7 +74,7 @@ WORKERS="${4:-3}"
 CLI="${XRAY_OFFICE_CLI:-}"
 if [ -z "$CLI" ]; then
   ROOT="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null || echo "$PWD")"
-  CLI="$ROOT/dotnet/tools/XRay.Office.Cli/bin/Debug/net10.0/linux-x64/XRay.Office.Cli"
+  CLI="$ROOT/dotnet/tools/XRay.Office.Cli/bin/Debug/net11.0/linux-x64/XRay.Office.Cli"
 fi
 [ -x "$CLI" ] || {
   echo "no CLI at $CLI" >&2

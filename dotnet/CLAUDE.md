@@ -1968,7 +1968,7 @@ every render had already finished, which was luck. The two facts that settle it:
 
 ```sh
 ls -t <outdir>/ours/*.pdf | head -1 | xargs stat -c %y   # newest render
-stat -c %y dotnet/tools/XRay.Office.Cli/bin/Debug/net10.0/linux-x64/XRay.Office.Cli
+stat -c %y dotnet/tools/XRay.Office.Cli/bin/Debug/net11.0/linux-x64/XRay.Office.Cli
 ```
 
 If the newest render is older than the binary, every row predates the rebuild and the run is

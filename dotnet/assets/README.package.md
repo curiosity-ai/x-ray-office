@@ -18,7 +18,7 @@ dotnet add package X-Ray.Office
 
 `X-Ray.Office` is the facade and depends on every other `X-Ray.Office.*` package, so this one line
 brings the whole set. The package ids are hyphenated; the API lives under the `XRay.Office`
-namespace, since a hyphen is not valid in a C# identifier. Targets `net10.0`.
+namespace, since a hyphen is not valid in a C# identifier. Targets `net11.0`.
 
 ## Quick start
 

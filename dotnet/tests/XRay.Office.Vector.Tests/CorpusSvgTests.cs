@@ -123,7 +123,7 @@ public sealed class CorpusSvgTests
     /// The corpus directory, found by walking up from the test binary.
     /// </summary>
     /// <remarks>
-    /// The tests run from <c>bin/Debug/net10.0/linux-x64</c>, and the corpus is not copied
+    /// The tests run from <c>bin/Debug/net11.0/linux-x64</c>, and the corpus is not copied
     /// beside them — it is several hundred files and copying it per project would cost more
     /// than the walk.
     /// </remarks>

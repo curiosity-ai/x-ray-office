@@ -39,7 +39,7 @@ XRay.Office.Core (zero deps)
 `Core`, `Containers`, `Text`, `Vector`, `Rendering`, `Markup` are **shared layers**. Note
 particularly that **`XRay.Office.Text` reaches slides**, which has surprised people.
 
-Stack: .NET 10, `TreatWarningsAsErrors`, host-RID pinned in `Directory.Build.props`, SkiaSharp
+Stack: .NET 11, `TreatWarningsAsErrors`, host-RID pinned in `Directory.Build.props`, SkiaSharp
 for raster, HarfBuzzSharp for shaping, a hand-rolled OpenType reader in `XRay.Office.Text`.
 
 ---
@@ -321,7 +321,7 @@ tracks must be *measured*, not reasoned about. Recent examples of both shapes:
 ### The CLI
 
 ```
-dotnet/tools/XRay.Office.Cli/bin/Debug/net10.0/linux-x64/XRay.Office.Cli
+dotnet/tools/XRay.Office.Cli/bin/Debug/net11.0/linux-x64/XRay.Office.Cli
 xray-office render FILE --format pdf --outdir DIR
 xray-office extract FILE
 ```

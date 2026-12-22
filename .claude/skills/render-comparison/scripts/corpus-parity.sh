@@ -32,7 +32,7 @@ echo "reference $(command -v "$REF") -- $("$REF" --version 2>/dev/null | head -1
 DIR="${1:?usage: corpus-parity.sh <dir> [outdir]}"
 OUT="${2:-$(mktemp -d)}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
-CLI="$ROOT/dotnet/tools/XRay.Office.Cli/bin/Debug/net10.0/linux-x64/XRay.Office.Cli"
+CLI="$ROOT/dotnet/tools/XRay.Office.Cli/bin/Debug/net11.0/linux-x64/XRay.Office.Cli"
 
 [ -x "$CLI" ] || { echo "no CLI at $CLI — build it first" >&2; exit 1; }
 mkdir -p "$OUT/ours" "$OUT/ref"

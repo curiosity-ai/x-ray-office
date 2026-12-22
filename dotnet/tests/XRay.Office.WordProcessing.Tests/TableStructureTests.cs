@@ -160,7 +160,7 @@ public class TableStructureTests
 
             if (label is not null)
             {
-                shape.Append(new string(' ', depth * 2)).Append(label).Append('\n');
+                shape.Append(' ', depth * 2).Append(label).Append('\n');
             }
 
             foreach (ContentNode child in node.Children) Walk(child, depth + 1, shape);

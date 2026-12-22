@@ -24,7 +24,7 @@ dotnet add package X-Ray.Office
 
 `X-Ray.Office` is the facade and depends on every other package below, so installing it brings
 the whole set. Package ids are hyphenated (`X-Ray.Office.Core`); assemblies and namespaces are not
-(`XRay.Office.Core`), because a hyphen is not valid in a C# identifier. Targets `net10.0`.
+(`XRay.Office.Core`), because a hyphen is not valid in a C# identifier. Targets `net11.0`.
 
 ## Scope
 
@@ -147,7 +147,7 @@ not load either.
 
 ## Building
 
-Requires the .NET 10 SDK.
+Requires the .NET 11 SDK.
 
 ```bash
 dotnet build XRay.Office.slnx -c Release   # warning-free; TreatWarningsAsErrors is on
