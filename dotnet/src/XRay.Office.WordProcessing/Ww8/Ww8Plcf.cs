@@ -68,8 +68,8 @@ public sealed class Ww8Plcf
         if (recordSize > 0)
         {
             int dataStart = 4 * (count + 1);
-            int available = Math.Max(0, Math.Min(data.Length, bytes.Length - dataStart));
-            bytes.Slice(dataStart, available).CopyTo(data);
+            int available = Math.Min(data.Length, bytes.Length - dataStart);
+            if (available > 0) bytes.Slice(dataStart, available).CopyTo(data);
         }
 
         return new Ww8Plcf(positions, data, recordSize);

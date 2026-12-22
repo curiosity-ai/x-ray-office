@@ -1601,23 +1601,31 @@ its face indirectly and the second naming Times New Roman. LibreOffice's own PDF
 `Carlito-Regular`, `LiberationSerif` and `LiberationSans` and wraps each box after "the" and "run";
 we now produce the same three faces and the same two breaks.
 
-### `orbus_togaf_tool_csq.xls`: the reference invents a sheet, and it is 42 pages of it
+### `orbus_togaf_tool_csq.xls`: a pivot cache's own sheet is hidden
 
-**33 pages against 75, and the 42 missing ones are a sheet the file does not contain.** The
-reference's pages 34 to 75 are headed `DPCache`; the workbook's BOUNDSHEET records name six sheets
-— `Instructions`, `Vendor Product Information`, `KTCs & TCRs`, `Evaluation Summary`,
-`Audit Checklist`, `Additional Features ` — and none of them is it.
+`XclImpPivotCache::ReadPivotCacheStream` makes a sheet named `DPCache` for a cache whose source is
+another file or a deleted sheet (`sc/source/filter/excel/xipivot.cxx:717-733`) and hides it
+(`SetVisible(nScTab, false)`). LibreOffice 26.2 printed it all the same, 42 pages of it, and this
+reader followed; 26.8 prints the workbook's own 33 pages and so do we. The sheet is still
+extracted, flagged hidden.
 
-`XclImpPivotCache::ReadPivotCacheStream` creates it: a pivot cache whose source is an external or
-deleted sheet has no range to point at, so the filter calls `rDoc.MakeTable`, names the new sheet
-`DPCache` and redirects the cache's source range into it
-(`sc/source/filter/excel/xipivot.cxx:717-733`). LibreOffice then prints it, and it is 42 pages of
-cache rows. Nothing in the file asks for those pages and nothing we could read would produce them.
+### Sparklines: what is left
 
-This is worth stating precisely because it is **19% of the track's whole page error on one
-document**, and because "the reference is wrong" needs a higher bar than it usually gets: the
-mechanism is named, the sheet is demonstrably absent from the file, and the reach was measured
-rather than assumed — `DPCache` appears in **exactly one** of the track's 171 reference PDFs.
+`Layout/SheetSparklineGroup.cs` turns a group into values and a scale and `Layout/SheetSparkline.cs` draws
+it, for all three formats that hold any: `Ooxml/XlsxSparklines.cs`, `Xlsb/XlsbSparklines.cs` (from
+[MS-XLSB]; LibreOffice skips the records) and `OpenDocument/OdsSparklines.cs` (LibreOffice's own
+`calcext:sparkline-groups`). BIFF8 has none: [MS-XLS] names no such record and Excel drops them.
+
+Not done: a group's `dateAxis`, whose points stand at their dates and are drawn at equal distances
+here, as in LibreOffice.
+
+Where this departs from LibreOffice 26.8.4.1's PDF, all of it what the file states and Excel shows:
+
+- Its lines and axes are lost, being recorded outside the cell's clip, and its markers are 0.05 pt
+  dots. Ours have the sizes the file states. Columns do come out, and ours match them.
+- A group's shared scale is each sparkline's own there; a stated scale squeezes win and loss.
+- Columns of one same value, a defined name as the range, and an `.ods` range on a later sheet draw
+  nothing there. An error is zero there and a gap here. A merged block is drawn several times there.
 
 ### Fixed: a legacy workbook's pictures never reached its sheets
 
@@ -1711,8 +1719,8 @@ Two corrections to the paragraphs above, both measured rather than reasoned:
 
 `SkipOutsideFormat` in `SheetTextLayout`, `sheet-vclip-row.fods` and
 `probes/sheets-b011-01/results.md` carry the rule, the eighteen authored cases it was fitted to and
-the reach. **The vertical hard clip — the first half of this section — is still not implemented**,
-and it remains ink-only.
+the reach. The vertical hard clip, the first half of this section, is `heightClip` in the same file:
+text taller than its cell is cut to it in a row whose height is set, and runs over in any other.
 
 ### `INDEX_Digital_Transformation_Toolkits.xls`: six pages of pictures we never draw *(closed — see above)*
 
@@ -3437,9 +3445,9 @@ Not yet, and why:
   nothing else, and rounding in either unit is worse than truncating. One portion comes out
   *wider* in LibreOffice than the font's advances allow, which no rounding rule explains and
   hinting would. The plain path has no such difference and still agrees to 0.006 pt.
-- **A rich cell's underline, strikethrough and escapement are read past.** All three formats state
-  them per run and the drawing IR has no underline, so a superscript footnote marker inside a cell
-  draws on the baseline at full size.
+- **Superscript and subscript are drawn at LibreOffice's automatic size and shift** (58 %, and up or
+  down by the face's own share), whatever percentages an OpenDocument style states. They are read from
+  runs and from whole cells in all three formats; `.xlsb` states them and is not read for them.
 - **Extraction still reports a rich cell as one `ContentRun`.** The portions are a rendering
   structure; splitting the content tree would need `ContentRun` to carry a font, which it
   deliberately does not.

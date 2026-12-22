@@ -101,6 +101,47 @@ public class DrawingTableStyleTests
         header.Bold.ShouldBe(true);
     }
 
+    /// <summary>A corner part applies only where a special row crosses a special column.</summary>
+    /// <remarks>
+    /// tdf#173410, LibreOffice 6e445abec29 (27.2). A deck naming this shape of style with the
+    /// column flags off draws the plain header fill in its corners there and in PowerPoint.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, true, true, true, "FF0000", "00FF00", "0000FF", "FFFF00")]
+    [InlineData(true, false, false, false, null, null, null, null)]
+    [InlineData(true, true, false, false, null, "00FF00", null, "FFFF00")]
+    [InlineData(false, false, true, false, null, null, null, null)]
+    [InlineData(true, false, true, false, "FF0000", null, null, null)]
+    public void ACornerPartNeedsItsRowAndItsColumn(
+        bool firstRow, bool lastRow, bool firstColumn, bool lastColumn,
+        string? northWest, string? southEast, string? southWest, string? northEast)
+    {
+        static string Corner(string name, string colour)
+            => $"<a:{name}><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val=\"{colour}\"/>"
+               + $"</a:solidFill></a:fill></a:tcStyle></a:{name}>";
+
+        XElement styles = XElement.Parse(
+            $"<a:tblStyleLst xmlns:a=\"{A}\" def=\"{Guid}\"><a:tblStyle styleId=\"{Guid}\" styleName=\"Corners\">"
+            + Corner("nwCell", "FF0000") + Corner("seCell", "00FF00")
+            + Corner("swCell", "0000FF") + Corner("neCell", "FFFF00")
+            + "</a:tblStyle></a:tblStyleLst>");
+        DrawingTableStyle style = DrawingTableStyle.Read(styles, Guid).ShouldNotBeNull();
+        DrawingTableStyleOptions options = new(
+            FirstRow: firstRow, LastRow: lastRow, FirstColumn: firstColumn, LastColumn: lastColumn,
+            BandRow: false, BandColumn: false);
+
+        Colour? At(int row, int column)
+            => style.Resolve(options, row, 3, column, 2, DrawingTheme.Read(Theme()), null).Fill;
+        static Colour? Rgb(string? hex)
+            => hex is null ? null : Colour.FromRgb(Convert.ToUInt32(hex, 16));
+
+        // The south-east and north-east expectations hold only when the last column is on.
+        At(0, 0).ShouldBe(Rgb(northWest));
+        At(3, 2).ShouldBe(lastRow && lastColumn ? Rgb(southEast) : null);
+        At(3, 0).ShouldBe(Rgb(southWest));
+        At(0, 2).ShouldBe(firstRow && lastColumn ? Rgb(northEast) : null);
+    }
+
     [Fact]
     public void TheHeaderRowCountsAsABandSoTheBandingStartsOnTheOtherFoot()
     {

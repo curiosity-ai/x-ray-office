@@ -118,6 +118,7 @@ internal sealed class RtfPageGeometry
             case "margtsxn": return SetSection(d => d with { Top = Twips(parameter) });
             case "margbsxn": return SetSection(d => d with { Bottom = Twips(parameter) });
             case "guttersxn": return SetSection(d => d with { Gutter = Twips(parameter) });
+            case "rtlgutter": return SetSection(d => d with { GutterOnRight = flag });
             case "lndscpsxn": return SetSection(d => d with { Landscape = flag });
             case "facpgsxn": return SetSection(d => d with { Mirrored = flag });
             case "titlepg": return SetSection(d => d with { DifferentFirstPage = flag });
@@ -391,6 +392,9 @@ internal sealed class RtfPageGeometry
         /// </remarks>
         internal bool BorderFromText { get; init; }
 
+        /// <summary><c>\rtlgutter</c>: the gutter is on the right.</summary>
+        internal bool GutterOnRight { get; init; }
+
         internal RtfBorderSide Border(int side) => side switch
         {
             0 => BorderTop,
@@ -420,6 +424,8 @@ internal sealed class RtfPageGeometry
                 HeaderDistance is { } hd ? Length.FromTwips(hd) : Core.Units.Length.Zero;
             Core.Units.Length footerDistance =
                 FooterDistance is { } fd ? Length.FromTwips(fd) : Core.Units.Length.Zero;
+            (top, bottom) = Model.PageMarginFit.Apply(
+                Height is { } stated ? Length.FromTwips(stated) : PageGeometry.Letter.Size.Height, top, bottom);
 
             return new WritingSection
             {
@@ -445,6 +451,7 @@ internal sealed class RtfPageGeometry
                         top,
                         bottom),
                     Gutter = Gutter is { } g ? Length.FromTwips(g) : Length.Zero,
+                    IsGutterOnRight = GutterOnRight,
                     HeaderDistance = headerDistance,
                     FooterDistance = footerDistance,
 
@@ -458,7 +465,7 @@ internal sealed class RtfPageGeometry
                     IsLandscape = Landscape,
                     HasMirroredMargins = Mirrored,
                     Borders = Borders(colour),
-                },
+                }.WithSignedMargins(),
                 RestartPageNumberAt = RestartAt,
                 HasDifferentFirstPage = DifferentFirstPage,
                 Break = Break,

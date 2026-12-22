@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text.RegularExpressions;
 using XRay.Office.Core.Documents;
 using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
@@ -102,9 +104,8 @@ public sealed class SheetPivotFormatRecordsTests
     /// <remarks>
     /// <c>Fill::finalizeImport</c>'s <c>mbDxf</c> arm moves the background into the pattern colour
     /// and forces the pattern solid (<c>sc/source/filter/oox/stylesbuffer.cxx</c>:1988-1994). The
-    /// same rule with the colour left automatic is what paints
-    /// <c>033_Event_planning_tracker</c>'s black band, which is 17.4 % of one page and which r108
-    /// recorded as a fill of unknown origin.
+    /// An automatic background is the window's, white, though LibreOffice paints it black:
+    /// see <see cref="AnAutomaticDxfBackgroundIsWhite"/>.
     /// </remarks>
     [Fact]
     public void ADxfFillWithNoPatternTypeIsSolid()
@@ -126,6 +127,33 @@ public sealed class SheetPivotFormatRecordsTests
         Background(pages, 0, 0).ShouldBeNull("the corner cell states #ffff00 and is cleared");
         Background(pages, 0, 1).ShouldBeNull("and so is the first data field's header");
         Background(pages, 3, 0).ShouldBeNull("and the grand total's own label");
+    }
+
+    /// <summary>
+    /// The same fill with an automatic background is white under the cells' figures, not black.
+    /// </summary>
+    [Fact]
+    public void AnAutomaticDxfBackgroundIsWhite()
+    {
+        using MemoryStream package = new();
+        package.Write(File.ReadAllBytes(Corpus.Require(Fixture)));
+        using (ZipArchive archive = new(package, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            ZipArchiveEntry entry = archive.GetEntry("xl/styles.xml")!;
+            string styles;
+            using (StreamReader reader = new(entry.Open())) styles = reader.ReadToEnd();
+            string changed = Regex.Replace(styles, "<bgColor rgb=\"FF00B050\"\\s*/>", "<bgColor auto=\"1\"/>");
+            changed.ShouldNotBe(styles);
+
+            entry.Delete();
+            using StreamWriter writer = new(archive.CreateEntry("xl/styles.xml").Open());
+            writer.Write(changed);
+        }
+
+        using IPaginatedDocument document = (IPaginatedDocument)new SpreadsheetReader().Read(
+            DocumentSource.FromBytes(package.ToArray(), Fixture));
+
+        Background((SpreadsheetPages)document.Layout(), 1, 1).ShouldBe(Colour.White);
     }
 
     /// <summary>

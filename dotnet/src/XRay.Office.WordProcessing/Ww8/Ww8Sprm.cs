@@ -103,6 +103,20 @@ public static class Ww8SprmReader
         /// <summary>The paragraph's mark ends a row of the inner table.</summary>
         public const ushort IsInnerTableRowEnd = 0x244C;
 
+        /// <summary>
+        /// <c>sprmPHugePapx</c>: the paragraph's properties are in the <c>Data</c> stream, at the offset
+        /// the operand states.
+        /// </summary>
+        public const ushort HugeProperties = 0x6646;
+
+        /// <summary>The older id of <see cref="HugeProperties"/>.</summary>
+        public const ushort HugeProperties80 = 0x6645;
+
+        /// <summary>
+        /// <c>sprmPTableProps</c>: more of the paragraph's properties are in the <c>Data</c> stream.
+        /// </summary>
+        public const ushort TableProperties = 0x646B;
+
         /// <summary>The row this paragraph ends repeats as a header on every page.</summary>
         public const ushort IsTableHeaderRow = 0x3404;
 
@@ -194,6 +208,9 @@ public static class Ww8SprmReader
 
         /// <summary>Which cell the third starts at.</summary>
         public const int CellShadingThirdStart = 44;
+
+        /// <summary><c>sprmTTextFlow</c>: which way the text of a range of a row's cells runs.</summary>
+        public const ushort CellTextFlow = 0x7629;
 
         /// <summary><c>sprmTCellPadding</c>: cell padding for a range of a row's cells.</summary>
         public const ushort CellPadding = 0xD632;

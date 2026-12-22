@@ -278,6 +278,10 @@ public sealed class SheetLayout
     /// </remarks>
     public SheetDrawings Drawings { get; init; } = SheetDrawings.Empty;
 
+    /// <summary>The sparklines, keyed by the cell each is drawn in.</summary>
+    internal IReadOnlyDictionary<(int Row, int Column), SheetSparkline> Sparklines { get; set; }
+        = new Dictionary<(int Row, int Column), SheetSparkline>();
+
     /// <summary>
     /// The cell notes the sheet holds, for the pages they are listed on.
     /// </summary>
@@ -339,6 +343,53 @@ public sealed class SheetLayout
     }
 
     private SheetRange? _usedRange;
+
+    /// <summary>
+    /// <see cref="UsedRange"/> without what only hidden columns hold.
+    /// </summary>
+    /// <remarks>
+    /// <c>ScDocument::GetPrintArea</c> asks for the area with <c>bCalcHiddens</c> false, and
+    /// <c>ScTable::GetPrintArea</c> then passes over a hidden column in the search for data and in the
+    /// one for formatting (<c>sc/source/core/data/table1.cxx:666-725</c>). A lookup list kept in hidden
+    /// columns under a sheet's last visible row would otherwise add pages with nothing on them.
+    /// </remarks>
+    private SheetRange ShownRange
+    {
+        get
+        {
+            SheetRange used = UsedRange;
+
+            // A sparkline widens the area as a value does (`table1.cxx:693-706`), and its cell holds none.
+            foreach ((int row, int column) in Sparklines.Keys)
+            {
+                if (Grid.Columns.IsHidden(column)) continue;
+                used = used with
+                {
+                    LastRow = Math.Max(used.LastRow, row), LastColumn = Math.Max(used.LastColumn, column),
+                };
+            }
+
+            if (!used.IsValid) return used;
+
+            bool hides = false;
+            for (int column = 0; column <= used.LastColumn && !hides; column++)
+                hides = Grid.Columns.IsHidden(column);
+            if (!hides) return used;
+
+            int lastColumn = -1;
+            int lastRow = -1;
+            foreach ((int column, int row) in LastDataRowByColumn
+                         .Select(one => (one.Key, one.Value))
+                         .Concat(Sparklines.Keys.Select(at => (at.Column, at.Row))))
+            {
+                if (Grid.Columns.IsHidden(column)) continue;
+                lastColumn = Math.Max(lastColumn, column);
+                lastRow = Math.Max(lastRow, row);
+            }
+
+            return new SheetRange(0, 0, lastColumn, lastRow);
+        }
+    }
 
     /// <summary>
     /// The last row holding data in each column that holds any, keyed by zero-based column.
@@ -428,10 +479,11 @@ public sealed class SheetLayout
             // (`// Test attribute`, table1.cxx:710) — see SheetDecorationArea.
             SheetRange used = SheetDrawingArea.Extend(
                 SheetDecorationArea.Extend(
-                    UsedRange,
+                    ShownRange,
                     Formatting,
                     LastDataRowByColumn,
-                    SheetDecorationArea.AllocatedLastColumn(Grid.ColumnDigits?.Runs)),
+                    SheetDecorationArea.AllocatedLastColumn(Grid.ColumnDigits?.Runs),
+                    Grid.Columns.IsHidden),
                 Drawings,
                 Grid);
             SheetRange printed = used.IsValid && Setup.PrintAreas.Count == 0
@@ -493,19 +545,7 @@ public sealed class SheetLayout
     /// <param name="column">The zero-based column.</param>
     public bool IsMerged(int row, int column)
     {
-        _index ??= BuildIndex();
-        if (_merges is not { Count: > 0 } merges) return false;
-
-        foreach (SheetRange merge in merges)
-        {
-            if (row >= merge.FirstRow && row <= merge.LastRow
-                && column >= merge.FirstColumn && column <= merge.LastColumn)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return Merges.Covering(row, column) is not null;
     }
 
     /// <summary>
@@ -525,6 +565,21 @@ public sealed class SheetLayout
             return _merges ?? [];
         }
     }
+
+    /// <summary>
+    /// The portions a cell's text is drawn in, or null when it is all in the cell's own format.
+    /// </summary>
+    /// <remarks>
+    /// A string whose whole font is raised or lowered is one portion, because only rich text carries
+    /// that: the importer makes such a cell rich (<c>Font::needsRichTextFormat</c>,
+    /// <c>sc/source/filter/oox/stylesbuffer.cxx:907</c>).
+    /// </remarks>
+    internal IReadOnlyList<SheetTextPortion>? PortionsOf(
+        int row, int column, string text, object? value, SheetCellFormat format)
+        => RichText.At(row, column, text)
+           ?? (format.Escapement != SheetEscapement.None && text.Length > 0 && value is (null or string)
+               ? [new SheetTextPortion(0, text.Length, format)]
+               : null);
 
     /// <summary>
     /// The same blocks as <see cref="MergedRanges"/>, indexed for per-cell questions.

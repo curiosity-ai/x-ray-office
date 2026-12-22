@@ -10,7 +10,14 @@ namespace XRay.Office.Core.Graphics;
 /// </param>
 /// <param name="Width">The <c>w</c> attribute: <c>sm</c>, <c>med</c> or <c>lg</c>.</param>
 /// <param name="Length">The <c>len</c> attribute, the same three values.</param>
-public readonly record struct LineEnd(string? Type, string? Width, string? Length);
+public readonly record struct LineEnd(string? Type, string? Width, string? Length)
+{
+    /// <summary>
+    /// The binary formats' open arrow, whose outline and proportions LibreOffice draws differently
+    /// from DrawingML's <c>arrow</c>.
+    /// </summary>
+    public const string BinaryOpenArrow = "ms-open";
+}
 
 /// <summary>
 /// Draws the arrowheads at the ends of a line, and shortens the line to make room for them.
@@ -43,8 +50,9 @@ public readonly record struct LineEnd(string? Type, string? Width, string? Lengt
 /// in the comment at <c>polygonprimitive2d.cxx:730</c> — and without it a peaked marker shows a
 /// gap between its notch and the line. Measured on <c>slide-shape-features.pptx</c> against 26.2.4.2:
 /// a 15.02 pt stealth tail on a line ending at 504 pt left the shaft ending at 489.969, which is
-/// 15.024 − 15.024/15 to within six thousandths of a point. The 26.8 branch stops a notched
-/// marker's shaft at the notch instead; see <see cref="Consumed"/>.
+/// 15.024 − 15.024/15 to within six thousandths of a point, and 26.8.4.1 answers the same.
+/// Releases 26.8.1 to 26.8.3 stopped a notched marker's shaft at the notch (a0c13790095); that was
+/// reverted for 26.8.4 (573985f6972, tdf#174517).
 /// </para>
 /// </remarks>
 public static class LineEnds
@@ -62,7 +70,7 @@ public static class LineEnds
     /// <summary>
     /// Draws the markers a line's two ends carry and returns the shaft to draw instead of it.
     /// </summary>
-    /// <param name="outline">The line, in the space it will be drawn in. Must be an open polyline.</param>
+    /// <param name="outline">The line, in the space it will be drawn in. Must be one open subpath.</param>
     /// <param name="stroke">The pen the shaft is drawn with; the markers take its paint.</param>
     /// <param name="head">The marker at the start, if any.</param>
     /// <param name="tail">The marker at the end, if any.</param>
@@ -73,44 +81,53 @@ public static class LineEnds
         ArgumentNullException.ThrowIfNull(stroke);
 
         List<GraphicsPath> markers = [];
-        if (Polyline(outline) is not { Count: >= 2 } points) return (outline, markers);
+        if (LinePath.Of(outline) is not { } line) return (outline, markers);
 
         long baseWidth = Math.Max(
             stroke.Width.Emu, Length.FromMm100(MinimumBaseMm100).Emu);
 
-        double trimStart = End(head, points[0], points[1], baseWidth, stroke, markers);
-        double trimEnd = End(tail, points[^1], points[^2], baseWidth, stroke, markers);
+        double trimStart = End(head, line, fromStart: true, baseWidth, stroke, markers);
+        double trimEnd = End(tail, line, fromStart: false, baseWidth, stroke, markers);
 
-        return (Trimmed(points, trimStart, trimEnd), markers);
+        return (line.Between(trimStart, line.Length - trimEnd), markers);
     }
 
     /// <summary>
     /// Places one end's marker and returns how much of the shaft it consumes.
     /// </summary>
     /// <param name="end">The marker.</param>
-    /// <param name="tip">The line's own end point, where the marker's point goes.</param>
-    /// <param name="towards">The next point along the line, which gives the direction.</param>
+    /// <param name="line">The line, whose own end point is where the marker's point goes.</param>
+    /// <param name="fromStart">Which of the line's two ends this is.</param>
     /// <param name="baseWidth">The size the marker is a multiple of, in EMUs.</param>
     /// <param name="stroke">The pen, for the open arrow's own width.</param>
     /// <param name="markers">Receives the marker path, when there is one.</param>
     private static double End(
         LineEnd end,
-        DocPoint tip,
-        DocPoint towards,
+        LinePath line,
+        bool fromStart,
         long baseWidth,
         Stroke stroke,
         List<GraphicsPath> markers)
     {
         if (Outline(end.Type) is not { } shape) return 0;
 
-        bool open = end.Type == "arrow";
-        double width = Size(end.Width, open) * baseWidth;
-        double length = Size(end.Length, open) * baseWidth;
+        double width = Size(end.Width, end.Type) * baseWidth;
+        double length = Size(end.Length, end.Type) * baseWidth;
 
         // The open arrow's own stroke thickness, as a percentage of the marker's width — the
         // marker is a stroked outline drawn as a filled polygon, so it has to know how thick it
         // is (lineproperties.cxx:313).
         double halfWidth = Math.Max(100.0 * 0.5 * stroke.Width.Emu / Math.Max(1, width), 1.0);
+
+        bool centred = end.Type is "diamond" or "oval";
+        double docking = centred ? 0.5 : 0.0;
+
+        // The marker lies along the chord from the tip to where its back meets the line, not along
+        // the line's first segment: `createAreaGeometryForLineStartEnd`
+        // (`basegfx/source/polygon/b2dlinegeometry.cxx`), which is what puts one on a curve.
+        double reach = length * (1.0 - docking);
+        DocPoint tip = line.At(fromStart ? 0 : line.Length);
+        DocPoint towards = line.At(fromStart ? reach : line.Length - reach);
 
         double dx = towards.X.Emu - tip.X.Emu;
         double dy = towards.Y.Emu - tip.Y.Emu;
@@ -120,9 +137,6 @@ public static class LineEnds
         // The marker's own axes: y runs from the tip back along the line, x across it.
         double ax = dx / span;
         double ay = dy / span;
-
-        bool centred = end.Type is "diamond" or "oval";
-        double docking = centred ? 0.5 : 0.0;
 
         GraphicsPath path = new();
         bool first = true;
@@ -158,90 +172,31 @@ public static class LineEnds
 
         markers.Add(path);
 
-        // What the shaft gives up: the marker's length beyond the docking point, or less where the
-        // marker's back is notched, less the fifteenth of its width that makes the two overlap.
-        double consumed = Consumed([.. shape(halfWidth)], length, docking);
-        return Math.Max(0, consumed - (width / 15.0));
-    }
-
-    /// <summary>
-    /// How much of the line a marker consumes before the overlap: its length beyond the docking
-    /// point, or only as far as the notch in its back where the centre line leaves it there.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <c>basegfx::utils::createAreaGeometryForLineStartEnd</c>
-    /// (<c>basegfx/source/polygon/b2dlinegeometry.cxx</c>, upstream <c>a0c13790095</c>, "shorten line
-    /// to centerline notch for concave-back arrows", on the 26.8 branch and in 26.8.1.1, not in
-    /// 26.2.4.2): it collects every crossing of the marker's centre line with its outline, and when
-    /// an odd number of them lie at or above the tip — so the centre line is inside the marker just
-    /// past it — the line stops at the first crossing beyond, if that is nearer than the marker's
-    /// back. Of the five DrawingML markers only <c>stealth</c> has such a notch, at 60 % of its
-    /// length; the others are crossed at their back and consume what they always did.
-    /// </para>
-    /// <para>
-    /// Measured on <c>slide-shape-features.pptx</c> slide 3, a large stealth tail on a 3 pt line
-    /// ending at 504 pt: 26.8's shaft ends at 495.978, 26.2.4.2's at 489.969, and
-    /// <c>504 − (0.6 × 15 − 15/15)</c> is 496.0.
-    /// </para>
-    /// </remarks>
-    /// <param name="outline">The marker, in its hundred-by-hundred space with the point at the top.</param>
-    /// <param name="length">The marker's length along the line.</param>
-    /// <param name="docking">0 for a marker whose point is the line's end, 0.5 for a centred one.</param>
-    private static double Consumed(List<(double X, double Y)> outline, double length, double docking)
-    {
-        double consumed = length * (1.0 - docking);
-        int count = outline.Count;
-        if (count < 2) return consumed;
-
-        // The marker as the line meets it: the centre line is x = 0 and y runs from the docking
-        // point back along the line.
-        double X(int i) => outline[i % count].X - 50.0;
-        double Y(int i) => ((outline[i % count].Y / 100.0) - docking) * length;
-
-        List<double> crossings = [];
-        for (int i = 0; i < count; i++)
-        {
-            double x1 = X(i);
-            double x2 = X(i + 1);
-
-            if ((x1 < 0 && x2 > 0) || (x1 > 0 && x2 < 0))
-            {
-                double t = -x1 / (x2 - x1);
-                crossings.Add(Y(i) + (t * (Y(i + 1) - Y(i))));
-            }
-            else if (x1 == 0 && x2 != 0)
-            {
-                double previous = X(i + count - 1);
-                if ((previous < 0 && x2 > 0) || (previous > 0 && x2 < 0)) crossings.Add(Y(i));
-            }
-        }
-
-        crossings.Sort();
-
-        const double Epsilon = 1e-9;
-        if (crossings.Count(y => y < Epsilon) % 2 == 0) return consumed;
-
-        foreach (double y in crossings)
-        {
-            if (y <= Epsilon) continue;
-            return Math.Min(consumed, y);
-        }
-
-        return consumed;
+        // What the shaft gives up: the marker's length beyond the docking point, less the fifteenth
+        // of its width that makes the two overlap. A notched back (`stealth`) is not an exception:
+        // upstream a0c13790095 stopped the shaft at the notch in 26.8.1 to 26.8.3 and was reverted
+        // for 26.8.4 (573985f6972, tdf#174517).
+        return Math.Max(0, (length * (1.0 - docking)) - (width / 15.0));
     }
 
     /// <summary>How many times the base width a marker is, by <c>sm</c>/<c>med</c>/<c>lg</c>.</summary>
     /// <remarks>
-    /// The open <c>arrow</c> is half a step larger at every size, because it is an outline rather
-    /// than a solid and would otherwise read as smaller (<c>lineproperties.cxx:287-298</c>).
+    /// The open arrows are larger at every size, because they are an outline rather than a solid
+    /// and would otherwise read as smaller: the DrawingML one by half a step
+    /// (<c>lineproperties.cxx:287-298</c>) and the binary one by the numbers of
+    /// <c>GetLineArrow</c> (<c>filter/source/msfilter/msdffimp.cxx</c>:825-840).
     /// </remarks>
-    private static double Size(string? size, bool open) => size switch
+    private static double Size(string? size, string? type)
     {
-        "sm" => open ? 2.5 : 2.0,
-        "lg" => open ? 5.5 : 5.0,
-        _ => open ? 3.5 : 3.0,
-    };
+        (double small, double medium, double large) = type switch
+        {
+            "arrow" => (2.5, 3.5, 5.5),
+            LineEnd.BinaryOpenArrow => (3.5, 4.5, 6.0),
+            _ => (2.0, 3.0, 5.0),
+        };
+
+        return size switch { "sm" => small, "lg" => large, _ => medium };
+    }
 
     /// <summary>
     /// The marker outlines, in a hundred-by-hundred space with the point at the top.
@@ -275,67 +230,206 @@ public static class LineEnds
                 (half * 1.5, 100),
                 (0, 100 - (half * 1.5)),
             ],
+            LineEnd.BinaryOpenArrow => _ => [(50, 0), (100, 91), (85, 100), (50, 36), (15, 100), (0, 91)],
             _ => null,
         };
 
     /// <summary>
-    /// The polyline a path is, or null when it is not one.
+    /// One open line of straight and curved segments, measured along itself.
     /// </summary>
     /// <remarks>
-    /// Straight segments only, and open: an arrowhead belongs on a line, and a closed or curved
-    /// path is left alone rather than being given one at an arbitrary point. Every connector
-    /// preset — <c>line</c>, <c>straightConnector1</c>, the bent ones — is a polyline.
+    /// A single open subpath is all an arrowhead can sit on: every connector preset is one, the
+    /// curved ones included, and a closed path or several subpaths are left alone.
     /// </remarks>
-    private static List<DocPoint>? Polyline(GraphicsPath path)
+    private sealed class LinePath
     {
-        List<DocPoint> points = [];
+        /// <summary>
+        /// How many chords stand for a curve's length: the error on a connector's quarter turn is a
+        /// ten-thousandth of it.
+        /// </summary>
+        private const int Chords = 32;
 
-        foreach (PathCommand command in path.Commands)
+        private readonly List<(PathCommand Command, DocPoint From, double Length)> _segments = [];
+
+        /// <summary>The line's length, in EMUs.</summary>
+        public double Length { get; private set; }
+
+        public static LinePath? Of(GraphicsPath path)
         {
-            switch (command.Verb)
+            LinePath line = new();
+            DocPoint? at = null;
+
+            foreach (PathCommand command in path.Commands)
             {
-                case PathVerb.MoveTo when points.Count == 0:
-                case PathVerb.LineTo when points.Count > 0:
-                    points.Add(command.Point);
-                    break;
-                default:
-                    return null;
+                switch (command.Verb)
+                {
+                    case PathVerb.MoveTo when at is null:
+                        at = command.Point;
+                        break;
+
+                    case PathVerb.LineTo or PathVerb.CubicTo when at is { } from:
+                        double length = Measure(command, from);
+
+                        // A segment of no length has no direction for a marker to take.
+                        if (length > 0)
+                        {
+                            line._segments.Add((command, from, length));
+                            line.Length += length;
+                        }
+
+                        at = command.Point;
+                        break;
+
+                    default:
+                        return null;
+                }
             }
+
+            return line._segments.Count > 0 ? line : null;
         }
 
-        return points.Count >= 2 ? points : null;
-    }
+        /// <summary>The point a distance along the line, clamped to its two ends.</summary>
+        public DocPoint At(double distance)
+        {
+            foreach ((PathCommand command, DocPoint from, double length) in _segments)
+            {
+                if (distance <= length)
+                {
+                    return distance <= 0 ? from : Point(command, from, Parameter(command, from, distance));
+                }
 
-    /// <summary>The polyline with a length taken off each end.</summary>
-    /// <remarks>
-    /// Within the first and last segments, which is where a marker always fits: a marker longer
-    /// than the segment it sits on would leave nothing to draw, so the trim is clamped rather
-    /// than allowed to walk into the next segment and reverse the line.
-    /// </remarks>
-    private static GraphicsPath Trimmed(List<DocPoint> points, double fromStart, double fromEnd)
-    {
-        List<DocPoint> trimmed = [.. points];
+                distance -= length;
+            }
 
-        if (fromStart > 0) trimmed[0] = Along(trimmed[0], trimmed[1], fromStart);
-        if (fromEnd > 0) trimmed[^1] = Along(trimmed[^1], trimmed[^2], fromEnd);
+            return _segments[^1].Command.Point;
+        }
 
-        GraphicsPath path = new();
-        path.MoveTo(trimmed[0]);
-        for (int i = 1; i < trimmed.Count; i++) path.LineTo(trimmed[i]);
-        return path;
-    }
+        /// <summary>The part of the line between two distances along it.</summary>
+        /// <remarks>
+        /// A line shorter than its markers comes back as a point in the middle of what they left,
+        /// which is <c>getSnippetAbsolute</c>'s answer (<c>basegfx/source/polygon/b2dpolygontools.cxx</c>)
+        /// and draws nothing, rather than as a line running backwards.
+        /// </remarks>
+        public GraphicsPath Between(double from, double to)
+        {
+            GraphicsPath path = new();
+            from = Math.Clamp(from, 0, Length);
+            to = Math.Clamp(to, 0, Length);
 
-    private static DocPoint Along(DocPoint from, DocPoint towards, double distance)
-    {
-        double dx = towards.X.Emu - from.X.Emu;
-        double dy = towards.Y.Emu - from.Y.Emu;
-        double span = Math.Sqrt((dx * dx) + (dy * dy));
-        if (span <= 0) return from;
+            if (from >= to)
+            {
+                DocPoint middle = At((from + to) / 2);
+                return path.MoveTo(middle).LineTo(middle);
+            }
 
-        double fraction = Math.Min(distance / span, 0.5);
+            bool started = false;
+            double start = 0;
+            foreach ((PathCommand command, DocPoint origin, double length) in _segments)
+            {
+                double end = start + length;
+                if (end > from && start < to)
+                {
+                    double first = start >= from ? 0 : Parameter(command, origin, from - start);
+                    double last = end <= to ? 1 : Parameter(command, origin, to - start);
+                    Append(path, command, origin, first, last, ref started);
+                }
 
-        return new DocPoint(
-            Length.FromEmu((long)Math.Round(from.X.Emu + (dx * fraction))),
-            Length.FromEmu((long)Math.Round(from.Y.Emu + (dy * fraction))));
+                start = end;
+            }
+
+            return path;
+        }
+
+        /// <summary>Appends the part of a segment between two of its parameters.</summary>
+        private static void Append(
+            GraphicsPath path, PathCommand command, DocPoint from, double first, double last, ref bool started)
+        {
+            if (!started)
+            {
+                path.MoveTo(first == 0 ? from : Point(command, from, first));
+                started = true;
+            }
+
+            if (command.Verb == PathVerb.LineTo)
+            {
+                path.LineTo(last == 1 ? command.Point : Point(command, from, last));
+                return;
+            }
+
+            // The curve cut at `last` and then what is left of it at `first`, by de Casteljau.
+            (DocPoint a, DocPoint b, DocPoint c, DocPoint d) = (from, command.Control1, command.Control2, command.Point);
+            if (last < 1)
+            {
+                DocPoint ab = Mix(a, b, last), bc = Mix(b, c, last), cd = Mix(c, d, last);
+                DocPoint abc = Mix(ab, bc, last);
+                (b, c, d) = (ab, abc, Mix(abc, Mix(bc, cd, last), last));
+            }
+
+            if (first > 0)
+            {
+                double at = first / last;
+                DocPoint ab = Mix(a, b, at), bc = Mix(b, c, at), cd = Mix(c, d, at);
+                DocPoint bcd = Mix(bc, cd, at);
+                (b, c) = (bcd, cd);
+            }
+
+            path.CubicTo(b, c, d);
+        }
+
+        private static double Measure(PathCommand command, DocPoint from)
+        {
+            if (command.Verb == PathVerb.LineTo) return Distance(from, command.Point);
+
+            double length = 0;
+            DocPoint last = from;
+            for (int i = 1; i <= Chords; i++)
+            {
+                DocPoint next = Point(command, from, i / (double)Chords);
+                length += Distance(last, next);
+                last = next;
+            }
+
+            return length;
+        }
+
+        /// <summary>The curve parameter a distance along a segment is at.</summary>
+        private static double Parameter(PathCommand command, DocPoint from, double distance)
+        {
+            if (command.Verb == PathVerb.LineTo) return distance / Distance(from, command.Point);
+
+            DocPoint last = from;
+            for (int i = 1; i <= Chords; i++)
+            {
+                DocPoint next = Point(command, from, i / (double)Chords);
+                double chord = Distance(last, next);
+                if (chord > 0 && distance <= chord) return (i - 1 + (distance / chord)) / Chords;
+
+                distance -= chord;
+                last = next;
+            }
+
+            return 1;
+        }
+
+        private static DocPoint Point(PathCommand command, DocPoint from, double t)
+        {
+            if (command.Verb == PathVerb.LineTo) return Mix(from, command.Point, t);
+
+            DocPoint ab = Mix(from, command.Control1, t);
+            DocPoint bc = Mix(command.Control1, command.Control2, t);
+            DocPoint cd = Mix(command.Control2, command.Point, t);
+            return Mix(Mix(ab, bc, t), Mix(bc, cd, t), t);
+        }
+
+        private static DocPoint Mix(DocPoint a, DocPoint b, double t) => new(
+            Units.Length.FromEmu((long)Math.Round(a.X.Emu + ((b.X.Emu - a.X.Emu) * t))),
+            Units.Length.FromEmu((long)Math.Round(a.Y.Emu + ((b.Y.Emu - a.Y.Emu) * t))));
+
+        private static double Distance(DocPoint a, DocPoint b)
+        {
+            double dx = b.X.Emu - a.X.Emu;
+            double dy = b.Y.Emu - a.Y.Emu;
+            return Math.Sqrt((dx * dx) + (dy * dy));
+        }
     }
 }

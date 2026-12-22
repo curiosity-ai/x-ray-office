@@ -127,6 +127,15 @@ public sealed record VectorImage
         => Draw(sink, new DocRect(origin, IntrinsicSize));
 
     /// <summary>
+    /// The same picture in grey: every colour replaced by its luminance, its pictures' included.
+    /// </summary>
+    /// <remarks>
+    /// What <c>a:grayscl</c> asks of a metafile. The weights are the ones a bitmap's pixels get
+    /// (<c>BColorModifier_gray</c> and <c>BitmapColor::GetLuminance</c> agree on them).
+    /// </remarks>
+    public VectorImage ToGreyscale() => this with { Content = Greyscale.Of(Content) };
+
+    /// <summary>
     /// The size an image takes when a container states one dimension and leaves the other to
     /// the picture.
     /// </summary>

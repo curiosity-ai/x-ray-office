@@ -163,31 +163,19 @@ public class BlipColourChangeTests
     }
 
     /// <summary>
-    /// A picture that already carries an alpha channel is not knocked out at all.
+    /// A picture that already carries an alpha channel loses exactly the stated colour and nothing near it.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Measured, not reasoned. <c>Graphic::colorChange</c> branches on <c>aBitmap.HasAlpha()</c>
-    /// (<c>vcl/source/graphic/UnoGraphic.cxx</c>:188-208): an alpha-bearing bitmap takes
-    /// <c>ChangeColorAlpha</c>, and only a bitmap without alpha reaches the
-    /// <c>CreateAlphaMask(aColorFrom, nTolerance)</c> branch that is the knockout.
-    /// </para>
-    /// <para>
-    /// Confirmed on the installed 26.2.4.2 with two authored one-shape decks differing in
-    /// exactly one thing — the same pixels and the same <c>clrChange</c>, saved once as RGB PNG
-    /// and once as RGBA. The RGB deck renders the colour knocked out; the RGBA deck renders it
-    /// untouched.
-    /// </para>
-    /// <para>
-    /// Without this, <c>vv_summit_SAIC-PRESENTATION*.pptx</c> page 13 — an RGBA PNG that is
-    /// 66.1% <c>F4F4F4</c> — went from an <strong>exact</strong> page to 0.28 unaccounted ink.
-    /// </para>
+    /// <c>Graphic::colorChange</c> (<c>vcl/source/graphic/UnoGraphic.cxx</c>:189-193) sends it to
+    /// <c>Bitmap::ChangeColorAlpha</c>, which compares for equality. 26.2.4.2 left such a picture alone, and
+    /// this pinned that; 26.8.4.1 clears the F4F4F4 of <c>vv_summit_SAIC-PRESENTATION*.pptx</c> page 13 and
+    /// leaves the F3F3F3 specks a tolerance of one would take with it.
     /// </remarks>
     [Fact]
-    public void AnAlphaBearingPictureIsNotKnockedOut()
+    public void AnAlphaBearingPictureIsKnockedOutWithoutATolerance()
         => DrawingPictureEffects.Knockout(
                DrawingFill.ReadBlip(BlipFill("F4F4F4", "F4F4F4", "0")),
-               theme: null, Rgba).ShouldBeNull();
+               theme: null, Rgba).ShouldBe(new ColourKnockout(new Colour(0xF4, 0xF4, 0xF4), 0));
 
     [Fact]
     public void APictureWithoutAlphaIsKnockedOut()

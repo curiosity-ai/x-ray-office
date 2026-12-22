@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using XRay.Office.Containers.Ole2;
 using XRay.Office.Containers.Ooxml;
+using XRay.Office.Containers.Zip;
 using XRay.Office.Core.Formats;
 
 namespace XRay.Office.Containers;
@@ -489,7 +490,7 @@ public sealed class FormatIdentifier : IFormatIdentifier
     {
         try
         {
-            using Stream s = entry.Open();
+            using Stream s = ZipEntryStream.Open(entry);
 
             // Rented, because the ceiling is megabytes and the part is usually a few hundred bytes:
             // a fresh array per call put two 4 MB allocations on the large object heap for every

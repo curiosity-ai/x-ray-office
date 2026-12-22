@@ -56,7 +56,7 @@ public class FrameChartTests
         // a chart as a `draw:object` followed by a `draw:image` of it — `chart-bar-text.odt` carries
         // 22 kB of `ObjectReplacements/Object 1`. Looking at the picture first is what recorded
         // every chart in every ODS as a plain picture and then painted nothing, all of those
-        // streams being `VCLMTF`, which no decoder here reads.
+        // streams being `VCLMTF`, which no decoder here read then.
         PageFrame frame = ChartFrames(name).ShouldHaveSingleItem();
 
         frame.IsImage.ShouldBeFalse();

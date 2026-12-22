@@ -449,8 +449,15 @@ internal sealed class XlsDrawingCollector(
                 Crop = EscherPicture.Crop(shape.Properties),
                 Name = NameOf(shape),
 
-                // Escher states a shape *type* rather than a DrawingML preset name, so the ink is
-                // painted through the anchor's box; see `SheetShapeInk`, which falls back to it.
+                // Escher states a shape *type* rather than a DrawingML preset name. The simple ones
+                // are named here; any other is painted through the anchor's box, which is what
+                // `SheetShapeInk` falls back to.
+                Preset = PresetOf(shape.ShapeType),
+                FlipHorizontal = (shape.Flags & EscherShapeAttributes.FlipHorizontal) != 0,
+                FlipVertical = (shape.Flags & EscherShapeAttributes.FlipVertical) != 0,
+                HeadEnd = ink.HeadEnd,
+                TailEnd = ink.TailEnd,
+                Dash = ink.Dash,
                 Fill = ink.Fill,
                 Texture = ink.BitmapFill ? TextureOf(shape, palette) : null,
                 Stroke = ink.Stroke,
@@ -638,10 +645,9 @@ internal sealed class XlsDrawingCollector(
     /// Sniffed from the bytes rather than taken from the blip record's type, for the reason the
     /// format catalogue sniffs whole documents: a producer writing a JPEG into an
     /// <c>msofbtBlipPNG</c> is common enough that LibreOffice's own <c>GraphicDescriptor</c> does
-    /// the same. Only what Skia carries — claiming a media type for a TIFF would put an image
-    /// object in the PDF that no reader can draw, which is worse than the empty room it gets.
+    /// the same. Only what <c>RasterImageDecoder</c> reads: Skia's formats and TIFF.
     /// </remarks>
-    private static string? RasterMediaType(ReadOnlySpan<byte> bytes)
+    internal static string? RasterMediaType(ReadOnlySpan<byte> bytes)
     {
         // Spelled as bytes rather than as a u8 literal: PNG's first byte is 0x89, and a u8 literal
         // would encode that as the two bytes UTF-8 uses for U+0089 and never match anything.
@@ -663,6 +669,11 @@ internal sealed class XlsDrawingCollector(
             && bytes[..4].SequenceEqual("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8))
         {
             return "image/webp";
+        }
+
+        if (bytes.Length >= 4 && (bytes[..4].SequenceEqual("II*\0"u8) || bytes[..4].SequenceEqual("MM\0*"u8)))
+        {
+            return "image/tiff";
         }
 
         // Last because it is the weakest — two ASCII letters — and would claim the first two bytes
@@ -1206,6 +1217,17 @@ internal sealed class XlsDrawingCollector(
             && (shape.Flags & EscherShapeAttributes.Group) == 0
             && (shape.Flags & EscherShapeAttributes.OleShape) == 0
             && !shape.Properties.Has(EscherPropertyIds.PictureId);
+
+    /// <summary>The preset with the outline of an <c>MSOSPT</c>, for those with one shape and no handles.</summary>
+    private static string? PresetOf(ushort shapeType) => shapeType switch
+    {
+        3 => "ellipse",
+        4 => "diamond",
+        6 => "rtTriangle",
+        20 => "line",
+        32 => "straightConnector1",
+        _ => null,
+    };
 
     private const int HorizontalCentre = 2;
     private const int HorizontalRight = 3;

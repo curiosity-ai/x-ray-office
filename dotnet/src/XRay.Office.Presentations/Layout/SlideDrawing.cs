@@ -100,12 +100,12 @@ public static class SlideDrawing
     {
         if (shape.Fill is { } fill && FillReachesThePage(shape.Picture))
         {
-            Fill(shape.FillOutline, fill, sink);
+            Fill(shape.FillOutline, fill, shape.FillRule, sink);
 
             // A preset's shading faces, in the order it states them. See `PlacedShape.ShadedParts`.
             foreach (SlideShadedPart part in shape.ShadedParts)
             {
-                Fill(part.Outline, Brightened(fill, part.Brightness), sink);
+                Fill(part.Outline, Brightened(fill, part.Brightness), FillRule.EvenOdd, sink);
             }
         }
 
@@ -185,17 +185,17 @@ public static class SlideDrawing
     /// <see cref="Hatching.Lines"/> produces span the outline's whole bounding box.
     /// </para>
     /// </remarks>
-    private static void Fill(GraphicsPath outline, Paint fill, IDrawingSink sink)
+    private static void Fill(GraphicsPath outline, Paint fill, FillRule rule, IDrawingSink sink)
     {
         if (fill is not HatchPaint hatch)
         {
-            sink.FillPath(outline, fill);
+            sink.FillPath(outline, fill, rule);
             return;
         }
 
         if (hatch.Background is { } background)
         {
-            sink.FillPath(outline, Paint.Solid(background));
+            sink.FillPath(outline, Paint.Solid(background), rule);
         }
 
         Stroke pen = new(Paint.Solid(hatch.LineColour), Length.Zero);
@@ -203,7 +203,7 @@ public static class SlideDrawing
         sink.Save();
         try
         {
-            sink.ClipPath(outline);
+            sink.ClipPath(outline, rule);
 
             foreach ((DocPoint from, DocPoint to) in Hatching.Lines(Bounds(outline), hatch))
             {
@@ -328,13 +328,13 @@ public static class SlideDrawing
                     Paint silhouettePaint =
                         shape.Fill is { } fill ? Recoloured(fill, shadow.Colour) : paint;
 
-                    sink.FillPath(shape.FillOutline, silhouettePaint);
+                    sink.FillPath(shape.FillOutline, silhouettePaint, shape.FillRule);
 
                     // A shading face is part of the silhouette; its own brightness is not, because
                     // a shadow is one colour.
                     foreach (SlideShadedPart part in shape.ShadedParts)
                     {
-                        sink.FillPath(part.Outline, silhouettePaint);
+                        sink.FillPath(part.Outline, silhouettePaint, FillRule.EvenOdd);
                     }
                 }
 
@@ -565,6 +565,8 @@ public static class SlideDrawing
     /// </remarks>
     private static void DrawRun(in PlacedGlyphRun run, IDrawingSink sink)
     {
+        if (run.Highlight is { } highlight) FillBox(highlight.Box, highlight.Colour, sink);
+
         sink.DrawGlyphRun(run.Run, Paint.Solid(run.Colour));
 
         if (run.Rules is not { Count: > 0 } rules) return;
@@ -576,16 +578,19 @@ public static class SlideDrawing
             // The underline is the first rule whenever a colour of its own travels with it.
             Colour colour = i == 0 && run.UnderlineColour is { } underline ? underline : run.Colour;
 
-            sink.FillPath(
-                new GraphicsPath()
-                    .MoveTo(new DocPoint(rule.X, rule.Y))
-                    .LineTo(new DocPoint(rule.X + rule.Width, rule.Y))
-                    .LineTo(new DocPoint(rule.X + rule.Width, rule.Y + rule.Height))
-                    .LineTo(new DocPoint(rule.X, rule.Y + rule.Height))
-                    .Close(),
-                Paint.Solid(colour));
+            FillBox(rule, colour, sink);
         }
     }
+
+    private static void FillBox(DocRect box, Colour colour, IDrawingSink sink)
+        => sink.FillPath(
+            new GraphicsPath()
+                .MoveTo(new DocPoint(box.X, box.Y))
+                .LineTo(new DocPoint(box.X + box.Width, box.Y))
+                .LineTo(new DocPoint(box.X + box.Width, box.Y + box.Height))
+                .LineTo(new DocPoint(box.X, box.Y + box.Height))
+                .Close(),
+            Paint.Solid(colour));
 
     /// <summary>
     /// Draws a picture inside the shape that holds it.
@@ -627,7 +632,8 @@ public static class SlideDrawing
         sink.Save();
         try
         {
-            sink.ClipPath(shape.Outline);
+            sink.ClipPath(shape.Outline, shape.ShadedParts.Count == 0 ? shape.FillRule : FillRule.NonZero);
+            if (!picture.Turn.IsIdentity) sink.Transform(picture.Turn);
             sink.DrawImage(
                 image with { Duotone = new DuotoneRecolour(colour, colour) },
                 picture.Destination,
@@ -646,7 +652,8 @@ public static class SlideDrawing
         sink.Save();
         try
         {
-            sink.ClipPath(shape.Outline);
+            sink.ClipPath(shape.Outline, shape.ShadedParts.Count == 0 ? shape.FillRule : FillRule.NonZero);
+            if (!picture.Turn.IsIdentity) sink.Transform(picture.Turn);
 
             // The vector wins where a shape has both, which is the DrawingML `svgBlip` case and
             // nothing else; an empty decode falls back to the raster the file put there for it.

@@ -28,6 +28,25 @@ public enum LabelFollow
 }
 
 /// <summary>
+/// Which part of a list label stands where the item's first line would start.
+/// </summary>
+/// <remarks>
+/// <c>w:lvlJc</c>, a DOC level's <c>jc</c>, <c>\leveljcn</c> and ODF's <c>fo:text-align</c> on a level in
+/// label-alignment mode. Word's templates set their roman levels to the right, so the numbers end in a column.
+/// </remarks>
+public enum LabelJustification
+{
+    /// <summary>Its start: the label begins there.</summary>
+    Start,
+
+    /// <summary>Its middle.</summary>
+    Centre,
+
+    /// <summary>Its end: the label stands in front of it.</summary>
+    End,
+}
+
+/// <summary>
 /// The label a numbered or bulleted paragraph draws in front of its first line.
 /// </summary>
 /// <remarks>
@@ -77,6 +96,28 @@ public sealed record PageLabel
 
     /// <summary>What closes the gap to the text.</summary>
     public LabelFollow Follow { get; init; }
+
+    /// <summary>Which part of the label stands where the first line would start.</summary>
+    public LabelJustification Justification { get; init; }
+
+    /// <summary>
+    /// How far <see cref="Justification"/> moves the label's pen, which is never to the end side.
+    /// </summary>
+    /// <remarks>
+    /// <c>SwTextFrame::CalcAdditionalFirstLineOffset</c> (<c>sw/source/core/text/txtfrm.cxx</c>:3763): the whole
+    /// first line moves by the number portion's width, or half of it. A space that follows is part of that
+    /// portion and a tab is not.
+    /// </remarks>
+    internal Length PenShift
+    {
+        get
+        {
+            if (Justification == LabelJustification.Start) return Length.Zero;
+
+            Length width = Width + (Follow == LabelFollow.Space ? SpaceWidth() : Length.Zero);
+            return Length.FromEmu(Justification == LabelJustification.Centre ? -width.Emu / 2 : -width.Emu);
+        }
+    }
 
     /// <summary>
     /// Where the text after a <see cref="LabelFollow.ListTab"/> lands, from the text area's start edge.
@@ -233,10 +274,9 @@ public sealed record PageLabel
         // The stops are stated from the paragraph's own tab origin rather than from the text area, so the
         // pen has to be moved into their frame of reference and the answer moved back out of it.
         Length pen = lineStart + labelEnd - format.TabOrigin;
-        Length next = format.NextTabStop(pen, TabStop - format.TabOrigin).Position
-                      + format.TabOrigin - lineStart;
-
-        return Max(next, hangingIndent);
+        // Not raised to the indent: a paragraph stating a stop inside its hanging indent wants its text
+        // there, and `NextTabStop` already answers the indent where none is stated.
+        return format.NextTabStop(pen, TabStop - format.TabOrigin).Position + format.TabOrigin - lineStart;
     }
 
     /// <summary>

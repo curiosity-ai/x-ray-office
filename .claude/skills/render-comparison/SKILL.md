@@ -37,8 +37,8 @@ about an import rather than a layout, it is the first call, not the last.**
 
 ### Four rules that cost rounds to learn
 
-1. **Set `REF_SOFFICE`.** PATH is 24.2.7.2 and the target is the 26.8 branch daily at
-   `/opt/libreofficedev26.8` (26.2.4.2 before 2026-10-21); they disagree on real documents. Every script here prints the one it resolved — read that line
+1. **Set `REF_SOFFICE`.** PATH is 24.2.7.2 and the target is 26.8.4.1 at
+   `/opt/libreoffice26.8`; they disagree on real documents. Every script here prints the one it resolved — read that line
    before the numbers.
 2. **Do not write your own scorer.** It has produced a wrong published call twice, both times
    a hand-rolled mean absolute difference. See below.

@@ -99,7 +99,14 @@ public readonly record struct ChartLabel(
     double Stretch = 1.0,
     string? Family = null,
     bool? IsBold = null,
-    bool IsLeftAligned = false);
+    bool IsLeftAligned = false)
+{
+    /// <summary>A data label's box, until <see cref="ChartLayout"/> has drawn it.</summary>
+    internal ChartLabelFrame? Frame { get; init; }
+
+    /// <summary>How far a data label was dragged, until <see cref="ChartLayout"/> has moved it.</summary>
+    internal (double X, double Y)? Offset { get; init; }
+}
 
 /// <summary>One filled rectangle — a bar, a legend key, the plot area's wall.</summary>
 /// <param name="Bounds">Where it goes.</param>
@@ -125,10 +132,15 @@ public readonly record struct ChartBox(
 /// <param name="Colour">The colour to stroke in.</param>
 /// <param name="Width">The stroke width; zero is a hairline.</param>
 /// <param name="Dash">Alternating ink and gap lengths, or null for a solid line.</param>
+/// <param name="IsHidden">
+/// Whether the line is turned off, which for an axis is <c>a:ln/a:noFill</c>: the axis is still
+/// there and still labelled, and only its line and its tick marks are not drawn.
+/// </param>
 public readonly record struct ChartGrid(
     Colour Colour,
     Length Width = default,
-    IReadOnlyList<Length>? Dash = null);
+    IReadOnlyList<Length>? Dash = null,
+    bool IsHidden = false);
 
 /// <summary>One straight line — an axis, a tick, a gridline.</summary>
 /// <param name="From">Its start.</param>
@@ -605,7 +617,8 @@ public static partial class ChartLayout
     /// wrap", which is what every caller but the main title's passes.
     /// </remarks>
     private static string[] LinesOf(
-        ChartText measurer, string text, Length size, bool bold, Length maxWidth)
+        ChartText measurer, string text, Length size, bool bold, Length maxWidth,
+        bool breaksWords = false)
     {
         string[] stated = LinesOf(text);
         if (maxWidth <= Length.Zero) return stated;
@@ -619,6 +632,8 @@ public static partial class ChartLayout
                 wrapped.Add(line);
                 continue;
             }
+
+            if (breaksWords) words = [.. words.SelectMany(Pieces)];
 
             string current = words[0];
             for (int i = 1; i < words.Length; i++)
@@ -638,6 +653,32 @@ public static partial class ChartLayout
         }
 
         return wrapped.Count == stated.Length ? stated : [.. wrapped];
+
+        // A word wider than the allowance, cut into the longest pieces that fit it, a character
+        // at least.
+        IEnumerable<string> Pieces(string word)
+        {
+            int from = 0;
+
+            while (from < word.Length)
+            {
+                int length = word.Length - from;
+
+                // Lengthened from one character: shortened from the end, a word of thousands
+                // of characters would be measured whole once for every one of them.
+                if (length > 1 && !Fits(length))
+                {
+                    length = 1;
+                    while (Fits(length + 1)) length++;
+                }
+
+                bool Fits(int characters)
+                    => measurer.Measure(word.Substring(from, characters), size, bold).Width <= maxWidth;
+
+                yield return word.Substring(from, length);
+                from += length;
+            }
+        }
     }
 
     /// <summary>How much room a possibly multi-line label needs: the widest line, all the heights.</summary>
@@ -1236,7 +1277,8 @@ public static partial class ChartLayout
             boxes.Add(new ChartBox(frame, plot.Background, plot.Border, plot.BorderWidth));
 
         int categories = plot.CategoryCount();
-        (double? dataMinimum, double? dataMaximum) = plot.ValueRange(0);
+        bool shared = plot.HasSecondaryAxis && plot.SecondarySharesPrimary;
+        (double? dataMinimum, double? dataMaximum) = plot.ValueRange(shared ? -1 : 0);
 
         // A radar chart's radius axis is capped at two intervals whatever it is drawn at:
         // VPolarRadiusAxis::estimateMaximumAutoMainIncrementCount returns a flat 2
@@ -1245,12 +1287,13 @@ public static partial class ChartLayout
         // rings and not eleven, and it is measured: radar-chart-labels.docx peaks at 40 and
         // LibreOffice draws rings at 0, 20 and 40.
         ChartScaleResult scale = ChartScale.Resolve(
-            PercentAxis(plot, plot.ValueScale, dataMinimum, dataMaximum),
+            PercentAxis(plot, 0, plot.ValueScale, dataMinimum, dataMaximum),
             dataMinimum,
             dataMaximum,
             maximumIntervals: plot.Kind is ChartPlotKind.Radar
                 ? RadarIntervalCount
-                : ChartScale.MaximumAutoIntervalCount);
+                : ChartScale.MaximumAutoIntervalCount,
+            expandAtBorder: plot.Kind is not ChartPlotKind.Radar);
 
         // A scatter chart's X is a numeric dimension with a scale of its own rather than a run of
         // category slots, so it is resolved here and threaded through everything that maps a point
@@ -1259,9 +1302,9 @@ public static partial class ChartLayout
         ChartScaleResult? domain = DomainScaleOf(plot);
 
         (double? secondMinimum, double? secondMaximum) = plot.ValueRange(1);
-        ChartScaleResult? secondary = plot.HasSecondaryAxis
+        ChartScaleResult? secondary = shared ? scale : plot.HasSecondaryAxis
             ? ChartScale.Resolve(
-                PercentAxis(plot, plot.SecondaryValueScale!.Value, secondMinimum, secondMaximum),
+                PercentAxis(plot, 1, plot.SecondaryValueScale!.Value, secondMinimum, secondMaximum),
                 secondMinimum,
                 secondMaximum)
             : null;
@@ -1350,13 +1393,19 @@ public static partial class ChartLayout
             if (fitting < ChartScale.MaximumAutoIntervalCount)
             {
                 scale = ChartScale.Resolve(
-                    plot.ValueScale, dataMinimum, dataMaximum, maximumIntervals: fitting);
+                    PercentAxis(plot, 0, plot.ValueScale, dataMinimum, dataMaximum),
+                    dataMinimum, dataMaximum, maximumIntervals: fitting);
 
-                if (secondary is not null)
+                if (shared)
+                {
+                    secondary = scale;
+                }
+                else if (secondary is not null)
                 {
                     secondary = ChartScale.Resolve(
-                        plot.SecondaryValueScale!.Value, secondMinimum, secondMaximum,
-                        maximumIntervals: fitting);
+                        PercentAxis(
+                            plot, 1, plot.SecondaryValueScale!.Value, secondMinimum, secondMaximum),
+                        secondMinimum, secondMaximum, maximumIntervals: fitting);
                 }
 
                 area = PlotAreaOf(
@@ -1461,7 +1510,7 @@ public static partial class ChartLayout
                     lines, labels);
             }
 
-            if (domain is { } across) AddDomainAxis(plot, area, across, columns, lines, labels);
+            if (domain is { } across) AddDomainAxis(plot, area, scale, across, columns, lines, labels);
             else AddCategoryAxis(
                     plot, area, scale, categories, columns, arranged, measurer, lines, labels);
 
@@ -1497,7 +1546,7 @@ public static partial class ChartLayout
                 subset.RemoveAll(series => series.IsUnsupported);
                 if (subset.Count == 0) continue;
 
-                ChartPlot part = plot with { Series = subset };
+                ChartPlot part = plot.Only(subset);
                 ChartScaleResult against = axis == 1 ? secondary!.Value : scale;
 
                 switch (kind)
@@ -1511,13 +1560,17 @@ public static partial class ChartLayout
                         break;
                     case ChartPlotKind.Line:
                     case ChartPlotKind.Scatter:
-                        AddLines(part, area, against, domain, categories, columns, shapes, labels);
+                        AddLines(
+                            part, area, against, AcrossFor(plot, axis, kind, domain, scale), categories,
+                            columns || kind == ChartPlotKind.Scatter, shapes, labels);
                         break;
                     case ChartPlotKind.Radar:
                         AddRadar(part, area, against, categories, shapes, labels);
                         break;
                     case ChartPlotKind.Bubble:
-                        AddBubbles(part, area, against, domain, shapes, labels);
+                        AddBubbles(
+                            part, area, against, AcrossFor(plot, axis, kind, domain, scale),
+                            shapes, labels);
                         break;
                     case ChartPlotKind.Stock:
                         AddCandles(part, area, against, categories, shapes, lines, labels);
@@ -1545,13 +1598,17 @@ public static partial class ChartLayout
                 frame,
                 area,
                 axis == 1 ? secondary!.Value : scale,
-                domain,
+                plot.Series.Any(one => one.AxisIndex == axis && plot.IsXY(one))
+                    ? AcrossFor(plot, axis, ChartPlotKind.Scatter, domain, scale)
+                    : domain,
                 categories,
                 columns,
                 axis,
                 shapes,
                 labels);
         }
+
+        SettleDataLabels(plot, frame, measurer, shapes, labels);
 
         if (plot.UnsupportedNotice is { Length: > 0 } notice)
             AddUnsupportedNotice(notice, frame, measurer, shapes, labels);
@@ -1563,7 +1620,7 @@ public static partial class ChartLayout
             DiagramPlusAxes(plot, frame, area, labels, axisLabelsFrom, axisLabelsTo, measurer),
             measurer,
             labels);
-        AddLegend(plot, frame, area, measurer, boxes, lines, labels, shapes);
+        AddLegend(plot, frame, measurer, boxes, lines, labels, shapes);
 
         return new ChartDrawing(
             area, boxes, lines, labels, shapes, DiagramAreaOf(plot, frame, measurer));
@@ -1755,7 +1812,9 @@ public static partial class ChartLayout
                         path,
                         null,
                         trendline.Line ?? series.Line ?? series.Fill ?? Colour.Black,
-                        trendline.LineWidth));
+                        trendline.LineWidth,
+                        trendline.DashPattern,
+                        trendline.LineCap));
                 }
 
                 if (fit.Equation(trendline, plot.ValueFormat) is not { Length: > 0 } equation)
@@ -1847,6 +1906,31 @@ public static partial class ChartLayout
     /// 20 rather than being pulled down to zero the way a value axis would be.
     /// </remarks>
     private static ChartScaleResult? DomainScaleOf(ChartPlot plot)
+        => plot.HasDomainAxis ? DomainScaleOf(plot, plot.DomainScale, -1) : null;
+
+    /// <summary>
+    /// The scale the points of one plotter are placed along, or null for the category axis.
+    /// </summary>
+    /// <remarks>
+    /// A scatter group that is not the chart's first has an X axis of its own when the file shows
+    /// one. Where that axis was deleted the group lies on whatever runs across the chart already:
+    /// the categories of columns, counted from one, or the values of horizontal bars.
+    /// </remarks>
+    private static ChartScaleResult? AcrossFor(
+        ChartPlot plot, int axis, ChartPlotKind kind, ChartScaleResult? domain, ChartScaleResult value)
+    {
+        if (kind is not (ChartPlotKind.Scatter or ChartPlotKind.Bubble)) return domain;
+
+        if (axis == 1 && plot.SecondaryDomainScale is { } own
+            && DomainScaleOf(plot, own, 1) is { } resolved)
+        {
+            return resolved;
+        }
+
+        return domain is null && plot.Direction == ChartBarDirection.Bar ? value : domain;
+    }
+
+    private static ChartScaleResult? DomainScaleOf(ChartPlot plot, ChartScaleRequest stated, int axis)
     {
         double minimum = double.PositiveInfinity;
         double maximum = double.NegativeInfinity;
@@ -1854,6 +1938,8 @@ public static partial class ChartLayout
 
         foreach (ChartSeries series in plot.Series)
         {
+            if (axis >= 0 && series.AxisIndex != axis) continue;
+
             // A bubble chart is a scatter chart with a third number, so its X is a numeric
             // dimension with a scale of its own in exactly the same way — and its chart part has
             // the same pair of c:valAx and the same trap in reading them.
@@ -1872,7 +1958,7 @@ public static partial class ChartLayout
         }
 
         return any
-            ? ChartScale.Resolve(plot.DomainScale, minimum, maximum, expandToZero: false)
+            ? ChartScale.Resolve(stated, minimum, maximum, expandToZero: false)
             : null;
     }
 
@@ -2437,9 +2523,11 @@ public static partial class ChartLayout
         // The legend is laid out against what the titles left of the *page*, before the two per
         // cent is taken off — the margin is applied last (`getAvailablePosAndSizeForDiagram`),
         // and the room the legend has to wrap its entries into columns is the larger rectangle.
-        LegendBox legend = Legend(plot, LegendSpace(plot, frame, measurer), measurer);
+        DocSize legend = plot.LegendOverlaps
+            ? default
+            : LegendReserve(plot, frame, measurer);
 
-        switch (plot.Legend)
+        switch (legend.Width > Length.Zero ? plot.Legend : ChartLegendPosition.None)
         {
             case ChartLegendPosition.Right: right -= legend.Width + LegendMarginX; break;
             case ChartLegendPosition.Left: left += legend.Width + LegendMarginX; break;
@@ -2887,9 +2975,13 @@ public static partial class ChartLayout
         Length inner = InnerTick(mark);
         ChartGrid stroke = secondary ? plot.SecondaryAxisLine : plot.ValueAxisLine;
 
+        // An axis whose own line is turned off keeps its labels and its gridlines, and loses its
+        // tick marks with the line: both are drawn in the one set of line properties.
+        List<ChartLine> strokes = stroke.IsHidden ? [] : lines;
+
         if (visible)
         {
-            lines.Add(columns
+            strokes.Add(columns
                 ? new ChartLine(
                     new DocPoint(axisX, area.Top), new DocPoint(axisX, area.Bottom),
                     stroke.Colour, stroke.Width, stroke.Dash)
@@ -2945,7 +3037,7 @@ public static partial class ChartLayout
                         + ((scale.Fraction(ticks[at + 1]) - scale.Fraction(ticks[at]))
                            * step / plot.ValueMinorIntervals);
 
-                    lines.Add(columns
+                    strokes.Add(columns
                         ? new ChartLine(
                             new DocPoint(
                                 axisX + (minorOuter * outward), area.Bottom - (area.Height * between)),
@@ -2983,7 +3075,7 @@ public static partial class ChartLayout
 
                 if (outer + inner > Length.Zero)
                 {
-                    lines.Add(new ChartLine(
+                    strokes.Add(new ChartLine(
                         new DocPoint(axisX + (outer * outward), y),
                         new DocPoint(axisX - (inner * outward), y),
                         stroke.Colour, stroke.Width, stroke.Dash));
@@ -3013,7 +3105,7 @@ public static partial class ChartLayout
 
                 if (outer + inner > Length.Zero)
                 {
-                    lines.Add(new ChartLine(
+                    strokes.Add(new ChartLine(
                         new DocPoint(x, axisY + (inner * outward)),
                         new DocPoint(x, axisY - (outer * outward)),
                         stroke.Colour, stroke.Width, stroke.Dash));
@@ -3085,6 +3177,7 @@ public static partial class ChartLayout
     private static void AddDomainAxis(
         ChartPlot plot,
         DocRect area,
+        ChartScaleResult scale,
         ChartScaleResult domain,
         bool columns,
         List<ChartLine> lines,
@@ -3094,16 +3187,30 @@ public static partial class ChartLayout
         Length inner = InnerTick(plot.CategoryTicks);
         ChartGrid stroke = plot.CategoryAxisLine;
 
+        // Where the value axis is zero, unless the file says otherwise — the category axis' own
+        // rule. Along the bottom regardless, a timeline with work above and below its dates has
+        // the dates under all of it.
+        Length axisAt = columns
+            ? area.Bottom - (area.Height * CategoryAxisAt(plot, scale))
+            : area.Left + (area.Width * CategoryAxisAt(plot, scale));
+        Length labelAt = columns
+            ? area.Bottom - (area.Height * CategoryLabelsAt(plot, scale))
+            : area.Left + (area.Width * CategoryLabelsAt(plot, scale));
+
+        // An axis whose own line is turned off keeps its labels and its gridlines, and loses its
+        // tick marks with the line: both are drawn in the one set of line properties.
+        List<ChartLine> strokes = stroke.IsHidden ? [] : lines;
+
         if (plot.CategoryAxisVisible)
         {
-            lines.Add(columns
+            strokes.Add(columns
                 ? new ChartLine(
-                    new DocPoint(area.Left, area.Bottom),
-                    new DocPoint(area.Right, area.Bottom),
+                    new DocPoint(area.Left, axisAt),
+                    new DocPoint(area.Right, axisAt),
                     stroke.Colour, stroke.Width, stroke.Dash)
                 : new ChartLine(
-                    new DocPoint(area.Left, area.Top),
-                    new DocPoint(area.Left, area.Bottom),
+                    new DocPoint(axisAt, area.Top),
+                    new DocPoint(axisAt, area.Bottom),
                     stroke.Colour, stroke.Width, stroke.Dash));
         }
 
@@ -3127,9 +3234,9 @@ public static partial class ChartLayout
 
                 if (outer + inner > Length.Zero)
                 {
-                    lines.Add(new ChartLine(
-                        new DocPoint(x, area.Bottom - inner),
-                        new DocPoint(x, area.Bottom + outer),
+                    strokes.Add(new ChartLine(
+                        new DocPoint(x, axisAt - inner),
+                        new DocPoint(x, axisAt + outer),
                         stroke.Colour, stroke.Width, stroke.Dash));
                 }
 
@@ -3137,7 +3244,7 @@ public static partial class ChartLayout
 
                 labels.Add(new ChartLabel(
                     text,
-                    new DocPoint(x, area.Bottom + outer + LabelSpacing),
+                    new DocPoint(x, labelAt + outer + LabelSpacing),
                     ChartLabelAnchor.CentreTop,
                     plot.LabelSize,
                     plot.LabelColour));
@@ -3149,9 +3256,9 @@ public static partial class ChartLayout
 
                 if (outer + inner > Length.Zero)
                 {
-                    lines.Add(new ChartLine(
-                        new DocPoint(area.Left - outer, y),
-                        new DocPoint(area.Left + inner, y),
+                    strokes.Add(new ChartLine(
+                        new DocPoint(axisAt - outer, y),
+                        new DocPoint(axisAt + inner, y),
                         stroke.Colour, stroke.Width, stroke.Dash));
                 }
 
@@ -3159,7 +3266,7 @@ public static partial class ChartLayout
 
                 labels.Add(new ChartLabel(
                     text,
-                    new DocPoint(area.Left - outer - LabelSpacing, y),
+                    new DocPoint(labelAt - outer - LabelSpacing, y),
                     ChartLabelAnchor.RightMiddle,
                     plot.LabelSize,
                     plot.LabelColour));
@@ -3193,6 +3300,10 @@ public static partial class ChartLayout
         Length inner = InnerTick(plot.CategoryTicks);
         ChartGrid stroke = plot.CategoryAxisLine;
 
+        // An axis whose own line is turned off keeps its labels and its gridlines, and loses its
+        // tick marks with the line: both are drawn in the one set of line properties.
+        List<ChartLine> strokes = stroke.IsHidden ? [] : lines;
+
         // The axis' line stands where it crosses the value axis and its labels hang from their
         // own line, which is usually the same one. Both are clamped into the plot, so a chart
         // whose values are all of a sign is drawn exactly as it was before. See CategoryAxisAt.
@@ -3205,7 +3316,7 @@ public static partial class ChartLayout
 
         if (plot.CategoryAxisVisible)
         {
-            lines.Add(columns
+            strokes.Add(columns
                 ? new ChartLine(
                     new DocPoint(area.Left, axisAt),
                     new DocPoint(area.Right, axisAt),
@@ -3269,7 +3380,7 @@ public static partial class ChartLayout
 
                 if (plot.CategoryAxisVisible && outer + inner > Length.Zero)
                 {
-                    lines.Add(new ChartLine(
+                    strokes.Add(new ChartLine(
                         new DocPoint(x, axisAt - inner),
                         new DocPoint(x, axisAt + outer),
                         stroke.Colour, stroke.Width, stroke.Dash));
@@ -3288,7 +3399,7 @@ public static partial class ChartLayout
 
                 if (plot.CategoryAxisVisible && outer + inner > Length.Zero)
                 {
-                    lines.Add(new ChartLine(
+                    strokes.Add(new ChartLine(
                         new DocPoint(axisAt - outer, y),
                         new DocPoint(axisAt + inner, y),
                         stroke.Colour, stroke.Width, stroke.Dash));
@@ -3311,7 +3422,7 @@ public static partial class ChartLayout
                     double between = Along(at)
                         + ((Along(at + 1) - Along(at)) * step / plot.CategoryMinorIntervals);
 
-                    lines.Add(columns
+                    strokes.Add(columns
                         ? new ChartLine(
                             new DocPoint(area.Left + (area.Width * between), axisAt - minorInner),
                             new DocPoint(area.Left + (area.Width * between), axisAt + minorOuter),
@@ -3586,9 +3697,10 @@ public static partial class ChartLayout
             while (at < categories)
             {
                 // The run this entry starts: itself plus every following entry the file leaves
-                // unstated.
+                // unstated. The innermost level has no runs — bCreateSingleCategories gives each
+                // category its own slot — so a label beside an empty one stays under its bar.
                 int end = at + 1;
-                while (end < categories
+                while (level > 0 && end < categories
                        && (end >= texts.Count || string.IsNullOrEmpty(texts[end])))
                 {
                     end++;
@@ -4029,13 +4141,18 @@ public static partial class ChartLayout
     {
         if (categories <= 0) return;
 
+        // A c:lineChart states a grouping of its own, and a stacked one's lines stand on each other
+        // as bands do — the value axis has been ranged for the sum either way.
+        double[]? running = plot.IsStacked ? new double[categories] : null;
+
         foreach (ChartSeries series in plot.Series)
         {
             List<List<DocPoint>> runs = [];
             List<DocPoint>? run = null;
             List<(DocPoint At, int Index, double Value)> points = [];
+            List<(double Across, double Level, int Index)> levels = [];
 
-            int count = domain is not null && series.XValues is { } xs
+            int count = series.XValues is { } xs
                 ? Math.Max(categories, xs.Count)
                 : categories;
 
@@ -4050,11 +4167,20 @@ public static partial class ChartLayout
                     continue;
                 }
 
-                DocPoint point = Point(area, across, scale.Fraction(value), columns);
+                double level = value;
+
+                if (running is not null && at < running.Length)
+                {
+                    running[at] += plot.StackTotal(at) is { } total ? value / total : value;
+                    level = running[at];
+                }
+
+                DocPoint point = Point(area, across, scale.Fraction(level), columns);
 
                 // Only a visible point carries a mark of its own. An invisible one still holds
                 // its place in the polyline, whose clipped remains are what gets drawn.
                 if (ChartClipping.Contains(area, point)) points.Add((point, at, value));
+                levels.Add((across, level, at));
 
                 if (run is null)
                 {
@@ -4089,26 +4215,70 @@ public static partial class ChartLayout
             // series' stroke, and a series that states only a fill is drawn in that fill.
             Colour stroke = series.Line ?? series.Fill ?? Colour.Black;
 
+            AddErrorBars(plot, series, levels, area, scale, domain, categories, columns, shapes);
+
             if (series.HasLine && path.Commands.Count >= 2)
                 shapes.Add(new ChartShape(
                     path, null, stroke, series.LineWidth, series.DashPattern, series.LineCap));
 
-            if (series.Marker != ChartMarker.None)
-            {
-                // The marker's own colours first, and only then the series'. A symbol states its
-                // paint in c:marker/c:spPr and convertMarker reads it from there; the series
-                // colour is the fallback for a file that says nothing, not the rule.
-                Length size = series.MarkerSize ?? plot.LabelSize * MarkerSize;
-                Colour marker = series.MarkerFill ?? series.Fill ?? stroke;
-                Colour outline = series.MarkerLine ?? stroke;
-
-                foreach ((DocPoint at, _, _) in points)
-                    shapes.Add(Marker(series.Marker, at, size, marker, outline));
-            }
+            // The marker's own colours first, and only then the series'. A symbol states its
+            // paint in c:marker/c:spPr and convertMarker reads it from there; the series colour is
+            // the fallback for a file that says nothing, not the rule.
+            AddMarkers(
+                plot, series, points,
+                series.MarkerFill ?? series.Fill ?? stroke, series.MarkerLine ?? stroke, shapes);
 
             AddPointLabels(plot, series, points, ChartLabelPlacement.Right, area, labels);
         }
     }
+
+    /// <summary>Each visible point's symbol: its own where it states one, else the series'.</summary>
+    private static void AddMarkers(
+        ChartPlot plot,
+        ChartSeries series,
+        List<(DocPoint At, int Index, double Value)> points,
+        Colour fill,
+        Colour outline,
+        List<ChartShape> shapes)
+    {
+        if (series.Marker == ChartMarker.None && series.PointStyles is null) return;
+
+        Length size = series.MarkerSize ?? plot.LabelSize * MarkerSize;
+
+        foreach ((DocPoint at, int index, _) in points)
+        {
+            ChartPointMarker own = series.MarkerAt(index);
+            ChartMarker symbol = own.Symbol ?? series.Marker;
+            if (symbol == ChartMarker.None) continue;
+
+            shapes.Add(Marker(symbol, at, own.Size ?? size, own.Fill ?? fill, own.Line ?? outline));
+        }
+    }
+
+    /// <summary>Whether a sequence states any number at all.</summary>
+    private static bool HasNumbers(IReadOnlyList<double?> values)
+    {
+        foreach (double? value in values)
+            if (value is { } number && double.IsFinite(number)) return true;
+
+        return false;
+    }
+
+    /// <summary>
+    /// Where an X value falls across the plot, whichever axis runs along it.
+    /// </summary>
+    /// <remarks>
+    /// On a category axis category <em>n</em> is the number <em>n</em>, so a scatter series drawn
+    /// over columns is placed among them by its X — <see cref="FractionAlong"/>'s space. On a date
+    /// axis the number is a date.
+    /// </remarks>
+    private static double AcrossOf(
+        ChartPlot plot, ChartScaleResult? domain, double x, int categories)
+        => domain is null && plot.DateAxis is { } dates
+            ? Mirrored(plot, dates.Fraction(x))
+            : domain is null
+                ? Mirrored(plot, FractionAlong(plot, null, x, categories))
+                : FractionAlong(plot, domain, x, categories);
 
     /// <summary>
     /// Where one point sits across the plot area, 0 at the start and 1 at the end.
@@ -4121,11 +4291,15 @@ public static partial class ChartLayout
     private static double? AcrossAt(
         ChartPlot plot, ChartSeries series, ChartScaleResult? domain, int at, int categories)
     {
-        if (domain is not { } across || series.XValues is not { } xs)
-            return at < categories ? CategoryFraction(plot, at, categories) : null;
+        if (series.XValues is not { } xs || !HasNumbers(xs))
+        {
+            // No X of its own: its points stand at 1, 2, 3 …, on whichever axis there is.
+            return domain is { } numeric ? numeric.Fraction(at + 1.0)
+                : at < categories ? CategoryFraction(plot, at, categories) : null;
+        }
 
         if (at >= xs.Count || xs[at] is not { } x || !double.IsFinite(x)) return null;
-        return across.Fraction(x);
+        return AcrossOf(plot, domain, x, categories);
     }
 
     /// <summary>
@@ -4155,11 +4329,16 @@ public static partial class ChartLayout
         if (points.Count == 0) return;
 
         double total = series.Total();
-        Length gap = plot.DataLabelFont / 5;
-
         foreach ((DocPoint at, int index, double value) in points)
         {
             if (series.LabelAt(index) is not { Draws: true } label) continue;
+
+            // Clear of the symbol: the gap starts at its edge (AreaChart.cxx:878-914).
+            ChartPointMarker own = series.MarkerAt(index);
+            Length reach = (own.Symbol ?? series.Marker) == ChartMarker.None
+                ? Length.Zero
+                : (own.Size ?? series.MarkerSize ?? Length.Zero) / 2;
+            Length gap = LabelGap + reach;
 
             string? text = label.Compose(
                 CategoryTextAt(plot, index), series.Name, value, total);
@@ -4182,12 +4361,13 @@ public static partial class ChartLayout
             // A label that would fall outside the plot area is pulled back inside it, which is
             // what "bestFit" asks for and what LibreOffice does for every placement anyway
             // (LabelPositionHelper::correctPositionForRotation's clamp against the diagram).
-            if (where.X < area.Left) where = new DocPoint(area.Left, where.Y);
-            if (where.X > area.Right) where = new DocPoint(area.Right, where.Y);
+            if (label.Offset is null)
+            {
+                if (where.X < area.Left) where = new DocPoint(area.Left, where.Y);
+                if (where.X > area.Right) where = new DocPoint(area.Right, where.Y);
+            }
 
-            labels.Add(new ChartLabel(
-                text, where, anchor, plot.DataLabelFont, plot.DataLabelColour,
-                IsBold: plot.IsDataLabelBold));
+            labels.Add(DataLabel(plot, label, text, where, anchor));
         }
     }
 
@@ -4391,6 +4571,7 @@ public static partial class ChartLayout
             List<DocPoint> upper = [];
             List<DocPoint> lower = [];
             List<(DocPoint At, int Index, double Value)> points = [];
+            List<(double Across, double Level, int Index)> levels = [];
 
             for (int at = 0; at < categories; at++)
             {
@@ -4424,9 +4605,11 @@ public static partial class ChartLayout
                 upper.Add(vertex);
                 lower.Add(Point(area, across, plot.IsStacked ? previous[at] : baseline, columns));
                 points.Add((vertex, at, value));
+                levels.Add((across, plot.IsStacked ? running[at] : value, at));
             }
 
             Emit(series, upper, lower, own);
+            AddErrorBars(plot, series, levels, area, scale, null, categories, columns, own);
             AddPointLabels(plot, series, points, ChartLabelPlacement.Centre, area, labels);
             painted.Add(own);
 
@@ -4436,7 +4619,7 @@ public static partial class ChartLayout
             }
         }
 
-        if (plot.IsStacked)
+        if (plot.IsStacked || plot.AreasInFileOrder)
         {
             foreach (List<ChartShape> own in painted) shapes.AddRange(own);
         }
@@ -4513,9 +4696,14 @@ public static partial class ChartLayout
             Pie3DGeometry pie = Pie3DFit(area, elevation);
             if (pie.A <= Length.Zero) return;
 
+            // Pulled-out slices keep the pie's place and take its radius; the depth is the
+            // diagram's and stays.
+            double room = 1.0 + plot.Series[0].GreatestExplosion();
+            pie = pie with { A = pie.A / room, B = pie.B / room };
+
             AddWedges3D(plot, plot.Series[0], pie, shapes);
             AddPieLabels(plot, plot.Series[0], pie.Centre, pie.A, pie.B, available,
-                         measurer, shapes, labels);
+                         measurer, shapes, labels, plot.PieStartDegrees);
             return;
         }
 
@@ -4529,14 +4717,21 @@ public static partial class ChartLayout
         // half-radius hole for the single-ring case. See ChartPlot.Rings.
         int rings = plot.Rings ? plot.Series.Count : 1;
 
+        // Only the outermost ring's slices are ever pulled out, and what they need is taken off
+        // the scale of the whole pie: PieChart::getMaximumX is widened by getMaxOffset, so the
+        // exploded pie still fits the rectangle the plain one would have filled.
+        double explosion = plot.Series[rings - 1].GreatestExplosion();
+        double units = (plot.Rings ? rings + 1 : 1) + explosion;
+
         for (int ring = 0; ring < rings; ring++)
         {
             AddRing(
                 plot,
                 plot.Series[ring],
                 pieCentre,
-                plot.Rings ? outer * ((ring + 1) / (double)(rings + 1)) : Length.Zero,
-                plot.Rings ? outer * ((ring + 2) / (double)(rings + 1)) : outer,
+                plot.Rings ? outer * ((ring + 1) / units) : Length.Zero,
+                plot.Rings ? outer * ((ring + 2) / units) : outer / units,
+                ring == rings - 1,
                 available,
                 measurer,
                 shapes,
@@ -4551,6 +4746,7 @@ public static partial class ChartLayout
         DocPoint centre,
         Length hole,
         Length radius,
+        bool explodes,
         DocRect available,
         ChartText measurer,
         List<ChartShape> shapes,
@@ -4560,7 +4756,7 @@ public static partial class ChartLayout
         if (!(total > 0.0)) return;
         if (radius <= Length.Zero) return;
 
-        double start = Math.PI / 2;
+        double start = Radians(plot.PieStartDegrees);
 
         for (int at = 0; at < series.Values.Count; at++)
         {
@@ -4569,13 +4765,47 @@ public static partial class ChartLayout
             double sweep = Math.Abs(value) / total * (2 * Math.PI);
             if (sweep <= 0.0) { continue; }
 
+            // How far this slice is pulled out: a fraction of the ring's own thickness, along the
+            // slice's bisector. A doughnut of several rings has nothing for a shifted segment to
+            // leave behind, so there the segment keeps the centre and its arc length instead and
+            // moves outwards with a gap on either side — PieChart::createDataPoint's
+            // bConcentricExplosion.
+            Length pulled = explodes ? (radius - hole) * series.ExplosionAt(at) : Length.Zero;
+            bool concentric = plot.Rings && plot.Series.Count > 1;
+            double middle = start - (sweep / 2);
+
+            DocPoint from = centre;
+            Length inner = hole;
+            Length outer = radius;
+            double begin = start;
+            double turn = sweep;
+
+            if (pulled > Length.Zero && concentric)
+            {
+                double ratio = (double)(hole + radius).Emu
+                               / (hole + radius + (pulled * 2.0)).Emu;
+                double space = 2 * Math.PI * (1.0 - ratio) / series.Values.Count;
+
+                inner += pulled;
+                outer += pulled;
+                turn = Math.Max(sweep - space, 0.0);
+                begin = middle + (turn / 2);
+            }
+            else if (pulled > Length.Zero)
+            {
+                from = new DocPoint(
+                    centre.X + (pulled * Math.Cos(middle)), centre.Y - (pulled * Math.Sin(middle)));
+            }
+
+            (Colour? outline, Length outlineWidth) = series.LineAt(at);
+
             shapes.Add(new ChartShape(
                 hole > Length.Zero
-                    ? Annulus(centre, hole, radius, start, -sweep)
-                    : Wedge(centre, radius, start, -sweep),
+                    ? Annulus(from, inner, outer, begin, -turn)
+                    : Wedge(from, outer, begin, -turn),
                 series.FillAt(at),
-                series.Line,
-                series.LineWidth));
+                outline,
+                outlineWidth));
 
             // The label sits on the wedge's own bisector. Its distance from the centre is what the
             // placement decides: chart2's AVOID_OVERLAP and CENTER both put it inside, at 0.5 of
@@ -4588,9 +4818,6 @@ public static partial class ChartLayout
             // now a *ring's* labels only, and for those AVOID_OVERLAP really is CENTER.
             if (hole > Length.Zero && series.LabelAt(at) is { Draws: true } label)
             {
-                double middle = start - sweep / 2;
-                double reach = label.Placement is ChartLabelPlacement.Outside ? 1.1 : 0.5;
-
                 string? text = label.Compose(
                     CategoryTextAt(plot, at), series.Name, value, total);
 
@@ -4598,17 +4825,18 @@ public static partial class ChartLayout
                 {
                     // On a ring the fraction runs across the ring rather than from the centre,
                     // so a "centred" label lands in the band and not in the hole.
-                    Length along = hole + (radius - hole) * reach;
+                    //
+                    // The centre is also the only place a ring's label can be: a doughnut supports
+                    // no other placement (ChartTypeHelper::getSupportedLabelPlacements, bDonut),
+                    // so one the file states is set aside.
+                    Length along = hole + pulled + ((radius - hole) * 0.5);
 
-                    labels.Add(new ChartLabel(
-                        text,
+                    labels.Add(DataLabel(
+                        plot, label, text,
                         new DocPoint(
                             centre.X + along * Math.Cos(middle),
                             centre.Y - along * Math.Sin(middle)),
-                        ChartLabelAnchor.Centre,
-                        plot.DataLabelFont,
-                        plot.DataLabelColour,
-                        IsBold: plot.IsDataLabelBold));
+                        ChartLabelAnchor.Centre));
                 }
             }
 
@@ -4617,7 +4845,9 @@ public static partial class ChartLayout
 
         if (hole > Length.Zero) return;
 
-        AddPieLabels(plot, series, centre, radius, radius, available, measurer, shapes, labels);
+        AddPieLabels(
+            plot, series, centre, radius, radius, available, measurer, shapes, labels,
+            plot.PieStartDegrees);
     }
 
     /// <summary>
@@ -4664,26 +4894,26 @@ public static partial class ChartLayout
 
             Length gap = placed.Block.Width - TextWidthOf(placed, plot, measurer);
 
-            labels.Add(new ChartLabel(
+            labels.Add(DataLabel(
+                plot,
+                placed.Label,
                 string.Join('\n', placed.Lines),
                 new DocPoint(
                     placed.Block.X + gap + ((placed.Block.Width - gap) / 2),
                     placed.Block.Y + (placed.Block.Height / 2)),
-                ChartLabelAnchor.Centre,
-                plot.DataLabelFont,
-                plot.DataLabelColour,
-                IsBold: plot.IsDataLabelBold));
+                ChartLabelAnchor.Centre));
         }
     }
 
     /// <summary>The measured width of a placed label's text, key and gap excluded.</summary>
     private static Length TextWidthOf(PiePlacedLabel placed, ChartPlot plot, ChartText measurer)
     {
+        DataFace face = DataFace.Of(plot, placed.Label);
         Length width = Length.Zero;
         foreach (string line in placed.Lines)
         {
             width = Length.Max(
-                width, measurer.Measure(line, plot.DataLabelFont, plot.DataLabelBold).Width);
+                width, measurer.For(face.Family).Measure(line, face.Size, face.Bold).Width);
         }
 
         return width;
@@ -4838,9 +5068,9 @@ public static partial class ChartLayout
     /// </para>
     /// </remarks>
     private static ChartScaleRequest PercentAxis(
-        ChartPlot plot, ChartScaleRequest stated, double? minimum, double? maximum)
+        ChartPlot plot, int axis, ChartScaleRequest stated, double? minimum, double? maximum)
     {
-        if (!plot.IsPercentStacked) return stated;
+        if (!plot.IsPercentAxis(axis)) return stated;
 
         return stated with
         {
@@ -4893,6 +5123,7 @@ public static partial class ChartLayout
         for (int index = 0; index < series; index++)
         {
             ChartSeries one = plot.Series[index];
+            List<(double Across, double Level, int Index)> levels = [];
 
             for (int at = 0; at < points; at++)
             {
@@ -4916,6 +5147,7 @@ public static partial class ChartLayout
 
                 double from;
                 double to;
+                double level = value;
 
                 if (plot.IsStacked)
                 {
@@ -4927,6 +5159,7 @@ public static partial class ChartLayout
                     ref double running = ref (value >= 0.0 ? ref positive[at] : ref negative[at]);
                     from = scale.Fraction(running);
                     running += stacked;
+                    level = running;
                     to = scale.Fraction(running);
                 }
                 else
@@ -4974,6 +5207,8 @@ public static partial class ChartLayout
                 // in every pair with the axis as authored and right of it with the axis reversed.
                 if (plot.CategoriesReversed) slotStart = 1.0 - slotStart - slotFraction;
 
+                levels.Add((slotStart + slotFraction / 2.0, level, at));
+
                 DocRect bounds = columns
                     ? Rectangle(
                         area.Left + area.Width * slotStart,
@@ -4995,12 +5230,15 @@ public static partial class ChartLayout
                 // two shades of one theme colour was drawn in one flat accent. FillAt falls back
                 // to the series' own colour for every point the file says nothing about, so a
                 // chart with no c:dPt is drawn exactly as before.
+                (Colour? outline, Length outlineWidth) = one.LineAt(at);
                 shapes.Add(new ChartShape(
-                    GraphicsPath.Rectangle(bounds), one.FillAt(at), one.Line, one.LineWidth));
+                    GraphicsPath.Rectangle(bounds), one.FillAt(at), outline, outlineWidth));
 
                 if (one.LabelAt(at) is { Draws: true } label)
                     AddBarLabel(plot, one, label, at, value, bounds, to >= from, columns, labels);
             }
+
+            AddErrorBars(plot, one, levels, area, scale, null, categories, columns, shapes);
         }
     }
 
@@ -5030,8 +5268,15 @@ public static partial class ChartLayout
 
         if (text is not { Length: > 0 }) return;
 
+        // A stacked bar has another bar beyond it, so a label outside it would stand on that one:
+        // only the middle, the inside end and the base are supported, and the first of them is
+        // what anything else becomes (ChartTypeHelper::getSupportedLabelPlacements, bStacked).
+        bool stacked = plot.IsStacked || plot.IsPercentStacked;
         ChartLabelPlacement placement = label.Placement ?? ChartLabelPlacement.Outside;
-        Length gap = plot.DataLabelFont / 5;
+        if (stacked && placement is not (ChartLabelPlacement.Inside or ChartLabelPlacement.NearOrigin))
+            placement = ChartLabelPlacement.Centre;
+
+        Length gap = LabelGap;
 
         DocPoint at;
         ChartLabelAnchor anchor;
@@ -5050,7 +5295,7 @@ public static partial class ChartLayout
                     (new DocPoint(bounds.X + bounds.Width / 2, far + gap),
                      grows ? ChartLabelAnchor.CentreTop : ChartLabelAnchor.CentreBottom),
                 ChartLabelPlacement.NearOrigin =>
-                    (new DocPoint(bounds.X + bounds.Width / 2, near),
+                    (new DocPoint(bounds.X + bounds.Width / 2, near - (grows ? gap : -gap)),
                      grows ? ChartLabelAnchor.CentreBottom : ChartLabelAnchor.CentreTop),
                 _ =>
                     (new DocPoint(bounds.X + bounds.Width / 2, far - (grows ? gap : -gap)),
@@ -5071,7 +5316,7 @@ public static partial class ChartLayout
                     (new DocPoint(far - (grows ? gap : -gap), middle),
                      grows ? ChartLabelAnchor.RightMiddle : ChartLabelAnchor.LeftMiddle),
                 ChartLabelPlacement.NearOrigin =>
-                    (new DocPoint(near, middle),
+                    (new DocPoint(near + (grows ? gap : -gap), middle),
                      grows ? ChartLabelAnchor.LeftMiddle : ChartLabelAnchor.RightMiddle),
                 _ =>
                     (new DocPoint(far + (grows ? gap : -gap), middle),
@@ -5079,9 +5324,7 @@ public static partial class ChartLayout
             };
         }
 
-        labels.Add(new ChartLabel(
-            text, at, anchor, plot.DataLabelFont, plot.DataLabelColour,
-            IsBold: plot.IsDataLabelBold));
+        labels.Add(DataLabel(plot, label, text, at, anchor));
     }
 
     /// <summary>
@@ -5200,6 +5443,17 @@ public static partial class ChartLayout
             // 13 pt title's text sits 0.31 pt higher in the daily than in 26.2.4.2, as predicted.
             Length pen = frame.Y + (frame.Height * PageMargin) + TitleGap
                          + TitleInsetY;
+            Length centre = frame.X + frame.Width / 2;
+
+            if (plot.TitlePosition is { } stated)
+            {
+                DocSize shape = TitleShape(
+                    titles, title, plot.TitleSize, plot.IsTitleBold,
+                    frame.Width * TitleWidthFraction);
+                centre = frame.X + (frame.Width * stated.X) + (shape.Width / 2);
+                pen = frame.Y + (frame.Height * stated.Y) + TitleInsetY;
+            }
+
             foreach (string line in LinesOf(
                          titles, title, plot.TitleSize, plot.IsTitleBold,
                          frame.Width * TitleWidthFraction))
@@ -5207,7 +5461,7 @@ public static partial class ChartLayout
                 Length height = titles.Measure(line, plot.TitleSize, plot.IsTitleBold).Height;
                 labels.Add(new ChartLabel(
                     line,
-                    new DocPoint(frame.X + frame.Width / 2, pen + height / 2),
+                    new DocPoint(centre, pen + height / 2),
                     ChartLabelAnchor.Centre,
                     plot.TitleSize,
                     plot.TitleColour,
@@ -5325,539 +5579,9 @@ public static partial class ChartLayout
         }
     }
 
-    /// <summary>
-    /// The legend: one key and one name per series.
-    /// </summary>
-    /// <remarks>
-    /// The grid comes from <see cref="Legend"/>, so what is drawn and what was reserved cannot
-    /// disagree: entries are dealt across each row and then down, which is the order
-    /// <c>lcl_placeLegendEntries</c> fills its columns in (<c>VLegend.cxx:570-620</c>). A side
-    /// legend is centred on the frame's vertical middle and set against its far edge, a top or
-    /// bottom one centred horizontally — <c>lcl_getDefaultPosition</c>'s <c>LINE_END</c> anchored
-    /// <c>RIGHT</c> at one legend margin from the page edge, and so on for the other three.
-    /// </remarks>
-    private static void AddLegend(
-        ChartPlot plot,
-        DocRect frame,
-        DocRect area,
-        ChartText measurer,
-        List<ChartBox> boxes,
-        List<ChartLine> lines,
-        List<ChartLabel> labels,
-        List<ChartShape> shapes)
-    {
-        if (plot.Legend == ChartLegendPosition.None) return;
-
-        List<LegendEntry> named = Entries(plot);
-        if (named.Count == 0) return;
-
-        DocRect space = LegendSpace(plot, frame, measurer);
-        LegendBox box = Legend(plot, space, measurer);
-        if (box.Columns <= 0 || box.Rows <= 0) return;
-
-        // See Legend: the walk across the columns steps by each column's own widest name, so it
-        // must measure in the same face the box was reserved in.
-        ChartText legendText = measurer.For(plot.LegendFamily);
-
-        bool vertical = plot.Legend is ChartLegendPosition.Left or ChartLegendPosition.Right;
-
-        // A side legend is centred on the page; a top or bottom one is set one legend margin
-        // inside what the titles left — lcl_getDefaultPosition's PAGE_START measures its distance
-        // from the remaining space's own top rather than from the page's (VLegend.cxx:693-716).
-        Length originY = vertical
-            ? frame.Y + (frame.Height - box.Height) / 2
-            : plot.Legend == ChartLegendPosition.Top
-                ? space.Top + LegendMarginY
-                : space.Bottom - LegendMarginY - box.Height;
-
-        Length originX = plot.Legend switch
-        {
-            ChartLegendPosition.Right => frame.Right - LegendMarginX - box.Width,
-            ChartLegendPosition.Left => frame.X + LegendMarginX,
-            _ => frame.X + (frame.Width - box.Width) / 2,
-        };
-
-        // Each column is as wide as its own widest name, so the columns are walked rather than
-        // stepped by a constant.
-        Length columnX = originX + box.PaddingX;
-
-        for (int column = 0; column < box.Columns; column++)
-        {
-            Length widest = Length.Zero;
-
-            for (int row = 0; row < box.Rows; row++)
-            {
-                int at = column + (row * box.Columns);
-                if (at >= named.Count) break;
-
-                LegendEntry entry = named[at];
-                string name = entry.Name;
-
-                // A row is its own height and then the gap, which is exactly what the height
-                // reserved for the whole box is a sum of. Stepping by the height alone left the
-                // reservation and the placement disagreeing by one gap per row — the entries
-                // crowded into the top of a box sized for them spaced out, which on a two-entry
-                // legend is the difference between the box being centred and its content being.
-                Length rowY = originY + box.PaddingY + ((box.RowHeight + box.RowGap) * row);
-
-                if (entry.IsLine && entry.Line is { } sample)
-                {
-                    // A line series' key is a horizontal sample of the line itself, drawn across
-                    // the middle of the space the box would have occupied — LegendSymbolStyle
-                    // Line against Box. Drawing the box instead leaves a hollow rectangle in a
-                    // key sized for a 22.7 pt rule, which is what the reference does not draw.
-                    Length middle = rowY + (box.RowHeight / 2);
-
-                    lines.Add(new ChartLine(
-                        new DocPoint(columnX, middle),
-                        new DocPoint(columnX + box.Key.Width, middle),
-                        sample,
-                        entry.Width,
-                        entry.Dash,
-                        entry.Cap));
-
-                    // And the series' own symbol on top of it, centred in the key.
-                    // VLegendSymbolFactory::createSymbol's Line arm draws the rule and *then*
-                    // createSymbol2D at the key's centre, at min(keyWidth, keyHeight), whenever
-                    // the series carries a symbol — and it paints it in the series' colour for
-                    // both fill and border: "take series color as fill color … border of symbols
-                    // always same as fill color"
-                    // (chart2/source/view/main/VLegendSymbolFactory.cxx:115-155). Drawing only the
-                    // rule loses the secondary encoding the reference gives every marked line
-                    // series; measured on Demick_JetBlue.pptx page 4, whose three keys carry a
-                    // square, a diamond and a down-arrow.
-                    if (entry.Marker is not ChartMarker.None)
-                    {
-                        Length symbol = Smaller(box.Key.Width, box.Key.Height);
-
-                        shapes.Add(Marker(
-                            entry.Marker,
-                            new DocPoint(columnX + (box.Key.Width / 2), middle),
-                            entry.MarkerSize ?? symbol,
-                            sample,
-                            sample));
-                    }
-                }
-                else if (entry.IsCircle)
-                {
-                    // VLegendSymbolFactory::createSymbol's Circle arm: min(width, height) across,
-                    // centred in the key, filled and not outlined.
-                    if (entry.Fill is { } colour)
-                    {
-                        shapes.Add(Marker(
-                            ChartMarker.Circle,
-                            new DocPoint(columnX + (box.Key.Width / 2), rowY + (box.RowHeight / 2)),
-                            Smaller(box.Key.Width, box.Key.Height),
-                            colour,
-                            colour) with { Line = null });
-                    }
-                }
-                else
-                {
-                    boxes.Add(new ChartBox(
-                        Rectangle(
-                            columnX,
-                            rowY + (box.RowHeight - box.Key.Height) / 2,
-                            box.Key.Width,
-                            box.Key.Height),
-                        entry.Fill,
-                        entry.Line,
-                        entry.Width));
-                }
-
-                // No TextShapeInsetX: a legend entry's name is the one chart text that is not
-                // drawn in a shape carrying one. See Legend.
-                labels.Add(new ChartLabel(
-                    name,
-                    new DocPoint(
-                        columnX + box.Key.Width + box.KeyGap,
-                        rowY + (box.RowHeight / 2)),
-                    ChartLabelAnchor.LeftMiddle,
-                    plot.LegendFont,
-                    plot.LegendColour,
-                    Family: plot.LegendFamily,
-                    IsBold: plot.LegendBold,
-                    IsLeftAligned: true));
-
-                Length text =
-                    MeasureLines(legendText, name, plot.LegendFont, plot.LegendBold).Width;
-                if (text > widest) widest = text;
-            }
-
-            columnX += box.Key.Width + box.KeyGap + widest
-                       + Larger(Millimetre, plot.LegendFont * 0.66);
-        }
-    }
-
-    /// <summary>
-    /// What the legend lists: the series, or a pie's categories.
-    /// </summary>
-    /// <remarks>
-    /// <strong>A pie's legend names its categories.</strong> It plots one series, so listing the
-    /// series would give a legend of one entry beside a picture of eight wedges;
-    /// <c>VLegend</c> takes its entries from the plotter, and <c>PieChart</c> supplies one per
-    /// point with that point's own colour (<c>VSeriesPlotter::createLegendEntries</c>'s
-    /// <c>bIsPie</c> branch). Getting this wrong is worth several words of a word count and the
-    /// whole legend of a picture.
-    /// </remarks>
-    /// <remarks>
-    /// <strong>And a category with no name of its own is numbered, not skipped.</strong> A chart
-    /// part need not state a <c>c:cat</c> at all — <c>barOfPieChart.xlsx</c> and
-    /// <c>pieOfPieChart.xlsx</c> state a <c>c:val</c> and nothing else — and LibreOffice then
-    /// generates the 1-based index as each category's name, which is
-    /// <c>ExplicitCategoriesProvider</c>'s <c>lcl_getGeneratedCategories</c>. Its PDF for
-    /// <c>barOfPieChart.xlsx</c> draws a nine-entry legend reading <c>1 2 … 9</c> against a
-    /// spreadsheet whose own cells read <c>9 8 … 1</c>; skipping the unnamed categories instead
-    /// draws no legend at all, which is nine of that file's words.
-    /// </remarks>
-    /// <remarks>
-    /// The generation is gated on the chart stating <em>no</em> category sequence at all, not on
-    /// an individual name being empty. A stated but blank category is a blank label and stays
-    /// one — <c>ExplicitCategoriesProvider</c> generates the whole run or none of it — and
-    /// numbering the blanks inside a stated sequence would invent labels on every sparse pie in
-    /// the corpus.
-    /// </remarks>
-    private static List<LegendEntry> Entries(ChartPlot plot)
-    {
-        List<LegendEntry> entries = [];
-
-        if (plot.Kind is ChartPlotKind.Pie or ChartPlotKind.OfPie)
-        {
-            ChartSeries? first = plot.Series.Count > 0 ? plot.Series[0] : null;
-            int points = Math.Max(plot.Categories.Count, first?.Values.Count ?? 0);
-
-            bool generated = plot.Categories.Count == 0;
-
-            for (int at = 0; at < points; at++)
-            {
-                string? stated = generated
-                    ? (at + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    : at < plot.Categories.Count
-                        ? ChartDataLabel.WriteCategory(plot.Categories[at], plot.CategoryFormat)
-                        : null;
-
-                if (stated is not { Length: > 0 }) continue;
-
-                entries.Add(new LegendEntry(
-                    stated, first?.FillAt(at), first?.Line, first?.LineWidth ?? Length.Zero,
-                    IsLine: false, Dash: null));
-            }
-
-            return entries;
-        }
-
-        foreach (ChartSeries series in plot.Series)
-        {
-            if (series.Name is not { Length: > 0 } name) continue;
-
-            // A series with no plotter keys itself with UnsupportedChart's LegendSymbolStyle::
-            // Circle: a filled circle as wide as the key is high, in the series' own colour.
-            if (series.IsUnsupported)
-            {
-                entries.Add(new LegendEntry(
-                    name, series.Fill ?? series.Line, null, Length.Zero, IsLine: false,
-                    Dash: null, IsCircle: true));
-                continue;
-            }
-
-            entries.Add(new LegendEntry(
-                name, series.Fill, series.Line, series.LineWidth,
-                DrawsLineKey(plot, series), series.DashPattern, series.LineCap,
-                series.Marker, series.MarkerSize));
-        }
-
-        // A horizontal bar chart, and a chart stacked in Y beside a side legend, list their
-        // series the other way up. See ChartPlot.LegendReversed for the rule and its four
-        // measured arms. The pie branch above returns before this, which is right: the rule
-        // reads a stacking direction and a swapped coordinate system, and a pie has neither.
-        if (plot.LegendReversed) entries.Reverse();
-
-        return entries;
-    }
-
-    /// <summary>What one legend row draws: a name and the sample beside it.</summary>
-    /// <param name="Name">The series' or category's name.</param>
-    /// <param name="Fill">The sample's fill, or null.</param>
-    /// <param name="Line">The sample's line colour, or null.</param>
-    /// <param name="Width">The sample's line width.</param>
-    /// <param name="IsLine">Whether the sample is a line rather than a filled box.</param>
-    /// <param name="Dash">The sample line's dash array, or null for solid.</param>
-    /// <param name="Cap">The sample line's cap, which is what makes a dotted key dotted.</param>
-    /// <param name="Marker">
-    /// The symbol drawn over a line sample, or <see cref="ChartMarker.None"/>. Only a line key
-    /// carries one: <c>VLegendSymbolFactory::createSymbol</c> reads the explicit symbol on its
-    /// <c>LegendSymbolStyle::Line</c> arm alone.
-    /// </param>
-    /// <param name="MarkerSize">
-    /// The symbol's stated size, or null to take the key's own square extent — which is what the
-    /// source does, <c>min(rEntryKeyAspectRatio.Width, rEntryKeyAspectRatio.Height)</c>.
-    /// </param>
-    /// <param name="IsCircle">
-    /// Whether the key is <c>LegendSymbolStyle::Circle</c> — a series with no plotter, see
-    /// <see cref="ChartSeries.IsUnsupported"/>.
-    /// </param>
-    private readonly record struct LegendEntry(
-        string Name,
-        Colour? Fill,
-        Colour? Line,
-        Length Width,
-        bool IsLine,
-        IReadOnlyList<Length>? Dash,
-        LineCap Cap = LineCap.Butt,
-        ChartMarker Marker = ChartMarker.None,
-        Length? MarkerSize = null,
-        bool IsCircle = false);
-
-    /// <summary>
-    /// Whether a series' legend key is a line sample rather than a filled box.
-    /// </summary>
-    /// <remarks>
-    /// <c>VSeriesPlotter::createLegendEntries</c> asks the plotter for its key shape, and a line,
-    /// scatter or radar plotter answers <c>LegendSymbolStyle::Line</c> where a bar, area or pie
-    /// plotter answers <c>LegendSymbolStyle::Box</c>
-    /// (<c>chart2/source/view/charttypes/*Chart.cxx</c>'s <c>getLegendSymbolStyle</c>). It is the
-    /// same test <see cref="LineKeyWidth"/> already makes to size the key, which is why a line
-    /// chart's legend was 22.7 pt wide with a 4 pt hollow rectangle rattling around inside it.
-    /// </remarks>
-    private static bool DrawsLineKey(ChartPlot plot, ChartSeries series)
-    {
-        // UnsupportedChart answers LegendSymbolStyle::Circle, and its key is square.
-        if (series.IsUnsupported) return false;
-
-        ChartPlotKind kind = series.Kind ?? plot.Kind;
-        bool draws = kind is ChartPlotKind.Line or ChartPlotKind.Scatter or ChartPlotKind.Radar;
-
-        return draws && series.HasLine && series.Line is not null;
-    }
-
-    /// <summary>
-    /// A legend's size and the grid it arranges its entries in.
-    /// </summary>
-    /// <param name="Width">The whole legend's width, padding included.</param>
-    /// <param name="Height">The whole legend's height, padding included.</param>
-    /// <param name="Columns">How many columns the entries were dealt into.</param>
-    /// <param name="Rows">How many rows.</param>
-    /// <param name="Key">The symbol's extent, square unless a line key widens it.</param>
-    /// <param name="KeyGap">The gap between a symbol and the name beside it.</param>
-    /// <param name="PaddingX">The margin inside the legend's left and right edges.</param>
-    /// <param name="PaddingY">The margin inside its top and bottom edges.</param>
-    /// <param name="RowHeight">One entry's own height.</param>
-    /// <param name="RowGap">The space between one row and the next.</param>
-    private readonly record struct LegendBox(
-        Length Width,
-        Length Height,
-        int Columns,
-        int Rows,
-        DocSize Key,
-        Length KeyGap,
-        Length PaddingX,
-        Length PaddingY,
-        Length RowHeight,
-        Length RowGap);
-
-    /// <summary>
-    /// How much room the legend takes, ported from <c>lcl_placeLegendEntries</c>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <c>chart2/source/view/main/VLegend.cxx:263-320, 507-640</c>. Every length is a fraction of
-    /// the legend's own font height with a one-millimetre floor — padding <c>0.33</c>, the gap
-    /// between columns <c>0.66</c>, the gap between a key and its name <c>0.22</c>, and the key
-    /// itself <c>0.6</c> square — all under the comment "#i109336# Improve auto positioning in
-    /// chart".
-    /// </para>
-    /// <para>
-    /// <strong>An entry's name is measured as the plain text, not as a chart text shape.</strong>
-    /// It is the one piece of chart text that carries neither <see cref="TextShapeInsetX"/> nor
-    /// <see cref="TextShapeInsetY"/>: <c>lcl_createTextShapes</c> calls the <c>OUString</c>
-    /// overload of <c>ShapeFactory::createText</c> (<c>ShapeFactory.cxx:2042</c>), which sets no
-    /// text distances at all, while the overload that sets them (<c>:2168</c>) takes a size, a
-    /// position and an <c>XFormattedString</c> and is reached only from <c>VTitle</c>.
-    /// </para>
-    /// <para>
-    /// Measured on <c>research/probes/slides-r23</c>'s decks rather than taken from the source,
-    /// because the source is a development branch and the binary made the references. The gap
-    /// between a key's right edge and the name's pen is <strong>2.83, 2.83 and 3.07 pt at a 7, 10
-    /// and 14 pt legend font</strong> — <c>max(1 mm, 0.22 × font)</c> exactly, three times over,
-    /// with no <c>0.18 × font</c> added anywhere. Adding the inset would put it at 4.10, 4.64 and
-    /// 5.60. The row pitch says the same vertically: 10.34, 14.09 and 19.33 pt, which is a plain
-    /// line height plus one <c>0.20</c> offset and not a line height plus <c>0.60 × font</c>.
-    /// </para>
-    /// <para>
-    /// <strong>This is the largest single term in the plot rectangle, and it is not the label
-    /// reservations everyone had been looking at.</strong> Measured over the 100 charts in
-    /// <c>chart2/qa/extras/data/</c>'s ODF documents that state a coordinate region after a round
-    /// trip through <c>soffice</c>: the mean error on the right edge was <strong>28.5 pt</strong>
-    /// against 6.5 on the left and 4.3 on the top, and the right edge is where a legend goes on
-    /// 88 of them. The estimate it replaces — a key of <c>0.7</c> line heights, a gap of
-    /// <c>0.4</c>, and the widest name — had no padding at all and no second column.
-    /// </para>
-    /// <para>
-    /// <strong>A line chart's key is 800 hundredths of a millimetre wide whatever the font
-    /// is.</strong> <c>VSeriesPlotter::getPreferredLegendKeyAspectRatio</c>
-    /// (<c>VSeriesPlotter.cxx:2538-2582</c>) returns <c>(1000, 1000)</c> — a square — for a filled
-    /// series, and <c>(800, -1)</c> for one that draws a line, <c>(1600, -1)</c> when the line is
-    /// dashed. A negative height means the width is absolute rather than a ratio
-    /// (<c>VLegend.cxx:976-984</c>), so a line chart's key is 22.7 pt where a bar chart's is
-    /// 0.6 em — 17 pt of difference on a legend, which is most of a whole reservation.
-    /// </para>
-    /// <para>
-    /// <strong>And the entries wrap into columns.</strong> A side legend is
-    /// <c>ChartLegendExpansion_HIGH</c>: it fits as many rows as the space allows and then starts
-    /// another column (<c>:507-525</c>), so a chart of fourteen series against a short frame is
-    /// two or three columns wide rather than one. <c>tdf146463.ods</c> is that chart, and reading
-    /// it as one column put the plot rectangle's right edge 120 pt out.
-    /// </para>
-    /// </remarks>
-    private static LegendBox Legend(ChartPlot plot, DocRect available, ChartText measurer)
-    {
-        if (plot.Legend == ChartLegendPosition.None) return default;
-
-        List<LegendEntry> named = Entries(plot);
-        if (named.Count == 0) return default;
-
-        // The legend's own face, which is not always the chart's. See ChartPlot.LegendFamily: the
-        // room reserved for an entry has to be measured in the face it is drawn in or the box is
-        // the wrong width and the plot rectangle's right edge pays for it.
-        ChartText legendText = measurer.For(plot.LegendFamily);
-
-        Length font = plot.LegendFont;
-        Length paddingX = Larger(Millimetre, font * 0.33);
-        Length offsetX = Larger(Millimetre, font * 0.66);
-        Length paddingY = Larger(Millimetre, font * 0.20);
-        Length offsetY = Larger(Millimetre, font * 0.20);
-        Length keyGap = Larger(Millimetre, font * 0.22);
-
-        Length keyHeight = font * 0.6;
-        Length keyWidth = Larger(keyHeight, LineKeyWidth(plot));
-
-        Length widest = Length.Zero;
-        Length tallest = Length.Zero;
-        List<Length> widths = new(named.Count);
-
-        foreach (LegendEntry entry in named)
-        {
-            DocSize text = MeasureLines(legendText, entry.Name, font, plot.LegendBold);
-            widths.Add(text.Width);
-            if (text.Width > widest) widest = text.Width;
-            if (text.Height > tallest) tallest = text.Height;
-        }
-
-        Length entryWidth = offsetX + keyWidth + keyGap + widest;
-        Length entryHeight = offsetY + tallest;
-
-        int columns, rows;
-
-        if (plot.Legend is ChartLegendPosition.Left or ChartLegendPosition.Right)
-        {
-            // HIGH: as many rows as fit, then a second column.
-            long fit = entryHeight <= Length.Zero
-                ? 0
-                : (available.Height - paddingY * 2.0).Emu / entryHeight.Emu;
-
-            columns = fit <= 0 ? 0 : (int)Math.Ceiling(named.Count / (double)fit);
-            rows = columns == 0 ? 0 : (int)Math.Ceiling(named.Count / (double)columns);
-        }
-        else
-        {
-            // WIDE: as many columns as fit, then a second row.
-            long fit = entryWidth <= Length.Zero
-                ? 0
-                : (available.Width - paddingX * 2.0).Emu / entryWidth.Emu;
-
-            rows = fit <= 0 ? 0 : (int)Math.Ceiling(named.Count / (double)fit);
-            columns = rows == 0 ? 0 : (int)Math.Ceiling(named.Count / (double)rows);
-        }
-
-        if (rows <= 0 || columns <= 0) return default;
-
-        // Each column is as wide as its own widest entry — the entries are dealt across the row
-        // and then down, so column c holds entries c, c + columns, c + 2 × columns …
-        Length total = Length.Zero;
-        for (int column = 0; column < columns; column++)
-        {
-            Length column_ = Length.Zero;
-            for (int row = 0; row < rows; row++)
-            {
-                int at = column + (row * columns);
-                if (at >= widths.Count) break;
-                if (widths[at] > column_) column_ = widths[at];
-            }
-
-            total += keyWidth + keyGap + column_;
-        }
-
-        return new LegendBox(
-            (paddingX * 2.0) + total + (offsetX * (columns - 1)),
-            (paddingY * 2.0) + (tallest * rows) + (offsetY * (rows - 1)),
-            columns,
-            rows,
-            new DocSize(keyWidth, keyHeight),
-            keyGap,
-            paddingX,
-            paddingY,
-            tallest,
-            offsetY);
-    }
-
-    /// <summary>
-    /// The rectangle the legend is fitted into: the frame less the main title, and nothing else.
-    /// </summary>
-    /// <remarks>
-    /// <c>lcl_createLegend</c> is handed <c>maRemainingSpace</c> as it stands after the two
-    /// titles and before <c>getAvailablePosAndSizeForDiagram</c> applies the page margin
-    /// (<c>ChartView.cxx:1934-1968</c>), so the legend has the whole page less the title to wrap
-    /// its entries into. It decides only how many rows fit before a second column starts, so it
-    /// changes nothing on a legend of a handful of entries and everything on one of fourteen.
-    /// </remarks>
-    private static DocRect LegendSpace(ChartPlot plot, DocRect frame, ChartText measurer)
-    {
-        Length top = frame.Y;
-
-        if (plot.Title is { Length: > 0 } title)
-        {
-            top += TitleShape(measurer.For(plot.TitleFamily), title, plot.TitleSize, plot.IsTitleBold,
-                         frame.Width * TitleWidthFraction).Height
-                   + (frame.Height * PageMargin) + TitleGap;
-        }
-
-        return top >= frame.Bottom
-            ? DocRect.Empty
-            : new DocRect(frame.X, top, frame.Width, frame.Bottom - top);
-    }
-
     /// <summary>One millimetre, the floor under every one of the legend's spacings.</summary>
     /// <remarks><c>VLegend.cxx:287-292</c>'s repeated <c>std::max( 100.0, … )</c>.</remarks>
     private static readonly Length Millimetre = Length.FromMm100(100);
-
-    /// <summary>
-    /// The flat width a legend key takes when the series it stands for draws a line.
-    /// </summary>
-    /// <remarks>
-    /// 800 hundredths of a millimetre, or 1600 when any line is dashed — the dashed case is not
-    /// distinguished here because no `ChartSeries` carries a dash pattern yet, and the undashed
-    /// figure is the one the corpus exercises. See <see cref="Legend"/>.
-    /// </remarks>
-    private static Length LineKeyWidth(ChartPlot plot)
-    {
-        Length width = Length.Zero;
-
-        foreach (ChartSeries series in plot.Series)
-        {
-            if (!DrawsLineKey(plot, series)) continue;
-
-            // 1600 where the line is dashed and 800 where it is solid, and the widest wins: the
-            // key is one size for the whole legend, so one dotted series among four widens every
-            // row's key. getPreferredLegendKeyAspectRatio's own two constants.
-            Length one = series.DashPattern is { Count: > 0 }
-                ? Length.FromMm100(1600)
-                : Length.FromMm100(800);
-
-            if (one > width) width = one;
-        }
-
-        return width;
-    }
 
     /// <summary>The larger of two lengths.</summary>
     private static Length Larger(Length one, Length other) => one > other ? one : other;

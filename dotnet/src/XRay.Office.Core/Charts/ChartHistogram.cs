@@ -77,12 +77,13 @@ public sealed record ChartHistogramBins(
 /// </remarks>
 public static class ChartHistogram
 {
-    /// <summary>The most bins a fixed width is allowed to produce.</summary>
+    /// <summary>The most bins any of the three rules is allowed to produce.</summary>
     /// <remarks>
-    /// The calculator has no ceiling; a hostile <c>cx:binSize</c> of a millionth over a range of
-    /// a million would allocate a trillion bins. The cap is far above anything a chart can show.
+    /// <c>MAX_HISTOGRAM_BINS</c>, which upstream's 3aa0160c310 added
+    /// (<c>chart2/source/inc/HistogramCalculator.hxx</c>): the 26.8 calculator has no ceiling, and
+    /// a <c>cx:binSize</c> of a millionth over a range of a thousand asks it for a billion bins.
     /// </remarks>
-    private const int MaximumBins = 65536;
+    internal const int MaximumBins = 10000;
 
     /// <summary>The slots a histogram draws over <paramref name="values"/>.</summary>
     /// <param name="values">The series' raw values; a null is a cell with no number and is skipped.</param>
@@ -160,7 +161,7 @@ public static class ChartHistogram
         }
         else if (binning.Mode == ChartBinningMode.Count && binning.Count > 0)
         {
-            bins = binning.Count;
+            bins = Math.Min(binning.Count, MaximumBins);
             width = (maximum - minimum) / bins;
             resolved = true;
         }
@@ -175,6 +176,10 @@ public static class ChartHistogram
         }
 
         bins = Math.Clamp(bins, 1, MaximumBins);
+
+        // A capped count, or a width of nothing, no longer spans the range, so the range is
+        // divided evenly instead of leaving everything past the cap in the last bin.
+        if (!(width > 0.0) || bins == MaximumBins) width = (maximum - minimum) / bins;
 
         List<(double Start, double End)> ranges = new(bins);
         double start = minimum;

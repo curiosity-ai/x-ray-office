@@ -10,12 +10,11 @@ namespace XRay.Office.TestKit.LibreOffice;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <strong>Since 2026-10-21 the reference is 26.8.2, represented by the 26.8 branch daily at
-/// <c>/opt/libreofficedev26.8</c></strong> (<c>LibreOfficeDev 26.8.3.0.0 9dcd8a837588</c>).
-/// 26.8.2 was never published as a binary; the daily carries every commit on its release branch
-/// but two crash fixes and dependency bumps. <c>/opt/libreoffice26.2</c> (26.2.4.2, which the tree
-/// was first calibrated against) and <c>/opt/libreoffice26.8</c> (26.8.1.1) remain for explaining a
-/// difference, through <see cref="OverrideVariable"/>, and are not the target. The reference is run
+/// <strong>Since 2026-12-22 the reference is the released 26.8.4.1 at
+/// <c>/opt/libreoffice26.8</c></strong>, build <c>5c56e20be6e8</c>. Before it came a daily of the 26.8
+/// branch (<c>9dcd8a837588</c>, from 2026-10-21), which can no longer be downloaded, and 26.2.4.2,
+/// which the tree was first calibrated against. Another version is measured through
+/// <see cref="OverrideVariable"/>, to explain a difference. The reference is run
 /// under <see cref="ReferenceFontconfig"/>'s configuration, without which every installed
 /// LibreOffice draws an unknown family in Inter here and the check below refuses it.
 /// </para>
@@ -58,7 +57,8 @@ namespace XRay.Office.TestKit.LibreOffice;
 ///     different advances and every text metric diverges. Invisible to a face-name check,
 ///     because the name is identical; caught by basename against the system font tree, which
 ///     flags exactly the files that shadow an installed one and leaves
-///     <c>DejaVuSansCondensed</c> and friends alone.
+///     <c>DejaVuSansCondensed</c> and friends alone. OpenSymbol, <c>opens___.ttf</c>, is one of them
+///     where <c>fonts-opensymbol</c> is installed.
 ///   </description></item>
 /// </list>
 /// <para>
@@ -70,14 +70,14 @@ namespace XRay.Office.TestKit.LibreOffice;
 public static class LibreOfficeReference
 {
     /// <summary>The reference this tree targets when nothing overrides it.</summary>
-    public const string PinnedPath = "/opt/libreofficedev26.8/program/soffice";
+    public const string PinnedPath = "/opt/libreoffice26.8/program/soffice";
 
     /// <summary>The environment variable that overrides <see cref="Path"/>.</summary>
     public const string OverrideVariable = "XRAY_OFFICE_SOFFICE";
 
     /// <summary>The <c>soffice</c> the harness drives.</summary>
     /// <remarks>
-    /// <c>XRAY_OFFICE_SOFFICE</c> wins; then the pinned daily, when it is there; then whatever is on
+    /// <c>XRAY_OFFICE_SOFFICE</c> wins; then the pinned release, when it is there; then whatever is on
     /// <c>PATH</c>, so a machine with one LibreOffice still works and says which one it used.
     /// </remarks>
     public static string Path => Resolved.Value;
@@ -227,7 +227,7 @@ public static class LibreOfficeReference
         message.Append(". Fix:\n  D=");
         message.Append(System.IO.Path.Combine(install, "share", "fonts", "truetype"));
         message.Append("\n  mkdir -p $D/.duplicates-aside && ");
-        message.Append("mv $D/{Carlito,Caladea,Liberation,DejaVu}*.ttf $D/.duplicates-aside/");
+        message.Append("mv $D/{Carlito,Caladea,Liberation,DejaVu,opens___}*.ttf $D/.duplicates-aside/");
         return message.ToString();
     }
 

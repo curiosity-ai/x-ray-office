@@ -151,10 +151,11 @@ public static partial class ChartLayout
         double total = series.Total();
         if (!(total > 0.0) || pie.A <= Length.Zero) return;
 
-        List<Pie3DFace> walls = [];
-        List<Pie3DFace> tops = [];
+        List<(Pie3DFace Face, int At)> walls = [];
+        List<(Pie3DFace Face, int At)> tops = [];
 
-        double start = Math.PI / 2;
+        bool apart = series.GreatestExplosion() > 0.0;
+        double start = Radians(plot.PieStartDegrees);
 
         for (int at = 0; at < series.Values.Count; at++)
         {
@@ -165,27 +166,65 @@ public static partial class ChartLayout
 
             double from = start;
             double to = start - sweep;
-            Colour fill = series.FillAt(at) ?? Colour.Black;
+            start = to;
 
-            tops.Add(new Pie3DFace(
-                EllipticalWedge(pie, from, -sweep), Shade(fill, TopShade), 0.0));
-
-            if (pie.Depth > Length.Zero)
+            // A slice stated to have no fill is a gap in the solid, not a black one.
+            if (series.FillAt(at) is not { } fill)
             {
-                foreach (Pie3DFace wall in WallsOf(pie, from, to, Shade(fill, WallShade)))
-                    walls.Add(wall);
+                if (series.StatesNoFillAt(at)) continue;
+                fill = Colour.Black;
             }
 
-            start = to;
+            // A pulled-out slice moves along its bisector, in the plane of the disc.
+            double pulled = series.ExplosionAt(at);
+            double middle = from - (sweep / 2);
+            Pie3DGeometry own = pulled <= 0.0
+                ? pie
+                : pie with
+                {
+                    Centre = new DocPoint(
+                        pie.Centre.X + (pie.A * (pulled * Math.Cos(middle))),
+                        pie.Centre.Y - (pie.B * (pulled * Math.Sin(middle)))),
+                };
+
+            // The slices of a whole pie share one top, so every wall can go under every top. Once
+            // one is pulled out they are separate solids and a near one stands in front of a far
+            // one's top, so each is painted whole, furthest first.
+            double depth = apart ? 2.0 * Nearness(middle) : 0.0;
+
+            tops.Add((new Pie3DFace(
+                EllipticalWedge(own, from, -sweep), Shade(fill, TopShade), depth + 1.5), at));
+
+            if (own.Depth > Length.Zero)
+            {
+                foreach (Pie3DFace wall in WallsOf(own, from, to, Shade(fill, WallShade)))
+                    walls.Add((wall with { Order = depth + wall.Order }, at));
+            }
         }
 
-        walls.Sort((left, right) => left.Order.CompareTo(right.Order));
+        if (apart)
+        {
+            Dictionary<int, double> slice = tops.ToDictionary(top => top.At, top => top.Face.Order);
+            foreach ((Pie3DFace face, int at) in walls.Concat(tops)
+                         .OrderBy(entry => slice[entry.At]).ThenBy(entry => entry.At)
+                         .ThenBy(entry => entry.Face.Order))
+            {
+                Paint(face, at);
+            }
 
-        foreach (Pie3DFace face in walls)
-            shapes.Add(new ChartShape(face.Path, face.Fill, series.Line, series.LineWidth));
+            return;
+        }
 
-        foreach (Pie3DFace face in tops)
-            shapes.Add(new ChartShape(face.Path, face.Fill, series.Line, series.LineWidth));
+        walls.Sort((left, right) => left.Face.Order.CompareTo(right.Face.Order));
+
+        foreach ((Pie3DFace face, int at) in walls) Paint(face, at);
+        foreach ((Pie3DFace face, int at) in tops) Paint(face, at);
+
+        void Paint(Pie3DFace face, int at)
+        {
+            (Colour? line, Length width) = series.LineAt(at);
+            shapes.Add(new ChartShape(face.Path, face.Fill, line, width));
+        }
     }
 
     /// <summary>The visible walls of one sector: its front rim and whichever cut faces us.</summary>

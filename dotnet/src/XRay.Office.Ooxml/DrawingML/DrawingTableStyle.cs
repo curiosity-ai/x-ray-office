@@ -61,6 +61,12 @@ public sealed record DrawingTableCellStyle
     /// <summary>Its bottom edge.</summary>
     public DrawingTableEdge? Bottom { get; init; }
 
+    /// <summary>The diagonal from the top left, <c>a:tl2br</c>.</summary>
+    public DrawingTableEdge? Falling { get; init; }
+
+    /// <summary>The diagonal from the bottom left, <c>a:tr2bl</c>.</summary>
+    public DrawingTableEdge? Rising { get; init; }
+
     /// <summary>The edge between this cell and the one below it.</summary>
     public DrawingTableEdge? InsideHorizontal { get; init; }
 
@@ -79,6 +85,7 @@ public sealed record DrawingTableCellStyle
     /// <summary>True when the style said nothing at all about this cell.</summary>
     public bool IsEmpty
         => Fill is null && Left is null && Right is null && Top is null && Bottom is null
+           && Falling is null && Rising is null
            && InsideHorizontal is null && InsideVertical is null
            && TextColour is null && Bold is null && Italic is null;
 }
@@ -239,10 +246,16 @@ public sealed class DrawingTableStyle
             resolved = Apply(resolved, (band & 1) != 0 ? "band2H" : "band1H", theme, matrix);
         }
 
-        if (row == 0 && column == 0) resolved = Apply(resolved, "nwCell", theme, matrix);
-        if (row == lastRow && column == 0) resolved = Apply(resolved, "swCell", theme, matrix);
-        if (row == 0 && column == lastColumn) resolved = Apply(resolved, "neCell", theme, matrix);
-        if (row == lastRow && column == lastColumn)
+        // A corner part belongs to the crossing of a special row and a special column, so it needs
+        // both of them switched on. LibreOffice 27.2 (6e445abec29, tdf#173410); 26.8 applies it to
+        // the corner cell of every table naming the style.
+        if (options.FirstRow && options.FirstColumn && row == 0 && column == 0)
+            resolved = Apply(resolved, "nwCell", theme, matrix);
+        if (options.LastRow && options.FirstColumn && row == lastRow && column == 0)
+            resolved = Apply(resolved, "swCell", theme, matrix);
+        if (options.FirstRow && options.LastColumn && row == 0 && column == lastColumn)
+            resolved = Apply(resolved, "neCell", theme, matrix);
+        if (options.LastRow && options.LastColumn && row == lastRow && column == lastColumn)
             resolved = Apply(resolved, "seCell", theme, matrix);
 
         if (options.BandColumn && InBody(options, row, lastRow, column, lastColumn))
@@ -286,6 +299,8 @@ public sealed class DrawingTableStyle
             Right = column >= lastColumn ? Edge(borders, "right", theme) ?? into.Right : into.Right,
             Top = row == 0 ? Edge(borders, "top", theme) ?? into.Top : into.Top,
             Bottom = row >= lastRow ? Edge(borders, "bottom", theme) ?? into.Bottom : into.Bottom,
+            Falling = Edge(borders, "tl2br", theme) ?? into.Falling,
+            Rising = Edge(borders, "tr2bl", theme) ?? into.Rising,
             InsideHorizontal = Edge(borders, "insideH", theme) ?? into.InsideHorizontal,
             InsideVertical = Edge(borders, "insideV", theme) ?? into.InsideVertical,
         };
@@ -307,6 +322,8 @@ public sealed class DrawingTableStyle
             Right = Edge(borders, "right", theme) ?? into.Right,
             Top = Edge(borders, "top", theme) ?? into.Top,
             Bottom = Edge(borders, "bottom", theme) ?? into.Bottom,
+            Falling = Edge(borders, "tl2br", theme) ?? into.Falling,
+            Rising = Edge(borders, "tr2bl", theme) ?? into.Rising,
             InsideHorizontal = Edge(borders, "insideH", theme) ?? into.InsideHorizontal,
             InsideVertical = Edge(borders, "insideV", theme) ?? into.InsideVertical,
         };

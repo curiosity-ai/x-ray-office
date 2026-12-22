@@ -29,7 +29,8 @@ spreadsheets (`xlsx xlsm xltx xltm xlsb xls xlt ods ots fods csv`), presentation
 (`pptx pptm potx potm ppsx ppsm ppt pot pps odp otp fodp`), plus the legacy
 OpenOffice.org 1.x forms (`sxw sxc sxi`).
 
-**Out of scope.** Draw, Math and Base. Do not add them. Also: writing/export of any
+**Out of scope.** Draw, Math and Base documents. Do not add them. (A formula embedded in a Word, OpenDocument
+or slide file is in scope: `XRay.Office.Vector/Formulas` is a port of starmath's parser and layout.) Also: writing/export of any
 format (X-Ray.Office reads), macro execution (never — X-Ray.Office only reports that macros are
 *present*), and editing.
 
@@ -679,19 +680,35 @@ own extraction says the document holds.
 
 ## Fidelity: the thing that will bite you
 
-### The reference is the 26.8 daily (since 2026-10-21)
+### The reference is the released 26.8.4.1 (since 2026-12-22)
 
-**The target is LibreOffice 26.8.2, represented by the 26.8 branch daily at
-`/opt/libreofficedev26.8/program/soffice`** (`LibreOfficeDev 26.8.3.0.0 9dcd8a837588`, built
-2026-10-20). 26.8.2 is not published — there is only the `libreoffice-26-8-2` release branch, with
-no tag and no binary — and the daily carries every commit on that branch except two crash fixes and
-dependency bumps. It has three rendering-relevant commits 26.8.2 lacks: `4ca9ad3967f` (tdf#173712, a
-PPTX numbered list across a repeated `startAt`), `9688844b510` (tdf#171555, a Writer non-breaking
-hyphen drawn as a plain one; **not to be ported**) and `bcdcfb4094e` (tdf#173993, drawinglayer double
-comparison with an epsilon). `LibreOfficeReference.PinnedPath` names it, so the fidelity suite needs
-no variable. `/opt/libreoffice26.2` (26.2.4.2, what the tree was first calibrated against) and
-`/opt/libreoffice26.8` (26.8.1.1) stay installed **for explaining a difference only**; every
-"26.2.4.2" in the sections below is a statement about the reference of its day.
+**The target is LibreOffice 26.8.4.1 at `/opt/libreoffice26.8/program/soffice`** (build
+`5c56e20be6e8`). `LibreOfficeReference.PinnedPath` names it, so the fidelity suite needs no variable.
+It comes from
+<https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/deb/x86_64/LibreOffice_26.8.4.1_Linux_x86-64_deb.tar.gz>;
+its `.deb` files install to that directory. **Move its bundled fonts aside before measuring anything**,
+because it reads them ahead of the system's; the harness refuses an install where they shadow one:
+
+```sh
+D=/opt/libreoffice26.8/share/fonts/truetype
+mkdir -p $D/.condensed-aside $D/.duplicates-aside $D/.noto-aside
+mv $D/DejaVu*Condensed*.ttf $D/.condensed-aside/
+mv $D/{Carlito,Caladea,Liberation,DejaVu,opens___}*.ttf $D/.duplicates-aside/   # other builds of installed faces
+mv $D/Noto{Sans,Serif}-*.ttf $D/.noto-aside/                                    # answers for every unknown family
+```
+
+Leave the script-specific Noto (`NotoSansArabic` and the like): the system lacks that coverage.
+`opens___.ttf` is OpenSymbol, which `fonts-opensymbol` installs in another build.
+
+Before this the target was 26.2.4.2, then from 2026-10-21 a daily of the 26.8 branch
+(`9dcd8a837588`) that can no longer be downloaded. "26.2.4.2" and "the daily" below are statements
+about the reference of their day. 26.8.4 took back two things the daily did: a notched arrowhead
+shortens its shaft by its whole length again (`573985f6972`), and a hyperlink field that does not fit
+moves whole to the next line (`ea13a92b008`). `9688844b510` (tdf#171555, a Writer non-breaking hyphen
+drawn as a plain one) is followed since 2026-12-22, by the owner's decision, and in Calc and Impress too:
+`ShapingControls.Drawn` shapes U+2011 as the hyphen of the text's own face and the PDF text says `-`,
+so that a search finds it. LibreOffice's PDF of a sheet or a slide keeps U+2011 in its text there, which
+is a deliberate difference. The text itself keeps the character, so no line breaks after it.
 
 **The reference runs under a generated font configuration, and without it every installed LibreOffice
 is refused.** This container's `/etc/fonts` prefers Inter for `sans-serif`, `Aptos` and `Helvetica
@@ -710,9 +727,9 @@ reason) — a machine without `fonts-urw-base35` closes that.
 rendered by all three under that configuration, words compared by `pdftotext -bbox`): **26.8.1.1 and
 the daily agree on 542** to 0.01 pt, the two others being tdf#171555's hyphen, so a figure measured
 against 26.8.1.1 holds. 26.2.4.2 and the daily agree on 493; of the rest, three causes are known and
-two are taken — a wrapped centred Calc line is centred without its trailing blanks (tdf#168135,
+two were taken — a wrapped centred Calc line is centred without its trailing blanks (tdf#168135,
 `SheetTextLayout.AlignedWidth`), a notched `stealth` arrowhead stops its shaft at the notch
-(`a0c13790095`, `LineEnds`), and 26.8 writes one PDF font object per face *and size*, which only an
+(`a0c13790095`, taken back in 26.8.4 and in `LineEnds`), and 26.8 writes one PDF font object per face *and size*, which only an
 instrument reading resource names notices. **Every chart's plot area sits about 1.82 pt further
 right and down in 26.8, and that is now taken** (`ChartLayout.TitleInsetEm`): the 26.8 branch's
 `ShapeFactory::createText` appends a title's character properties to its text portion instead of
@@ -1075,8 +1092,8 @@ Comparing against LibreOffice — use the skills, they encode hard-won details:
 **`render-comparison/SKILL.md` opens with a router — which tool answers which question — and
 four rules that each cost a round.** Read it before writing any comparison of your own.
 
-- **Set `REF_SOFFICE=/opt/libreofficedev26.8/program/soffice`** (the target since 2026-10-21; see
-  *The reference is the 26.8 daily*). PATH here is 24.2.7.2 and this tree was calibrated to
+- **Set `REF_SOFFICE=/opt/libreoffice26.8/program/soffice`** (the target since 2026-12-22; see
+  *The reference is the released 26.8.4.1*). PATH here is 24.2.7.2 and this tree was calibrated to
   26.2.4.2, and the two disagree on real documents:
   `f445896eb008d14c1746fc37d412dc22.docx` is 16 pages under one and 15 under the other, so a
   sweep on PATH banks a `pages` failure for a document that matches. Until round 180 only
@@ -1968,7 +1985,7 @@ every render had already finished, which was luck. The two facts that settle it:
 
 ```sh
 ls -t <outdir>/ours/*.pdf | head -1 | xargs stat -c %y   # newest render
-stat -c %y dotnet/tools/XRay.Office.Cli/bin/Debug/net10.0/linux-x64/XRay.Office.Cli
+stat -c %y dotnet/tools/XRay.Office.Cli/bin/Debug/net11.0/linux-x64/XRay.Office.Cli
 ```
 
 If the newest render is older than the binary, every row predates the rebuild and the run is

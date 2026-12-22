@@ -331,6 +331,21 @@ internal sealed class PptxTextStyles
         return resolved.IsEmpty ? null : resolved;
     }
 
+    /// <summary>
+    /// What a table cell's text inherits at a level: the master's <c>p:otherStyle</c>.
+    /// </summary>
+    /// <remarks>
+    /// A graphic frame has no text body of its own, which is exactly when
+    /// <c>PPTShape::createAndInsert</c> takes <c>getOtherTextStyle()</c> rather than
+    /// <c>p:defaultTextStyle</c> (<c>oox/source/ppt/pptshape.cxx</c>:492-505); the frame hands that
+    /// list to <c>TableProperties::pushToPropSet</c> and so to every cell.
+    /// </remarks>
+    public IReadOnlyList<XElement> TableTextProperties(int level)
+        => DrawingTextBody.LevelProperties(
+               Ppt.Child(Ppt.Child(_master, "txStyles"), "otherStyle"), level) is { } other
+            ? [other]
+            : [];
+
     private IEnumerable<XElement> Chain(
         XElement? direct, XElement? inherited, string? textStyle, int level)
     {

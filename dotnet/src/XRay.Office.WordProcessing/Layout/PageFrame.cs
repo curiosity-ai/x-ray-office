@@ -194,8 +194,14 @@ public enum FrameVerticalOrigin
     /// <summary>The anchor paragraph's top.</summary>
     Paragraph,
 
-    /// <summary>The anchoring line's top, which for a one-line anchor is the paragraph's.</summary>
+    /// <summary>
+    /// The anchoring line's top edge, which for a one-line anchor is the paragraph's. It has no height, so
+    /// an alignment puts that edge of the frame on it: a bottom-aligned frame stands above the line.
+    /// </summary>
     Line,
+
+    /// <summary>From the anchoring line's top to the paragraph's end, for ODF's character origins.</summary>
+    LineToParagraphEnd,
 
     /// <summary>
     /// The band between the sheet's top edge and the body: OOXML's <c>topMargin</c>, VML's
@@ -372,6 +378,17 @@ public sealed record PageFrame
     /// </para>
     /// </remarks>
     public bool FollowsTextFlow { get; init; }
+
+    /// <summary>
+    /// Whether an object anchored in a table cell is laid out in that cell, so that "the page" means the
+    /// cell and the object is held inside it.
+    /// </summary>
+    /// <remarks>
+    /// Writer's <c>IsFollowingTextFlow</c> for an anchor in a table, whose environment is then the cell
+    /// frame both ways (<c>environmentofanchoredobject.cxx</c>:34-95). Only the DOCX reader sets it, from
+    /// <c>wp:anchor/@layoutInCell</c>; outside a cell it changes nothing.
+    /// </remarks>
+    public bool IsLaidOutInCell { get; init; }
 
     /// <summary>What the horizontal position is measured from.</summary>
     public FrameHorizontalOrigin HorizontalOrigin { get; init; } = FrameHorizontalOrigin.Paragraph;
@@ -869,6 +886,9 @@ public sealed record PageFrame
     /// <summary>The glow around the shape, or null when it has none. See <see cref="ShapeEffects"/>.</summary>
     public ShapeGlow? Glow { get; init; }
 
+    /// <summary>The shadow the shape casts, or null when it casts none.</summary>
+    public FrameShadow? Shadow { get; init; }
+
     /// <summary>The soft edge the shape fades out over, or null when it has none.</summary>
     public ShapeSoftEdge? SoftEdge { get; init; }
 
@@ -910,6 +930,19 @@ public sealed record PageFrame
     /// apply, and they are what make an unadjusted <c>roundRect</c> round rather than square.
     /// </remarks>
     public IReadOnlyDictionary<string, double>? Adjustments { get; init; }
+
+    /// <summary>
+    /// Whether the shape's own outline is turned over left to right inside its rectangle, before
+    /// <see cref="RotationDegrees"/> turns it.
+    /// </summary>
+    /// <remarks>
+    /// The outline and nothing else: a text box's words are not mirrored with it, in Word or in Writer.
+    /// It is what points a callout's tail the other way.
+    /// </remarks>
+    public bool MirrorsOutlineAcross { get; init; }
+
+    /// <summary>The same, top to bottom.</summary>
+    public bool MirrorsOutlineDown { get; init; }
 
     /// <summary>
     /// How far the shape is turned about its own centre, clockwise, in degrees.
@@ -956,6 +989,13 @@ public sealed record PageFrame
     /// </para>
     /// </remarks>
     public double TextRotationDegrees { get; init; }
+
+    /// <summary>
+    /// Which way the frame's text runs. A turned text breaks at the frame's height and stacks its lines
+    /// across the width, and is turned about the middle of the box, on top of
+    /// <see cref="TextRotationDegrees"/>.
+    /// </summary>
+    public CellTextDirection TextDirection { get; init; }
 
     /// <summary>
     /// Where the frame's own text sits when the frame is taller than the text is.
@@ -1222,6 +1262,17 @@ public sealed record PageFrame
     public string? ChartFontFamily { get; init; }
 
     /// <summary>
+    /// Whether an as-character frame is centred on the text of its line instead of standing at
+    /// <see cref="InlineAscent"/>: how Writer sets a formula. See <see cref="Text.Layout.MeasuredParagraph.AscentOnLine"/>.
+    /// </summary>
+    public bool CentresOnText { get; init; }
+
+    /// <summary>
+    /// The text the frame stands for, on one line, or null: a formula's characters in reading order.
+    /// </summary>
+    public string? AlternateText { get; init; }
+
+    /// <summary>
     /// True when the frame is not a drawing at all, but a portion the text layer paints itself.
     /// </summary>
     /// <remarks>
@@ -1238,6 +1289,16 @@ public sealed record PageFrame
     /// <summary>What the frame was called in the document, for diagnostics.</summary>
     public string? Name { get; init; }
 }
+
+/// <summary>A drop shadow: the shape again, moved, in one colour, behind itself.</summary>
+/// <remarks>
+/// Drawn with a hard edge whatever blur the file states, and never with the shape's text: Writer keeps
+/// the text of a shape in a frame of its own, which casts nothing.
+/// </remarks>
+/// <param name="Offset">How far it is moved, on the page rather than in the shape's turned space.</param>
+/// <param name="Colour">Its one colour, opaque.</param>
+/// <param name="Opacity">How opaque the whole of it is, from 0 to 1.</param>
+public readonly record struct FrameShadow(DocPoint Offset, Colour Colour, double Opacity);
 
 /// <summary>
 /// A frame after it has been given a rectangle on a page.

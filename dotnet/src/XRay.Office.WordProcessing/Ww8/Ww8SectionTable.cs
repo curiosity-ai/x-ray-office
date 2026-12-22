@@ -278,6 +278,7 @@ internal static class Ww8SectionTable
 
         SectionBreak sectionBreak = SectionBreak.NextPage;
         Length gutter = Length.Zero;
+        bool gutterOnRight = false;
         Length headerDistance = DefaultHeaderDistance;
         Length footerDistance = DefaultHeaderDistance;
         Length columnGap = DefaultColumnGap;
@@ -334,6 +335,9 @@ internal static class Ww8SectionTable
 
                 case Sprms.Gutter:
                     gutter = Twips(sprm);
+                    break;
+                case Sprms.GutterOnRight:
+                    gutterOnRight = sprm.Byte != 0;
                     break;
                 case Sprms.HeaderDistance:
                     headerDistance = Twips(sprm);
@@ -451,6 +455,7 @@ internal static class Ww8SectionTable
                 Size = size,
                 Margins = margins,
                 Gutter = gutter,
+                IsGutterOnRight = gutterOnRight,
                 HeaderDistance = headerDistance,
                 FooterDistance = footerDistance,
 
@@ -464,7 +469,7 @@ internal static class Ww8SectionTable
                 IsLandscape = landscape,
                 IsRightToLeft = rightToLeft,
                 Borders = Borders(borderSides, pageBorderProperties),
-            },
+            }.WithSignedMargins(),
 
             Break = sectionBreak,
             TextGrid = GridOf(gridType, linePitch, charSpace, documentFontSize),
@@ -735,6 +740,9 @@ internal static class Ww8SectionTable
         internal const ushort TopMargin = 0x9023;
         internal const ushort BottomMargin = 0x9024;
         internal const ushort Gutter = 0xB025;
+
+        /// <summary><c>sprmSFRTLGutter</c>: the gutter is on the right.</summary>
+        internal const ushort GutterOnRight = 0x322A;
         internal const ushort PageNumberStart = 0x7044;
 
         /// <summary><c>sprmSBrcTop80</c>: the section's top page border, as a four-byte <c>BRC80</c>.</summary>

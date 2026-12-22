@@ -30,6 +30,9 @@ public sealed class Ww8FontTable
     /// </remarks>
     private const int NameOffset = 1 + 2 + 1 + 1 + 10 + 24;
 
+    /// <summary>Where an entry states the index of its alternate name, <c>ibszAlt</c>.</summary>
+    private const int AlternateOffset = 1 + 2 + 1;
+
     /// <summary>The shortest payload a Word 8 entry can have and still hold a name.</summary>
     /// <remarks>
     /// Forty-one bytes, which is <see cref="NameOffset"/> plus the two of a terminator. An entry shorter
@@ -154,9 +157,10 @@ public sealed class Ww8FontTable
     /// The family name at an index, or null when the table has no such entry.
     /// </summary>
     /// <remarks>
-    /// Only the primary name. An entry may carry an alternate to fall back to, which is the document's
-    /// own substitution suggestion — X-Ray.Office resolves substitutions through LibreOffice's table
-    /// instead, so honouring this one would introduce a second and different answer.
+    /// An entry may carry an alternate name, which is what the document itself says to use where the
+    /// first is not installed. It comes back joined to the first with a semicolon, the list
+    /// <c>WW8Fonts::WW8Fonts</c> builds and the font resolver walks: an installed first name wins, and
+    /// only the last name of the list reaches the substitution tables.
     /// </remarks>
     public string? Name(int index)
         => index >= 0 && index < _names.Length ? _names[index] : null;
@@ -235,16 +239,27 @@ public sealed class Ww8FontTable
     }
 
     /// <summary>
-    /// The name inside one entry's payload.
+    /// The name inside one entry's payload, with its alternate after a semicolon when it has one.
     /// </summary>
     /// <remarks>
     /// UTF-16, terminated by a null unit rather than by the payload's end — the payload is padded, so
-    /// decoding all of it appends whatever the padding happens to be.
+    /// decoding all of it appends whatever the padding happens to be. <c>ibszAlt</c> is the alternate's
+    /// index in characters from the start of the first name, and one outside the name buffer is ignored.
     /// </remarks>
     private static string NameIn(ReadOnlySpan<byte> payload)
     {
-        ReadOnlySpan<byte> name = payload[NameOffset..];
+        ReadOnlySpan<byte> names = payload[NameOffset..];
+        string first = TextAt(names);
 
+        int alternate = payload[AlternateOffset];
+        if (alternate == 0 || alternate >= (names.Length / 2) - 1) return first;
+
+        return TextAt(names[(alternate * 2)..]) is { Length: > 0 } second ? $"{first};{second}" : first;
+    }
+
+    /// <summary>The null-terminated UTF-16 string at the start of some bytes.</summary>
+    private static string TextAt(ReadOnlySpan<byte> name)
+    {
         int units = 0;
         while ((units * 2) + 1 < name.Length
                && BinaryPrimitives.ReadUInt16LittleEndian(name[(units * 2)..]) != 0)

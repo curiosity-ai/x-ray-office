@@ -120,7 +120,7 @@ public sealed partial class Ww8DocumentReader
 
         _paragraphProperties = fib.Has(Ww8FibTable.ParagraphFormattingIndex)
             ? Ww8FormattingTable.Parse(
-                Slice(Ww8FibTable.ParagraphFormattingIndex), wordDocument, paragraphs: true)
+                Slice(Ww8FibTable.ParagraphFormattingIndex), wordDocument, paragraphs: true, _pictures)
             : Ww8FormattingTable.Empty;
 
         _characterProperties = fib.Has(Ww8FibTable.CharacterFormattingIndex)

@@ -1,9 +1,11 @@
 using System.Xml.Linq;
+using XRay.Office.Core.Formats;
 using XRay.Office.Containers;
 using XRay.Office.Core.Charts;
 using XRay.Office.Core.Diagnostics;
 using XRay.Office.Core.Graphics;
 using XRay.Office.OpenDocument;
+using XRay.Office.Vector;
 
 namespace XRay.Office.WordProcessing.OpenDocument;
 
@@ -123,6 +125,21 @@ public sealed class OdfPictures
         return OdfChartPlot.Read(chart, new OdfChartStyles(chart.AncestorsAndSelf().Last()));
     }
 
+    /// <summary>Whether a <c>draw:frame</c> embeds a formula.</summary>
+    /// <param name="frame">The frame.</param>
+    public bool IsFormula(XElement frame) => OdfFormula.Locate(frame, _file) is not null;
+
+    /// <summary>The characters of the formula a <c>draw:frame</c> embeds.</summary>
+    /// <param name="frame">The frame.</param>
+    public string FormulaText(XElement frame) => OdfFormula.TextOf(OdfFormula.Locate(frame, _file));
+
+    /// <summary>The formula a <c>draw:frame</c> embeds, laid out, or nothing when it embeds none.</summary>
+    /// <param name="frame">The frame.</param>
+    public FramePicture Formula(XElement frame)
+        => OdfFormula.Draw(frame, _file) is { Image: var drawn }
+            ? new FramePicture(null, new Lazy<VectorImage>(drawn))
+            : FramePicture.None;
+
     /// <summary>
     /// The bytes of a package entry an href names, or nothing when the package has no such entry.
     /// </summary>
@@ -157,7 +174,7 @@ public sealed class OdfPictures
     /// Decodes base64 that may be laid out across lines, or null when it is not base64 at all.
     /// </summary>
     /// <remarks>
-    /// <c>Convert.FromBase64String</c> already tolerates the white space an XML pretty-printer inserts,
+    /// <see cref="Base64Text"/> already tolerates the white space an XML pretty-printer inserts,
     /// so the only thing left to do is to turn its exception into the null this library's leniency rule
     /// wants. A picture that will not decode is a document defect, not a reason to fail the read.
     /// </remarks>
@@ -165,7 +182,7 @@ public sealed class OdfPictures
     {
         try
         {
-            return Convert.FromBase64String(text);
+            return Base64Text.Decode(text);
         }
         catch (FormatException)
         {

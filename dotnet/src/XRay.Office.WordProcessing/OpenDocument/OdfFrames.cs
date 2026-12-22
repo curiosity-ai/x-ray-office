@@ -204,6 +204,9 @@ internal static class OdfFrames
     private static string? AnchorType(XElement element)
         => element.Attribute(XName.Get("anchor-type", OdfNamespaces.Text))?.Value;
 
+    /// <summary>Whether a frame is set in the text as a character.</summary>
+    public static bool IsAsCharacter(XElement element) => AnchorType(element) == "as-char";
+
     private static PageFrame? Read(
         XElement element,
         OdfStyles styles,
@@ -227,13 +230,17 @@ internal static class OdfFrames
         if ((stated ?? AutoHeight(box)) is not { } frameHeight) return null;
 
         XElement? image = element.Element(XName.Get("image", OdfNamespaces.Draw));
-        FramePicture picture =
-            image is not null && pictures is not null ? pictures.Read(element) : FramePicture.None;
-
         // The chart before the picture, because a frame holding one holds both: ODF lists a frame's
         // children as alternatives in decreasing order of preference, and a chart is written as a
         // draw:object followed by a draw:image of it for a reader that cannot embed one.
         ChartPlot? chart = pictures?.Chart(element);
+        FramePicture picture = image is not null && pictures is not null && chart is null
+            ? pictures.Read(element)
+            : FramePicture.None;
+
+        // A formula's object stands in the middle of the text's height and keeps its margins on the line.
+        bool isFormula = chart is null && pictures?.IsFormula(element) == true;
+        if (isFormula && picture.Raster is null && picture.Vector is null) picture = pictures!.Formula(element);
 
         return new PageFrame
         {
@@ -245,7 +252,7 @@ internal static class OdfFrames
             HorizontalAlignment = HorizontalAlignmentOf(style.HorizontalPosition),
             HorizontalOffset = Measure(element, "x") ?? Translation(element).X,
             VerticalOrigin = VerticalOriginOf(style.VerticalRelative),
-            VerticalAlignment = VerticalAlignmentOf(style.VerticalPosition),
+            VerticalAlignment = VerticalAlignmentOf(style.VerticalPosition, style.VerticalRelative),
             VerticalOffset = Measure(element, "y") ?? Translation(element).Y,
             Spacing = style.Spacing,
             Padding = style.Padding,
@@ -253,7 +260,10 @@ internal static class OdfFrames
             BorderColour = style.BorderColour,
             BorderWidth = style.BorderWidth,
             GrowsToContent = GrowsToContent(textBox, stated),
-            IsImage = image is not null && chart is null,
+            IsImage = (image is not null || isFormula) && chart is null,
+            CentresOnText = isFormula && style.VerticalPosition == "middle" && style.VerticalRelative == "text",
+            EffectExtent = isFormula ? style.Spacing : default,
+            AlternateText = isFormula ? pictures!.FormulaText(element) : null,
             Image = picture.Raster,
             Vector = picture.Vector,
             Chart = chart,
@@ -531,12 +541,19 @@ internal static class OdfFrames
     {
         "page" => FrameVerticalOrigin.Page,
         "page-content" => FrameVerticalOrigin.PageMargin,
-        "line" or "char" or "baseline" or "text" => FrameVerticalOrigin.Line,
+        "line" => FrameVerticalOrigin.Line,
+        "char" or "baseline" or "text" => FrameVerticalOrigin.LineToParagraphEnd,
         _ => FrameVerticalOrigin.Paragraph,
     };
 
-    private static FrameVerticalAlignment VerticalAlignmentOf(string? value) => value switch
+    /// <remarks>
+    /// Against the line, ODF's words are the other way round from Word's: <c>top</c> is above the line's top
+    /// edge and <c>bottom</c> below it (<c>LINE_TOP</c> and <c>LINE_BOTTOM</c>).
+    /// </remarks>
+    private static FrameVerticalAlignment VerticalAlignmentOf(string? value, string? relative) => value switch
     {
+        "top" when relative == "line" => FrameVerticalAlignment.Bottom,
+        "bottom" when relative == "line" => FrameVerticalAlignment.Top,
         "top" => FrameVerticalAlignment.Top,
         "middle" => FrameVerticalAlignment.Middle,
         "bottom" or "below" => FrameVerticalAlignment.Bottom,
@@ -620,7 +637,8 @@ internal static class OdfFrames
         /// <summary>This style with one level's stated properties laid over it.</summary>
         public OdfGraphicStyle With(OdfPropertySet properties)
         {
-            (Colour? borderColour, Length borderWidth) = Border(properties);
+            (Colour? Colour, Length Width)? border = Border(properties);
+            (bool Stated, Colour? Colour) fill = FillOf(properties);
 
             return new OdfGraphicStyle
             {
@@ -635,9 +653,9 @@ internal static class OdfFrames
                     Attribute(properties, "vertical-rel", OdfNamespaces.Style) ?? VerticalRelative,
                 Spacing = Sides(properties, "margin", Spacing),
                 Padding = Sides(properties, "padding", Padding),
-                Fill = FillOf(properties) ?? Fill,
-                BorderColour = borderColour ?? BorderColour,
-                BorderWidth = borderWidth != Length.Zero ? borderWidth : BorderWidth,
+                Fill = fill.Stated ? fill.Colour : Fill,
+                BorderColour = border is { } stated ? stated.Colour : BorderColour,
+                BorderWidth = border?.Width ?? BorderWidth,
             };
         }
 
@@ -670,34 +688,38 @@ internal static class OdfFrames
         /// <remarks>
         /// <c>draw:fill="none"</c> beats a <c>draw:fill-color</c> left over from a parent style, and
         /// <c>fo:background-color="transparent"</c> means the same thing in the other vocabulary — a
-        /// reader taking the colour alone paints a frame the document asked to be see-through.
+        /// reader taking the colour alone paints a frame the document asked to be see-through. Either is a
+        /// statement, and hides the parent style's colour.
         /// </remarks>
-        private static Colour? FillOf(OdfPropertySet properties)
+        private static (bool Stated, Colour? Colour) FillOf(OdfPropertySet properties)
         {
             string? kind = Attribute(properties, "fill", OdfNamespaces.Draw);
-            if (kind == "none") return null;
+            if (kind == "none") return (true, null);
 
             string? colour = Attribute(properties, "fill-color", OdfNamespaces.Draw)
                              ?? Attribute(properties, "background-color", OdfNamespaces.FoCompatible);
 
-            if (colour is null || colour == "transparent") return null;
+            if (colour is null) return (false, null);
+            if (colour == "transparent") return (true, null);
 
-            return OdfValue.ParseColour(colour);
+            return OdfValue.ParseColour(colour) is { } painted ? (true, painted) : (false, null);
         }
 
         /// <summary>
-        /// The border, from <c>fo:border</c>'s three-part shorthand.
+        /// The border, from <c>fo:border</c>'s three-part shorthand, or null when the level states none.
         /// </summary>
         /// <remarks>
         /// Only the shorthand and only uniform borders: a frame with four different sides is drawn with
         /// the one <c>fo:border</c> states, and one stating none at all draws nothing. The per-side
         /// spellings exist and are left for whoever needs them, since a frame's four sides differing is
-        /// rare where a table cell's differing is the norm.
+        /// rare where a table cell's differing is the norm. <c>none</c> is a statement: the named
+        /// <c>Frame</c> style has a border that nearly every automatic style takes away again.
         /// </remarks>
-        private static (Colour? Colour, Length Width) Border(OdfPropertySet properties)
+        private static (Colour? Colour, Length Width)? Border(OdfPropertySet properties)
         {
             string? border = Attribute(properties, "border", OdfNamespaces.FoCompatible);
-            if (border is null || border == "none") return (null, Core.Units.Length.Zero);
+            if (border is null) return null;
+            if (border == "none") return (null, Core.Units.Length.Zero);
 
             Length width = Core.Units.Length.Zero;
             Colour? colour = null;
@@ -711,7 +733,7 @@ internal static class OdfFrames
                 }
             }
 
-            return colour is null ? (null, Core.Units.Length.Zero) : (colour, width);
+            return colour is null ? null : (colour, width);
         }
     }
 }

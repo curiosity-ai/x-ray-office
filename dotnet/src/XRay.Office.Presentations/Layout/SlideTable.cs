@@ -105,17 +105,50 @@ public static class SlideTable
                 Outline = ShapeTransform.Apply(
                     placement, Line(edge, grid, columnEdges, rowEdges)),
                 Bounds = DocRect.Empty,
-                Line = new Stroke(
-                    Paint.Solid(edge.Pen.Colour),
-                    edge.Pen.Width,
-                    LineCap.Butt,
-                    LineJoin.Round,
-                    DashPattern: DashPresets.Pattern(edge.Pen.PresetDash, edge.Pen.Width)),
+                Line = StrokeOf(edge.Pen),
             });
+        }
+
+        // The diagonals come last, over the grid and the text, each from corner to corner of the
+        // whole of a merged cell: `ViewContactOfTableObj::createPrimitive2DSequenceImpl`
+        // (svx/source/table/viewcontactoftableobj.cxx) as c59b85647d2 (tdf#163758) has it.
+        foreach (Cell cell in cells)
+        {
+            if (cell.Box.IsCovered) continue;
+
+            DocRect area = Area(cell, columnEdges, rowEdges);
+            if (area.Width <= Length.Zero && area.Height <= Length.Zero) continue;
+
+            Across(cell.Box.Falling, area.Y, area.Bottom);
+            Across(cell.Box.Rising, area.Bottom, area.Y);
+
+            void Across(DrawingTableEdge? pen, Length from, Length to)
+            {
+                if (pen is not { } drawn) return;
+
+                shapes.Add(new PlacedShape
+                {
+                    Name = name,
+                    Outline = ShapeTransform.Apply(
+                        placement,
+                        new GraphicsPath()
+                            .MoveTo(new DocPoint(area.X, from))
+                            .LineTo(new DocPoint(area.Right, to))),
+                    Bounds = DocRect.Empty,
+                    Line = StrokeOf(drawn),
+                });
+            }
         }
 
         return shapes;
     }
+
+    private static Stroke StrokeOf(DrawingTableEdge pen) => new(
+        Paint.Solid(pen.Colour),
+        pen.Width,
+        LineCap.Butt,
+        LineJoin.Round,
+        DashPattern: DashPresets.Pattern(pen.PresetDash, pen.Width));
 
     /// <summary>A cell resolved against the grid: its box, and the text body it holds.</summary>
     private readonly record struct Cell(DrawingTableCellBox Box, SlideTextBody? Body);
@@ -135,7 +168,7 @@ public static class SlideTable
     /// The cumulative edges of a track list, with the last stretched to a stated total.
     /// </summary>
     /// <remarks>
-    /// The columns are stretched to the frame's own width and the rows are not, which is the
+    /// An ODF table's columns are stretched to the frame's own width and the rows are not, which is the
     /// asymmetry LibreOffice has: <c>LayoutTableWidth</c> distributes any difference across the
     /// columns while <c>LayoutTableHeight</c> only ever grows a row past its stated height
     /// (<c>svx/source/table/tablelayouter.cxx</c>). A table taller than its frame overflows it,
@@ -152,7 +185,8 @@ public static class SlideTable
             at += tracks[i];
         }
 
-        edges[tracks.Count] = total > Length.Zero && tracks.Count > 0 ? total : at;
+        // Only ever out: a total short of where the last track starts would turn it inside out.
+        edges[tracks.Count] = tracks.Count > 0 && total > edges[tracks.Count - 1] ? total : at;
         return edges;
     }
 
@@ -379,6 +413,8 @@ public static class SlideTable
 
             void Add(Edge edge)
             {
+                if (edge.Pen.IsInvisible) return;
+
                 for (int i = 0; i < merged.Count; i++)
                 {
                     Edge run = merged[i];
@@ -416,8 +452,8 @@ public static class SlideTable
         /// intersects this border's two offset edges with every style meeting the junction and
         /// takes the <em>nearest</em> crossing — hence the minimum here when the two perpendicular
         /// lines at a junction differ. For single lines meeting at a right angle that reduces to
-        /// half the perpendicular width, which is every junction a table has; the double-line and
-        /// diagonal cases it also serves are Calc's, and are not implemented.
+        /// half the perpendicular width, which is every junction a table has; the double-line case
+        /// it also serves is Calc's, and a diagonal here is drawn from corner to corner without it.
         /// </para>
         /// </remarks>
         public Length Extension(Edge edge, bool atStart)
@@ -427,7 +463,7 @@ public static class SlideTable
 
             foreach (DrawingTableEdge? crossing in Crossing(edge, along))
             {
-                if (crossing is not { } pen) continue;
+                if (crossing is not { IsInvisible: false } pen) continue;
                 nearest = nearest is { } best ? Length.Min(best, pen.Width) : pen.Width;
             }
 

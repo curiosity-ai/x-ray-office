@@ -26,13 +26,15 @@ namespace XRay.Office.Spreadsheets.Layout;
 /// Whether a hard break starts a line in a cell that does not wrap. An importer's decision rather
 /// than a cell's; see <see cref="SheetLayout.CellBreaksStartLines"/>.
 /// </param>
+/// <param name="HasSetHeight">Whether a row's height is set rather than fitted to its text.</param>
 internal readonly record struct SheetTextContext(
     double Scale,
     Func<int, int, bool> IsAvailable,
     Func<int, Length> ColumnWidth,
     Length BlockLeft = default,
     Length BlockRight = default,
-    bool BreaksStartLines = false);
+    bool BreaksStartLines = false,
+    Func<int, bool>? HasSetHeight = null);
 
 /// <summary>One cell as it is about to be drawn.</summary>
 /// <param name="Text">The text the number format produced.</param>
@@ -319,6 +321,18 @@ internal static class SheetTextLayout
         // them instead lost 124 words on one workbook alone. See
         // <see cref="IDrawingSink.ClipPathKeepingText"/>.
         (bool clipped, Length clipLeft, Length clipRight) = ClipTo(context, placement);
+        if (placement.ClipsHeight && !clipped)
+        {
+            // Only the height is cut: the text may still run out over an empty neighbour.
+            foreach (PlacedLine line in placement.Lines)
+            {
+                clipLeft = Length.Min(clipLeft, line.X);
+                clipRight = Length.Max(clipRight, line.X + line.Run.Width);
+            }
+
+            clipped = true;
+        }
+
         if (clipped)
         {
             sink.Save();
@@ -531,7 +545,7 @@ internal static class SheetTextLayout
         IDrawingSink sink, double scale, SheetTextSegment segment, PlacedLine line, Colour colour,
         bool field)
         => Rules(sink, scale, Line(segment.Underline, field), segment.StruckThrough, segment.Face,
-                 segment.Size, line.X + segment.Offset, segment.Width, line.Baseline, colour);
+                 segment.Size, line.X + segment.Offset, segment.Width, line.Baseline - segment.Raise, colour);
 
     private static void Rules(
         IDrawingSink sink,
@@ -612,10 +626,11 @@ internal static class SheetTextLayout
     /// <param name="Right">The right edge of the same.</param>
     /// <param name="Top">The top of the clip, which is the cell's or the text's, whichever is higher.</param>
     /// <param name="Bottom">Its bottom, likewise.</param>
+    /// <param name="ClipsHeight">Whether the text is cut to the cell's height.</param>
     private readonly record struct Placement(
         List<PlacedLine> Lines, bool Clipped = false,
         Length Left = default, Length Right = default,
-        Length Top = default, Length Bottom = default);
+        Length Top = default, Length Bottom = default, bool ClipsHeight = false);
 
     private static Placement Place(in SheetTextContext context, in SheetCellText cell, SheetFace face)
     {
@@ -639,7 +654,8 @@ internal static class SheetTextLayout
             : Length.Zero;
 
         bool isValue = cell.Value is not null and not string;
-        SheetHorizontalAlignment horizontal = Resolve(format.Horizontal, isValue);
+        SheetHorizontalAlignment horizontal =
+            Resolve(format.Horizontal, isValue && !format.IsTextFormat);
 
         // A field cell wraps like any other; what it does *not* have is anywhere to wrap. The
         // comment beside `rWrapFields` — "Fields aren't wrapped, so clipping is enabled to prevent
@@ -927,15 +943,24 @@ internal static class SheetTextLayout
         // could lose one. It is not, and the other way is upstream of every clip: the lines past
         // the room are never *formatted*. See `SkipOutsideFormat`, which is where a wrapped cell
         // taller than its row loses its tail — in the text layer as well as in the ink.
-        Length textTop = fieldClip
+        //
+        // The test is on the text and the margin of the side it stands on, the two of a centred
+        // cell cancelling (`:2067-2099`).
+        Length standing = format.Vertical == SheetVerticalAlignment.Centre ? Length.Zero : margin;
+        bool heightClip = !format.IsRotated
+                          && textHeight + standing > cell.Box.Height
+                          && context.HasSetHeight?.Invoke(cell.Row) == true;
+
+        Length textTop = fieldClip || heightClip
             ? cell.Box.Y
             : Length.Min(cell.Box.Y, placed[0].Baseline - lines[0].Ascent);
-        Length textBottom = fieldClip
+        Length textBottom = fieldClip || heightClip
             ? cell.Box.Y + cell.Box.Height
             : Length.Max(cell.Box.Y + cell.Box.Height, placed[^1].Baseline + lines[^1].Descent);
 
         return new Placement(
-            placed, area.IsClipped || fieldClip, area.Left, area.Right, textTop, textBottom);
+            placed, area.IsClipped || fieldClip, area.Left, area.Right, textTop, textBottom,
+            heightClip);
     }
 
     /// <summary>
@@ -943,7 +968,7 @@ internal static class SheetTextLayout
     /// </summary>
     /// <remarks>
     /// <c>getAlignmentFromContext</c> (<c>output2.cxx:1443</c>): a value goes right and everything
-    /// else left. The right-to-left branch, which turns both round when the text begins with a
+    /// else left, a value under the <em>Text</em> number format included. The right-to-left branch, which turns both round when the text begins with a
     /// right-to-left character, is not reproduced — nothing in the corpus reaches it and it needs
     /// the cell's writing direction, which no reader carries yet.
     /// </remarks>

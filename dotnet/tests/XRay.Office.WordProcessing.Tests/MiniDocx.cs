@@ -25,11 +25,13 @@ internal static class MiniDocx
     /// <param name="sectionProperties">The children of the body's <c>w:sectPr</c>, or null for Letter with
     /// one-inch margins.</param>
     /// <param name="numbering">The children of <c>w:numbering</c>, or null for no numbering part.</param>
+    /// <param name="header">The children of the default header's <c>w:hdr</c>, or null for none.</param>
     public static WordProcessingPages Layout(
         string body, string styles = "", string settings = "", string? sectionProperties = null,
-        string? numbering = null)
+        string? numbering = null, string? header = null)
     {
-        using MemoryStream package = Build(body, styles, settings, sectionProperties, numbering);
+        using MemoryStream package = Build(
+            body, styles, settings, sectionProperties, numbering, header: header);
         using DocumentSource source = DocumentSource.FromStream(package, "mini.docx");
         using IDocument document = new WordProcessingReader().Read(source);
         return (WordProcessingPages)((IPaginatedDocument)document).Layout();
@@ -38,7 +40,7 @@ internal static class MiniDocx
     /// <summary>Builds the package.</summary>
     public static MemoryStream Build(
         string body, string styles = "", string settings = "", string? sectionProperties = null,
-        string? numbering = null)
+        string? numbering = null, string? comments = null, string? header = null)
     {
         const string ContentTypes = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -73,6 +75,8 @@ internal static class MiniDocx
                             Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
               <Relationship Id="rId3" Target="numbering.xml"
                             Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
+              <Relationship Id="rId4" Target="header1.xml"
+                            Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header"/>
             </Relationships>
             """;
 
@@ -82,6 +86,15 @@ internal static class MiniDocx
                <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"
                         w:header="720" w:footer="720" w:gutter="0"/>
                """;
+
+        if (header is not null)
+        {
+            section =
+                """
+                <w:headerReference w:type="default" r:id="rId4"
+                 xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>
+                """ + section;
+        }
 
         MemoryStream result = new();
         using (ZipArchive archive = new(result, ZipArchiveMode.Create, leaveOpen: true))
@@ -97,6 +110,18 @@ internal static class MiniDocx
             {
                 Write(archive, "word/numbering.xml",
                       $"""<?xml version="1.0" encoding="UTF-8"?><w:numbering xmlns:w="{W}">{numbering}</w:numbering>""");
+            }
+
+            if (header is not null)
+            {
+                Write(archive, "word/header1.xml",
+                      $"""<?xml version="1.0" encoding="UTF-8"?><w:hdr xmlns:w="{W}">{header}</w:hdr>""");
+            }
+
+            if (comments is not null)
+            {
+                Write(archive, "word/comments.xml",
+                      $"""<?xml version="1.0" encoding="UTF-8"?><w:comments xmlns:w="{W}">{comments}</w:comments>""");
             }
 
             Write(archive, "word/document.xml",

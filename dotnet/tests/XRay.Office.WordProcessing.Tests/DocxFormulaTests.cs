@@ -26,12 +26,10 @@ namespace XRay.Office.WordProcessing.Tests;
 /// <c>probes/omml-r163/results.md</c>, where all fifteen failed.
 /// </para>
 /// <para>
-/// <strong>What these assertions deliberately do not pin.</strong> The reference lays a formula out
-/// in <em>two</em> dimensions — a stacked fraction, limits above and below an n-ary, a vinculum
-/// over a radicand — and this walk puts every mark on one line in reading order. So the tests below
-/// assert that the generated marks are <em>present and in the right order</em>, which is what the
-/// one-dimensional rendering can honestly claim, and say nothing about where they sit. A later
-/// round that adds a math box model should tighten them rather than delete them.
+/// <strong>What these assertions do not pin.</strong> A formula is drawn in two dimensions, as one object of its
+/// line, so its characters are not in the paragraph's text: what is read here is the text the object stands
+/// for (<c>PageParagraph.ReadableText</c>), which an outline entry quotes. Where the marks sit is
+/// <see cref="Formulas.DocxFormulaLayoutTests"/>.
 /// </para>
 /// </remarks>
 public sealed class DocxFormulaTests
@@ -40,8 +38,8 @@ public sealed class DocxFormulaTests
 
     /// <summary>A fraction draws a solidus between its terms.</summary>
     /// <remarks>
-    /// The reference stacks them over a rule. Until there is a box to stack them in, the division
-    /// has to be *visible* — <c>ab</c> is not a reading of <c>a/b</c>, it is a different expression.
+    /// The page stacks them over a rule. On one line the division has to be *visible* — <c>ab</c> is not
+    /// a reading of <c>a/b</c>, it is a different expression.
     /// </remarks>
     [Fact]
     public void AFractionSeparatesItsTerms() => Arm("frac").ShouldBe("a/b");
@@ -93,8 +91,7 @@ public sealed class DocxFormulaTests
 
     /// <summary>A matrix draws its cells row by row inside the delimiters that hold it.</summary>
     /// <remarks>
-    /// Cells separated by a space and rows by a line break — what a one-dimensional rendering of a
-    /// grid can offer. The reference draws a real 2×2.
+    /// Cells separated by a space and rows by a line break: a grid on one line. The page has a real 2×2.
     /// </remarks>
     [Fact]
     public void AMatrixDrawsEveryCell() => Arm("matrix").ShouldStartWith("(a b");
@@ -129,8 +126,7 @@ public sealed class DocxFormulaTests
     /// <summary>Every construct is stated a second time as display maths, and draws the same.</summary>
     /// <remarks>
     /// A `m:oMathPara` is a paragraph of its own holding one `m:oMath`, so it exercises the walk
-    /// from a different entry point. The reference also centres it and gives it the height of the
-    /// StarMath object it builds; neither is asserted here — see the class remarks.
+    /// from a different entry point.
     /// </remarks>
     [Fact]
     public void TheDisplayFormOfEachConstructDrawsTheSameMarks()
@@ -161,6 +157,6 @@ public sealed class DocxFormulaTests
         using IDocument document = new WordProcessingReader().Read(source);
 
         var pages = (WordProcessingPages)((IPaginatedDocument)document).Layout();
-        return [.. pages.Paragraphs.Select(paragraph => paragraph.Text)];
+        return [.. pages.Paragraphs.Select(paragraph => paragraph.ReadableText)];
     }
 }

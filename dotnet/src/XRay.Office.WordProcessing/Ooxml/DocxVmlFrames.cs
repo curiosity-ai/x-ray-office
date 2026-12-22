@@ -346,6 +346,7 @@ internal static class DocxVmlFrames
                 : FramePicture.None;
 
             string? memberPreset = PresetOf(member, member);
+            (bool Across, bool Down) turnedOver = MirrorsOf(member, member, box);
             VmlPaint paint = PaintOf(member, box, memberPreset);
             if (segment is { } sense) paint = paint with { IsLineMirrored = sense.Mirrored };
 
@@ -369,6 +370,9 @@ internal static class DocxVmlFrames
                 BorderColour = paint.Line,
                 BorderWidth = paint.Width,
                 Preset = memberPreset,
+                Adjustments = AdjustmentsOf(member, member, new DocSize(placed.Width, placed.Height)),
+                MirrorsOutlineAcross = turnedOver.Across,
+                MirrorsOutlineDown = turnedOver.Down,
                 IsLine = paint.IsLine,
                 IsLineMirrored = paint.IsLineMirrored,
                 HeadEnd = paint.HeadEnd,
@@ -461,6 +465,7 @@ internal static class DocxVmlFrames
             : FramePicture.None;
 
         string? preset = PresetOf(shape, element);
+        (bool Across, bool Down) turnedOver = MirrorsOf(shape, element, style);
         VmlPaint paint = PaintOf(shape, style, preset);
         VmlFontwork warp = DocxVmlFontwork.Read(
             shape, ShapeTypeOf(shape, element), new DocSize(across, down), typeface);
@@ -469,6 +474,7 @@ internal static class DocxVmlFrames
         {
             (across, down) = (warp.Box.Width, warp.Box.Height);
             paint = FontworkPaint(shape, style);
+            turnedOver = default;
         }
 
         return new PageFrame
@@ -488,12 +494,16 @@ internal static class DocxVmlFrames
             BorderColour = paint.Line,
             BorderWidth = paint.Width,
             Preset = preset,
+            Adjustments = AdjustmentsOf(shape, element, new DocSize(across, down)),
+            MirrorsOutlineAcross = turnedOver.Across,
+            MirrorsOutlineDown = turnedOver.Down,
             IsLine = paint.IsLine,
             IsLineMirrored = paint.IsLineMirrored,
             HeadEnd = paint.HeadEnd,
             TailEnd = paint.TailEnd,
             Blocks = box is not null && content is not null ? content(box) : [],
             Padding = box is null ? default : Insets(box),
+            TextDirection = box is null ? CellTextDirection.LeftToRight : TextDirectionOf(box, style),
             HasFixedHeight = box is not null && !GrowsWithText(shape, box),
         };
     }
@@ -562,6 +572,7 @@ internal static class DocxVmlFrames
             : (style.TryGetValue("margin-top", out string? mt) ? Css(mt) : null) ?? Length.Zero;
 
         string? preset = PresetOf(shape, element);
+        (bool Across, bool Down) turnedOver = MirrorsOf(shape, element, style);
         VmlPaint paint = PaintOf(shape, style, preset);
 
         // Which diagonal of the box is drawn comes from the endpoints for a `v:line` and from
@@ -575,6 +586,7 @@ internal static class DocxVmlFrames
         {
             (across, down) = (warp.Box.Width, warp.Box.Height);
             paint = FontworkPaint(shape, style);
+            turnedOver = default;
         }
 
         return new PageFrame
@@ -606,12 +618,16 @@ internal static class DocxVmlFrames
             BorderColour = paint.Line,
             BorderWidth = paint.Width,
             Preset = preset,
+            Adjustments = AdjustmentsOf(shape, element, new DocSize(across, down)),
+            MirrorsOutlineAcross = turnedOver.Across,
+            MirrorsOutlineDown = turnedOver.Down,
             IsLine = paint.IsLine,
             IsLineMirrored = paint.IsLineMirrored,
             HeadEnd = paint.HeadEnd,
             TailEnd = paint.TailEnd,
             Blocks = box is not null && content is not null ? content(box) : [],
             Padding = box is null ? default : Insets(box),
+            TextDirection = box is null ? CellTextDirection.LeftToRight : TextDirectionOf(box, style),
             HasFixedHeight = box is not null && !GrowsWithText(shape, box),
         };
     }
@@ -771,52 +787,36 @@ internal static class DocxVmlFrames
         if (shape.Name.LocalName is not "shape") return null;
         if (Spt(shape, ShapeTypeOf(shape, scope)) is not { } spt) return null;
 
-        return spt switch
+        return EscherPresets.NameOf(spt);
+    }
+
+    /// <summary>The handles a shape states in <c>adj</c>, in its preset's terms.</summary>
+    private static IReadOnlyDictionary<string, double>? AdjustmentsOf(XElement shape, XElement scope, DocSize size)
+    {
+        XElement? type = ShapeTypeOf(shape, scope);
+        if (Spt(shape, type) is not { } spt) return null;
+
+        // An empty place in the list is a handle left at its default: `adj=",3600"`.
+        string text = shape.Attribute("adj")?.Value ?? type?.Attribute("adj")?.Value ?? "";
+        string[] parts = text.Split(',', EscherPresets.MostAdjustments + 1);
+        int?[] stated = new int?[Math.Min(parts.Length, EscherPresets.MostAdjustments)];
+        for (int i = 0; i < stated.Length; i++)
         {
-            1 or 202 => "rect",
-            2 => "roundRect",
-            3 => "ellipse",
-            4 => "diamond",
-            5 => "triangle",
-            6 => "rtTriangle",
-            7 => "parallelogram",
-            8 => "trapezoid",
-            9 => "hexagon",
-            10 => "octagon",
-            11 => "plus",
-            12 => "star5",
-            13 => "rightArrow",
-            15 => "homePlate",
-            16 => "cube",
-            21 => "plaque",
-            22 => "can",
-            23 => "donut",
-            34 => "bentConnector3",
-            38 => "curvedConnector3",
-            55 => "chevron",
-            62 => "wedgeRoundRectCallout",
-            66 => "leftArrow",
-            67 => "downArrow",
-            68 => "upArrow",
-            93 => "stripedRightArrow",
-            102 => "curvedRightArrow",
-            103 => "curvedLeftArrow",
-            104 => "curvedUpArrow",
-            105 => "curvedDownArrow",
-            109 => "flowChartProcess",
-            110 => "flowChartDecision",
-            111 => "flowChartInputOutput",
-            112 => "flowChartPredefinedProcess",
-            113 => "flowChartInternalStorage",
-            114 => "flowChartDocument",
-            116 => "flowChartTerminator",
-            117 => "flowChartPreparation",
-            118 => "flowChartManualInput",
-            119 => "flowChartManualOperation",
-            120 => "flowChartConnector",
-            125 => "flowChartCollate",
-            _ => null,
-        };
+            if (int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+                stated[i] = value;
+        }
+
+        return EscherPresets.Adjustments(spt, stated, size);
+    }
+
+    /// <summary>Whether a shape's outline is turned over, across and down.</summary>
+    private static (bool Across, bool Down) MirrorsOf(
+        XElement shape, XElement scope, Dictionary<string, string> style)
+    {
+        string flip = style.GetValueOrDefault("flip") ?? "";
+        bool inverted = Spt(shape, ShapeTypeOf(shape, scope)) is { } spt && EscherPresets.IsPresetInverted(spt);
+        return (flip.Contains('x', StringComparison.OrdinalIgnoreCase),
+                flip.Contains('y', StringComparison.OrdinalIgnoreCase) != inverted);
     }
 
     /// <summary>The shape's <c>MSO_SPT</c>, from its own <c>o:spt</c>, its type's, or its id.</summary>
@@ -1487,6 +1487,27 @@ internal static class DocxVmlFrames
             "bottom-margin-area" => FrameVerticalOrigin.BottomMarginArea,
             _ => FrameVerticalOrigin.Paragraph,
         };
+
+    /// <summary>
+    /// Which way a text box's words run: <c>layout-flow</c>, whose vertical is downwards unless
+    /// <c>mso-layout-flow-alt</c> says up. Stated on the <c>v:textbox</c>, or on the shape.
+    /// </summary>
+    private static CellTextDirection TextDirectionOf(XElement content, Dictionary<string, string> shape)
+    {
+        Dictionary<string, string> own = Enclosure(content) is { } box ? Style(box) : [];
+
+        string? Stated(string name) => own.GetValueOrDefault(name) ?? shape.GetValueOrDefault(name);
+
+        if (Stated("layout-flow")?.StartsWith("vertical", StringComparison.OrdinalIgnoreCase) != true)
+            return CellTextDirection.LeftToRight;
+
+        return Stated("mso-layout-flow-alt")?.ToLowerInvariant() switch
+        {
+            "bottom-to-top" => CellTextDirection.BottomToTopLeftToRight,
+            "horizontal-ideographic" => CellTextDirection.LeftToRight,
+            _ => CellTextDirection.TopToBottomRightToLeft,
+        };
+    }
 
     /// <summary>The declarations of a VML shape's <c>style</c> attribute, lower-cased and trimmed.</summary>
     private static Dictionary<string, string> Style(XElement shape)

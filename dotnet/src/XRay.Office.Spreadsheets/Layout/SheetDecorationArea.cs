@@ -94,11 +94,13 @@ internal static class SheetDecorationArea
     /// leaves the scan bounded by the columns that state a format of their own, which is what it
     /// was bounded by before the sideways limit was measured.
     /// </param>
+    /// <param name="isHidden">Whether a column is hidden, and so widens nothing. Null for never.</param>
     public static SheetRange Extend(
         SheetRange used,
         SheetFormatting formatting,
         IReadOnlyDictionary<int, int>? lastDataRowByColumn = null,
-        int allocatedLastColumn = -1)
+        int allocatedLastColumn = -1,
+        Func<int, bool>? isHidden = null)
     {
         ArgumentNullException.ThrowIfNull(formatting);
         if (formatting.IsEmpty) return used;
@@ -184,6 +186,7 @@ internal static class SheetDecorationArea
 
         for (int column = 0; column <= allocated; column++)
         {
+            if (isHidden?.Invoke(column) == true) continue;
             if (Scan(column) is not { } reached) continue;
 
             // Calc widens the block to the column only when that column's own scan found

@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using XRay.Office.Core.Graphics;
 using XRay.Office.Text.Fonts;
+using XRay.Office.Text.Shaping;
 
 namespace XRay.Office.Rendering.Pdf;
 
@@ -62,6 +63,16 @@ internal sealed class PdfFontCatalogue(IPdfFontProvider provider, bool embed, Pd
         {
             RecordText(existing.Subset, existing.Code, text);
             return (existing.Subset.Resource, existing.Code);
+        }
+
+        // The missing-glyph box is glyph 0 of every subset already, so it is drawn by code 0: the
+        // subsetter leaves it there and a second code for it would show nothing. A colour face is
+        // written as char procs, one per code from 1, and keeps an ordinary code.
+        if (glyphId == 0 && !ColourBitmaps.Has(face.OpenType))
+        {
+            face.Placed[0] = (face.Current, 0);
+            RecordText(face.Current, 0, text);
+            return (face.Current.Resource, 0);
         }
 
         if (face.Current.GlyphsByCode.Count > CodesPerSubset) face.Current = NewSubset(face);
@@ -237,7 +248,8 @@ internal sealed class PdfFontCatalogue(IPdfFontProvider provider, bool embed, Pd
         if (string.IsNullOrEmpty(text)) return;
         if (subset.Text.ContainsKey(code)) return;
 
-        subset.Text[code] = text;
+        // A non-breaking hyphen is drawn as an ordinary one, and a search looks for that.
+        subset.Text[code] = text.Replace(ShapingControls.NonBreakingHyphen, '-');
     }
 
     /// <summary>

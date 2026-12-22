@@ -43,6 +43,15 @@ internal static class SheetConditions
     /// <summary>What a cell or a literal is worth: a number, a string, or nothing at all.</summary>
     internal readonly record struct Value(double? Number, string? Text)
     {
+        /// <summary>
+        /// An error such as <c>#N/A</c>. Every calculation it enters becomes one, and only
+        /// <c>ISERROR</c> and <c>IFERROR</c> see it.
+        /// </summary>
+        public static Value Error { get; } = new() { IsError = true };
+
+        /// <summary>Whether this is an error.</summary>
+        public bool IsError { get; private init; }
+
         /// <summary>An empty cell, which equals neither a number nor a non-empty string.</summary>
         public static Value Blank { get; }
 
@@ -55,7 +64,7 @@ internal static class SheetConditions
         public static Value OfText(string text) => new(null, text);
 
         /// <summary>True when the cell holds nothing.</summary>
-        public bool IsBlank => Number is null && Text is null;
+        public bool IsBlank => Number is null && Text is null && !IsError;
 
         /// <summary>
         /// Compares two values the way a condition does.
@@ -77,6 +86,8 @@ internal static class SheetConditions
         /// <param name="op">One of <c>=</c>, <c>&lt;&gt;</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c>.</param>
         public static bool Compare(Value left, Value right, string op)
         {
+            if (left.IsError || right.IsError) return false;
+
             int order = Order(left, right);
 
             return op switch
@@ -142,17 +153,33 @@ internal static class SheetConditions
             return Reference(one);
         }
 
-        /// <summary>What this side is worth at a position, given the shift from the anchor.</summary>
+        /// <summary>The operand as a whole expression, when it is more than a value or a cell.</summary>
+        public SheetFormula.Node? Formula { get; private init; }
+
+        /// <summary>An operand that is evaluated.</summary>
+        /// <param name="root">The parsed expression.</param>
+        public static Operand OfFormula(SheetFormula.Node root)
+            => new(false, 0, 0, false, false, Value.Blank) { Formula = root };
+
+        /// <summary>What it is worth at a position: an error when it cannot be evaluated.</summary>
         /// <param name="sheet">The sheet's values.</param>
         /// <param name="rowShift">Rows from the cell the formula was written for.</param>
         /// <param name="columnShift">Columns from it.</param>
-        public Value Resolve(Sheet sheet, int rowShift, int columnShift)
+        /// <param name="row">The zero-based row being tested, which only an expression asks for.</param>
+        /// <param name="column">The zero-based column being tested.</param>
+        public Value Resolve(Sheet sheet, int rowShift, int columnShift, int row = 0, int column = 0)
         {
+            if (Formula is not null)
+            {
+                return SheetFormula.Evaluate(Formula, sheet, row, column, rowShift, columnShift)
+                       ?? Value.Error;
+            }
+
             if (!IsReference) return Literal;
 
-            int row = AbsoluteRow ? Row : Row + rowShift;
-            int column = AbsoluteColumn ? Column : Column + columnShift;
-            return row < 0 || column < 0 ? Value.Blank : sheet.At(row, column);
+            int at = AbsoluteRow ? Row : Row + rowShift;
+            int across = AbsoluteColumn ? Column : Column + columnShift;
+            return at < 0 || across < 0 ? Value.Blank : sheet.At(at, across);
         }
 
         private static Operand OfLiteral(Value value) => new(false, 0, 0, false, false, value);
@@ -231,15 +258,16 @@ internal static class SheetConditions
         /// <param name="names">The workbook's defined names, by name.</param>
         /// <param name="anchorRow">The zero-based row the rule's formula is written for.</param>
         /// <param name="anchorColumn">The zero-based column it is written for.</param>
+        /// <param name="otherSheet">Another sheet's values by its name.</param>
         public static Expression? Parse(
             string? formula, string sheetName, Dictionary<string, string> names,
-            int anchorRow, int anchorColumn)
+            int anchorRow, int anchorColumn, Func<string, Sheet?>? otherSheet = null)
         {
             ArgumentNullException.ThrowIfNull(names);
 
             return SheetFormula.Parse(
                        formula, sheetName, name => names.GetValueOrDefault(name),
-                       anchorRow, anchorColumn)
+                       anchorRow, anchorColumn, otherSheet)
                 is { } root
                 ? new Expression(root)
                 : null;
@@ -333,18 +361,23 @@ internal static class SheetConditions
         /// <summary>Reads one, or null when the operator or the operands are not understood.</summary>
         /// <param name="op">The rule's <c>operator</c> attribute.</param>
         /// <param name="formulas">Its <c>&lt;formula&gt;</c> children, one or two of them.</param>
-        public static CellIs? Parse(string? op, List<string> formulas)
+        /// <param name="expression">
+        /// What reads an operand that is neither a literal nor a plain reference, such as
+        /// <c>TODAY()+30</c> or a defined name.
+        /// </param>
+        public static CellIs? Parse(
+            string? op, List<string> formulas, Func<string, SheetFormula.Node?>? expression = null)
         {
             if (op is null || formulas.Count == 0) return null;
 
             bool two = op is "between" or "notBetween";
             if (formulas.Count < (two ? 2 : 1)) return null;
-            if (Operand.Parse(formulas[0]) is not { } first) return null;
+            if (OperandOf(formulas[0]) is not { } first) return null;
 
             Operand? second = null;
             if (two)
             {
-                if (Operand.Parse(formulas[1]) is not { } parsed) return null;
+                if (OperandOf(formulas[1]) is not { } parsed) return null;
                 second = parsed;
             }
 
@@ -352,6 +385,10 @@ internal static class SheetConditions
                        or "greaterThanOrEqual" or "lessThanOrEqual" or "between" or "notBetween"
                 ? new CellIs(op, first, second)
                 : null;
+
+            Operand? OperandOf(string text)
+                => Operand.Parse(text)
+                   ?? (expression?.Invoke(text) is { } root ? Operand.OfFormula(root) : null);
         }
 
         /// <inheritdoc/>
@@ -361,7 +398,12 @@ internal static class SheetConditions
             int columnShift = column - anchorColumn;
 
             Value cell = sheet.At(row, column);
-            Value first = First.Resolve(sheet, rowShift, columnShift);
+
+            // A tested cell holding an error is worth nothing here, where the reference reads its
+            // number and gets zero; an operand that is one leaves nothing to compare with.
+            if (cell.IsError) cell = Value.Blank;
+            Value first = First.Resolve(sheet, rowShift, columnShift, row, column);
+            if (first.IsError) return false;
 
             switch (Operator)
             {
@@ -373,7 +415,8 @@ internal static class SheetConditions
                 case "lessThanOrEqual": return Value.Compare(cell, first, "<=");
                 default:
                     if (Second is not { } upper) return false;
-                    Value second = upper.Resolve(sheet, rowShift, columnShift);
+                    Value second = upper.Resolve(sheet, rowShift, columnShift, row, column);
+                    if (second.IsError) return false;
                     bool inside = Value.Compare(cell, first, ">=") && Value.Compare(cell, second, "<=");
                     return Operator is "between" ? inside : !inside;
             }

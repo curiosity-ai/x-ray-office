@@ -1,4 +1,5 @@
 using XRay.Office.Core.Documents;
+using XRay.Office.Core.Extraction;
 using XRay.Office.Core.Geometry;
 using XRay.Office.TestKit;
 using Shouldly;
@@ -86,6 +87,36 @@ public sealed class DocxObjectDuplicateTests
         // is what distinguishes "one picture" from "the wrong one of the two".
         placed.Width.Points.ShouldBe(77.25, 0.1);
         placed.Height.Points.ShouldBe(49.5, 0.1);
+    }
+
+    /// <summary>The picture's alternative text is the shape's <c>alt</c>.</summary>
+    /// <remarks>
+    /// LibreOffice f3c00ada692 (tdf#165362, 27.2). A group's own <c>alt</c> is its name there, so
+    /// only the shape holding the picture is asked.
+    /// </remarks>
+    [Fact]
+    public void ItsAlternativeTextIsTheShapesOwn()
+    {
+        using MemoryStream package = new();
+        package.Write(File.ReadAllBytes(Corpus.Require(Fixture)));
+        using (System.IO.Compression.ZipArchive zip =
+               new(package, System.IO.Compression.ZipArchiveMode.Update, leaveOpen: true))
+        {
+            System.IO.Compression.ZipArchiveEntry entry = zip.GetEntry("word/document.xml")!;
+            string xml;
+            using (StreamReader reader = new(entry.Open())) xml = reader.ReadToEnd();
+            entry.Delete();
+            using StreamWriter writer = new(zip.CreateEntry("word/document.xml").Open());
+            writer.Write(xml.Replace("<v:shape ", "<v:shape alt=\"Customer form\" ", StringComparison.Ordinal));
+        }
+
+        using IDocument document = new WordProcessingReader().Read(
+            DocumentSource.FromBytes(package.ToArray(), "alt.docx"));
+
+        Images(document.Content).ShouldHaveSingleItem().AlternativeText.ShouldBe("Customer form");
+
+        static IEnumerable<ContentImage> Images(ContentNode node)
+            => node is ContentImage image ? [image] : node.Children.SelectMany(Images);
     }
 
     [Fact]

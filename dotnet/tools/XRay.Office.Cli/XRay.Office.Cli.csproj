@@ -5,7 +5,7 @@
     <RootNamespace>XRay.Office.Cli</RootNamespace>
     <!--
       The assembly keeps the project's name, XRay.Office.Cli, so the binary sits at
-      bin/<config>/net10.0/<rid>/XRay.Office.Cli, which is where the skills' scripts look for it.
+      bin/<config>/net11.0/<rid>/XRay.Office.Cli, which is where the skills' scripts look for it.
       The user-facing command name comes from ToolCommandName below.
 
       Not packable: the shipped surface is the libraries under src/, and this tool exists for

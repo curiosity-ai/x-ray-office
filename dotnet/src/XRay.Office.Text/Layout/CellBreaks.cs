@@ -1,34 +1,39 @@
 using System.Globalization;
+using XRay.Office.Core.Units;
 
 namespace XRay.Office.Text.Layout;
 
 /// <summary>
-/// A stretch of a paragraph that breaks between <em>characters</em> rather than between words.
+/// A stretch of a paragraph that is one unbreakable portion, and that breaks between
+/// <em>characters</em> only when it is wider than a whole line.
 /// </summary>
 /// <remarks>
 /// <para>
-/// EditEngine's field. A field is one portion of the line whatever its length, and when it is
-/// wider than the room left on the line it is not moved down and it is not offered to the break
-/// iterator: <c>ImpEditEngine::CreateLines</c>' <c>EE_FEATURE_FIELD</c> branch walks the field's
-/// own text with <c>XBreakIterator::nextCharacters(…, CharacterIteratorMode::SKIPCELL, …)</c> and
-/// records a break wherever the next <em>cell</em> would overflow
-/// (<c>editeng/source/editeng/impedit3.cxx</c>:1101-1200). A cell is a grapheme cluster, so on
-/// Latin text that is an opportunity at every character.
+/// EditEngine's field. <c>ImpEditEngine::CreateLines</c>' <c>EE_FEATURE_FIELD</c> branch
+/// (<c>editeng/source/editeng/impedit3.cxx</c>) makes a field one portion whatever its length and
+/// never offers its text to the break iterator, so four things follow:
+/// </para>
+/// <list type="bullet">
+///   <item><description>A field that does not fit the rest of its line moves whole to the next one,
+///   whatever stands in front of it and whatever blanks it holds itself.</description></item>
+///   <item><description>A field wider than the line it starts is filled to the cell
+///   (<c>CharacterIteratorMode::SKIPCELL</c>, a grapheme cluster), every sub-line against that
+///   line's own width.</description></item>
+///   <item><description>Nothing follows such a field on its last sub-line: the text behind it
+///   starts a line of its own.</description></item>
+///   <item><description>Text glued to a field that fits may still leave it, because the field's end
+///   is where one portion stops and the next begins.</description></item>
+/// </list>
+/// <para>
+/// That is the state since upstream ea13a92b008 (tdf#159861, in 26.8.4), which reverted the
+/// tdf#154248 rule 26.2 to 26.8.3 followed: there a field filled whatever room was left on its line
+/// and the text after it carried on behind its last sub-line. Measured on 26.8.4.1 against 26.8.3.1
+/// over the variants <c>CellBreakTests</c> pins.
 /// </para>
 /// <para>
-/// That is the whole of <em>“the reference breaks a long URL mid-token where we break only at
-/// <c>-</c> and <c>/</c>”</em>: it is neither a URL rule nor a hyphenation rule, it is what a
-/// field does — and a <c>text:a</c> in a draw shape's text <em>is</em> a field, because
-/// <c>txtparai.cxx</c>:1352-1370 picks <c>XMLUrlFieldImportContext</c> whenever the cursor has no
-/// <c>HyperLinkURL</c> property, which is every Draw and Impress text.
-/// </para>
-/// <para>
-/// Two consequences for the fill loop, and the second is as important as the first. The
-/// opportunities inside such a stretch are <em>added</em> to the break iterator's, so a field
-/// that fits is still placed whole and a field that does not is filled to the character rather
-/// than pushed onto the next line. And the solidus glue — see
-/// <c>LineFiller.GluedAcrossSolidus</c> — must not fire on a break inside one, because that rule
-/// belongs to <c>BreakIterator_Unicode::getLineBreak</c> and a field never asks it anything.
+/// A <c>text:a</c> in a draw shape's text is a field, because <c>txtparai.cxx</c>:1352-1370 picks
+/// <c>XMLUrlFieldImportContext</c> whenever the cursor has no <c>HyperLinkURL</c> property, which is
+/// every Draw and Impress text; an <c>a:hlinkClick</c> run is one by <c>textrun.cxx</c>:149-157.
 /// </para>
 /// </remarks>
 /// <param name="Start">The stretch's first character.</param>
@@ -42,25 +47,18 @@ public readonly record struct CellBrokenSpan(int Start, int Length)
     /// Whether a line ending at <paramref name="index"/> would break <em>inside</em> the stretch.
     /// </summary>
     /// <remarks>
-    /// Strictly inside: a break at the stretch's own start or end is an ordinary one, decided by
-    /// the text around it, and is not the field's rule.
+    /// Strictly inside: a break at the stretch's own start or end is an ordinary one, and a line that
+    /// begins there is not one the field spilled onto.
     /// </remarks>
     public bool BreaksInside(int index) => index > Start && index < End;
 }
 
 /// <summary>
-/// Adds the break opportunities a <see cref="CellBrokenSpan"/> carries to a paragraph's own.
+/// What a <see cref="CellBrokenSpan"/> does to a paragraph's break opportunities.
 /// </summary>
-/// <remarks>
-/// They are <em>added</em>, never substituted, which is what keeps a stretch that fits its line
-/// inert: the fill takes the last opportunity that fits, so one inside a stretch is only ever
-/// chosen when the stretch itself does not fit the room left.
-/// </remarks>
 internal static class CellBreaks
 {
-    /// <summary>
-    /// Whether any of the stretches breaks strictly inside itself at <paramref name="index"/>.
-    /// </summary>
+    /// <summary>Whether any of the stretches breaks strictly inside itself at an index.</summary>
     public static bool BreaksInside(IReadOnlyList<CellBrokenSpan>? spans, int index)
     {
         if (spans is null) return false;
@@ -73,80 +71,78 @@ internal static class CellBreaks
         return false;
     }
 
-    /// <summary>
-    /// The paragraph's break opportunities with every stretch's own start, and every cell boundary
-    /// inside it, added to them.
-    /// </summary>
-    /// <remarks>
-    /// The boundaries are grapheme clusters rather than UTF-16 indices, which is what
-    /// <c>SKIPCELL</c> means: a surrogate pair, a combining sequence and a regional-indicator pair
-    /// are each one cell, so none of them may be split. On the ASCII a URL is made of the two
-    /// coincide, which is why this is stated rather than assumed.
-    /// </remarks>
-    /// <param name="opportunities">What the break iterator offered, ascending.</param>
-    /// <param name="spans">The cell-broken stretches, which may overlap or repeat.</param>
-    /// <param name="text">The paragraph's text.</param>
-    public static IReadOnlyList<int> Merge(
-        IReadOnlyList<int> opportunities, IReadOnlyList<CellBrokenSpan> spans, string text)
+    /// <summary>The stretch a character belongs to, or null.</summary>
+    public static CellBrokenSpan? SpanAt(IReadOnlyList<CellBrokenSpan>? spans, int index)
     {
-        ArgumentNullException.ThrowIfNull(opportunities);
-        ArgumentNullException.ThrowIfNull(spans);
-        ArgumentNullException.ThrowIfNull(text);
-
-        bool[] added = new bool[text.Length + 1];
-        bool any = false;
+        if (spans is null) return null;
 
         foreach (CellBrokenSpan span in spans)
         {
-            int start = Math.Max(0, span.Start);
-            int end = Math.Min(text.Length, span.End);
-
-            // The stretch's own start is always one of them. `lineBreaksList.push_back(0)` is
-            // unconditional in the branch — *"always add 1st line break (safe, we already know we
-            // are larger than nXWidth)"* — and it is what carries the whole field onto the next
-            // line when even its first cell does not fit and the line already has content
-            // (`bFieldStartNextLine`, `impedit3.cxx`:1148-1149 and :1173-1180). It is
-            // reachable only in that case: a fill takes the last opportunity that fits, so the
-            // stretch's start can only win when nothing inside the stretch does.
-            //
-            // Measured on `probes/pptx-field-r82/`'s `g23`, where a `(` immediately precedes the
-            // link and is therefore no break opportunity of its own: 26.2.4.2 leaves the `(` at
-            // the end of the line and puts the whole link on the next one, and without this the
-            // line breaks in front of the `(` instead.
-            if (start > 0 && start < text.Length)
-            {
-                added[start] = true;
-                any = true;
-            }
-
-            if (end - start <= 1) continue;
-
-            TextElementEnumerator cells =
-                StringInfo.GetTextElementEnumerator(text[start..end]);
-
-            while (cells.MoveNext())
-            {
-                int at = start + cells.ElementIndex;
-                if (at <= start || at >= end) continue;
-
-                added[at] = true;
-                any = true;
-            }
+            if (index >= span.Start && index < span.End) return span;
         }
 
-        if (!any) return opportunities;
+        return null;
+    }
 
+    /// <summary>
+    /// The paragraph's break opportunities with those inside a stretch taken out and every stretch's
+    /// own start and end put in.
+    /// </summary>
+    /// <remarks>
+    /// The start is what leaves an opening bracket at the end of the line when the link behind it
+    /// moves down, where the language offers no break; the end is what lets glued text do the same
+    /// on the other side. Both are portion boundaries to EditEngine, not breaks the iterator found.
+    /// </remarks>
+    /// <param name="opportunities">What the break iterator offered, ascending.</param>
+    /// <param name="spans">The stretches.</param>
+    /// <param name="textLength">The paragraph's length.</param>
+    public static IReadOnlyList<int> Merge(
+        IReadOnlyList<int> opportunities, IReadOnlyList<CellBrokenSpan> spans, int textLength)
+    {
+        ArgumentNullException.ThrowIfNull(opportunities);
+        ArgumentNullException.ThrowIfNull(spans);
+
+        SortedSet<int> merged = [];
         foreach (int at in opportunities)
         {
-            if (at >= 0 && at < added.Length) added[at] = true;
+            if (!BreaksInside(spans, at)) merged.Add(at);
         }
 
-        List<int> merged = [];
-        for (int at = 0; at < added.Length; at++)
+        foreach (CellBrokenSpan span in spans)
         {
-            if (added[at]) merged.Add(at);
+            if (span.Start > 0 && span.Start < textLength) merged.Add(span.Start);
+            if (span.End > 0 && span.End < textLength) merged.Add(span.End);
         }
 
-        return merged;
+        return [.. merged];
+    }
+
+    /// <summary>
+    /// Where a line of a stretch wider than its line ends: after the last cell that fits, and after
+    /// the first whatever it measures.
+    /// </summary>
+    /// <remarks>
+    /// Cells are grapheme clusters, so a surrogate pair, a combining sequence and a regional-indicator
+    /// pair are never split.
+    /// </remarks>
+    /// <param name="text">The paragraph's text.</param>
+    /// <param name="start">The line's first character.</param>
+    /// <param name="end">One past the stretch's last character.</param>
+    /// <param name="limit">The width the line may use.</param>
+    /// <param name="widthTo">The width from <paramref name="start"/> to an index.</param>
+    public static int Cut(string text, int start, int end, Length limit, Func<int, Length> widthTo)
+    {
+        int cut = start;
+        TextElementEnumerator cells = StringInfo.GetTextElementEnumerator(text[start..end]);
+
+        while (cells.MoveNext())
+        {
+            int next = start + cells.ElementIndex + cells.GetTextElement().Length;
+            if (cut > start && widthTo(next) > limit) break;
+
+            cut = next;
+        }
+
+        return cut;
     }
 }

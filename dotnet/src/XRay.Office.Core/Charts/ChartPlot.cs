@@ -378,7 +378,8 @@ public sealed partial record ChartSeries(
     /// </remarks>
     /// <param name="index">The point's index.</param>
     public Colour? FillAt(int index)
-        => PointFills is { } fills && index >= 0 && index < fills.Count && fills[index] is { } own
+        => StyleAt(index) is { StatesFill: true } stated ? stated.Fill
+            : PointFills is { } fills && index >= 0 && index < fills.Count && fills[index] is { } own
             ? own
             : Fill;
 }
@@ -1695,25 +1696,71 @@ public sealed partial record ChartPlot
         double minimum = double.PositiveInfinity;
         double maximum = double.NegativeInfinity;
 
-        bool Included(ChartSeries series) => axis < 0 || series.AxisIndex == axis;
+        foreach (ChartPlot plotter in Plotters(axis))
+        {
+            (double low, double high) = plotter.OwnRange();
+            minimum = Math.Min(minimum, low);
+            maximum = Math.Max(maximum, high);
+        }
+
+        return double.IsInfinity(minimum)
+            ? (null, null)
+            : (minimum, maximum);
+    }
+
+    /// <summary>
+    /// Whether the category at <paramref name="at"/> lies outside a date axis that states where it
+    /// begins and ends.
+    /// </summary>
+    /// <remarks>
+    /// Such a point is not drawn, so it does not stretch the value axis either:
+    /// <c>VSeriesPlotter::getMinimumYInRange</c> looks only between the two ends of the X scale. A
+    /// chart that keeps thirty years of data and shows the last ten is the common case.
+    /// </remarks>
+    private bool IsOffTheAxis(int at)
+        => DateAxis is { } dates
+           && at < dates.CategoryValues.Count
+           && dates.CategoryValues[at] is { } serial
+           && (serial < dates.Minimum || serial > dates.Maximum);
+
+    /// <summary>The range of one plotter's series, stacked if that plotter stacks them.</summary>
+    private (double Minimum, double Maximum) OwnRange()
+    {
+        double minimum = double.PositiveInfinity;
+        double maximum = double.NegativeInfinity;
+
+        // Bars stack their positive and their negative values apart; lines and areas keep one
+        // running sum, so a negative value takes the band back down (AreaChart.cxx:93-97).
+        bool apart = (Series.Count > 0 ? Series[0].Kind ?? Kind : Kind)
+            is not (ChartPlotKind.Line or ChartPlotKind.Area);
 
         if (IsStacked)
         {
             int categories = 0;
             foreach (ChartSeries series in Series)
-                if (Included(series)) categories = Math.Max(categories, series.Values.Count);
+                categories = Math.Max(categories, series.Values.Count);
 
             for (int at = 0; at < categories; at++)
             {
+                if (IsOffTheAxis(at)) continue;
+
                 double positive = 0.0;
                 double negative = 0.0;
                 bool any = false;
+                double? share = StackTotal(at);
 
                 foreach (ChartSeries series in Series)
                 {
-                    if (!Included(series)) continue;
                     if (at >= series.Values.Count) continue;
                     if (series.Values[at] is not { } value || !double.IsFinite(value)) continue;
+
+                    if (!apart)
+                    {
+                        positive += share is { } whole ? value / whole : value;
+                        minimum = Math.Min(minimum, positive);
+                        maximum = Math.Max(maximum, positive);
+                        continue;
+                    }
 
                     any = true;
                     if (value >= 0.0) positive += value; else negative += value;
@@ -1723,7 +1770,7 @@ public sealed partial record ChartPlot
 
                 // A percent stack's category is its own unit, so each half is a fraction of the
                 // total rather than a count — which is what puts the axis at 0 to 1.
-                if (StackTotal(at, axis) is { } total)
+                if (share is { } total)
                 {
                     positive /= total;
                     negative /= total;
@@ -1737,20 +1784,19 @@ public sealed partial record ChartPlot
         {
             foreach (ChartSeries series in Series)
             {
-                if (!Included(series)) continue;
+                bool onCategories = !IsXY(series);
 
-                foreach (double? point in series.Values)
+                for (int at = 0; at < series.Values.Count; at++)
                 {
-                    if (point is not { } value || !double.IsFinite(value)) continue;
+                    if (series.Values[at] is not { } value || !double.IsFinite(value)) continue;
+                    if (onCategories && IsOffTheAxis(at)) continue;
                     minimum = Math.Min(minimum, value);
                     maximum = Math.Max(maximum, value);
                 }
             }
         }
 
-        return double.IsInfinity(minimum)
-            ? (null, null)
-            : (minimum, maximum);
+        return (minimum, maximum);
     }
 
     /// <summary>How many categories the chart plots.</summary>
@@ -1762,7 +1808,17 @@ public sealed partial record ChartPlot
     public int CategoryCount()
     {
         int count = Categories.Count;
-        foreach (ChartSeries series in Series) count = Math.Max(count, series.Values.Count);
+        bool numeric = HasDomainAxis;
+
+        foreach (ChartSeries series in Series)
+        {
+            // A scatter series over columns is placed among their categories and adds none.
+            if (!numeric && (series.Kind ?? Kind) is ChartPlotKind.Scatter or ChartPlotKind.Bubble)
+                continue;
+
+            count = Math.Max(count, series.Values.Count);
+        }
+
         return count;
     }
 }

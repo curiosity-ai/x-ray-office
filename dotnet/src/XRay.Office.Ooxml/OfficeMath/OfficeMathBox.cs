@@ -101,6 +101,33 @@ public static class OfficeMathBox
     /// <param name="Ascent">From the top down to the formula's own baseline.</param>
     public readonly record struct Extent(Length Height, Length Ascent);
 
+    /// <summary>How deep a formula is measured. It is untrusted input and the measuring recurses.</summary>
+    private const int MaxDepth = 256;
+
+    private static bool IsTooDeep(XElement formula)
+    {
+        int depth = 0;
+        XElement at = formula;
+        while (true)
+        {
+            if (at.Elements().FirstOrDefault() is { } child)
+            {
+                if (++depth > MaxDepth) return true;
+                at = child;
+                continue;
+            }
+
+            while (at != formula && at.ElementsAfterSelf().FirstOrDefault() is null)
+            {
+                at = at.Parent!;
+                depth--;
+            }
+
+            if (at == formula) return false;
+            at = at.ElementsAfterSelf().First();
+        }
+    }
+
     /// <summary>
     /// Measures an <c>m:oMath</c> or <c>m:oMathPara</c>, or returns null for anything else.
     /// </summary>
@@ -108,6 +135,7 @@ public static class OfficeMathBox
     {
         if (formula is null || formula.Name.NamespaceName != OoxmlNamespaces.OfficeMath) return null;
         if (formula.Name.LocalName is not ("oMath" or "oMathPara")) return null;
+        if (IsTooDeep(formula)) return null;
 
         Rect body = Row(formula.Elements(), BaseSize);
         if (body.Height <= 0) return null;

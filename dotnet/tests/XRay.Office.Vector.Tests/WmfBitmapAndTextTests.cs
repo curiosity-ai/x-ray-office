@@ -100,6 +100,36 @@ public class WmfBitmapAndTextTests
         image.Diagnostics.ShouldContain(d => d.Code == "PL6033");
     }
 
+    /// <summary>
+    /// Copying the brush needs no bitmap, and a chart copied out of PowerPoint paints the panels
+    /// behind its boxes this way. MS-WMF 2.3.1.2 and 2.3.1.3.
+    /// </summary>
+    [Theory]
+    [InlineData(0x0940, 0x00F00021u, 0x99FFCCu)]
+    [InlineData(0x0922, 0x00F00021u, 0x99FFCCu)]
+    [InlineData(0x0940, 0x00000042u, 0x000000u)]
+    [InlineData(0x0940, 0x00FF0062u, 0xFFFFFFu)]
+    public void ABlitWithNoBitmapFillsItsRectangleWhereTheOperationNeedsNone(
+        int function, uint operation, uint colour)
+    {
+        byte[] payload = new byte[18];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload, operation);
+        BinaryPrimitives.WriteInt16LittleEndian(payload.AsSpan(10), 5 * Mm);
+        BinaryPrimitives.WriteInt16LittleEndian(payload.AsSpan(12), 7 * Mm);
+        BinaryPrimitives.WriteInt16LittleEndian(payload.AsSpan(14), 1 * Mm);
+        BinaryPrimitives.WriteInt16LittleEndian(payload.AsSpan(16), 2 * Mm);
+
+        Recorder recorder = Draw(
+            Square().SolidBrush(0x99, 0xFF, 0xCC).Select(0).Raw((WmfFunction)function, payload));
+
+        (DocRect bounds, Paint paint, _) = recorder.Fills.ShouldHaveSingleItem();
+        paint.ShouldBeOfType<SolidPaint>().Colour.ShouldBe(Colour.FromRgb(colour));
+        bounds.X.Millimetres.ShouldBe(2.0, 0.02);
+        bounds.Y.Millimetres.ShouldBe(1.0, 0.02);
+        bounds.Width.Millimetres.ShouldBe(7.0, 0.02);
+        bounds.Height.Millimetres.ShouldBe(5.0, 0.02);
+    }
+
     [Fact]
     public void ExtTextOutHonoursItsDxArrayRatherThanRemeasuring()
     {

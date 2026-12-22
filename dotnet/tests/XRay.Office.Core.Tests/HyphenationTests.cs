@@ -27,10 +27,10 @@ public class HyphenationTests
 {
     /// <summary>Where the reference install keeps the three files this tree does not ship.</summary>
     /// <remarks>
-    /// The 26.8 branch daily since 2026-10-21. Its <c>hyph_fr.dic</c>, <c>hyph_es.dic</c> and both
+    /// 26.8.4.1. Its <c>hyph_fr.dic</c>, <c>hyph_es.dic</c> and both
     /// English files are byte-identical to 26.2.4.2's, which these breaks were read against.
     /// </remarks>
-    private const string Extensions = "/opt/libreofficedev26.8/share/extensions";
+    private const string Extensions = "/opt/libreoffice26.8/share/extensions";
 
     private static IHyphenator English => Hyphenators.For("en-US")
         ?? throw new InvalidOperationException(

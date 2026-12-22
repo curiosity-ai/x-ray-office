@@ -32,7 +32,7 @@ internal static class DocxDiagramPackage
     private const string Dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
 
     /// <summary>The package as bytes, ready to open over a <see cref="MemoryStream"/>.</summary>
-    public static byte[] Bytes()
+    public static byte[] Bytes(bool relIdsInMainNamespace = false)
     {
         using MemoryStream stream = new();
 
@@ -40,7 +40,9 @@ internal static class DocxDiagramPackage
         {
             Write(archive, "[Content_Types].xml", ContentTypes);
             Write(archive, "_rels/.rels", RootRelationships);
-            Write(archive, "word/document.xml", Document);
+            Write(archive, "word/document.xml", relIdsInMainNamespace
+                ? Document.Replace($"<dgm:relIds xmlns:dgm=\"{Dgm}\"", "<a:relIds", StringComparison.Ordinal)
+                : Document);
             Write(archive, "word/_rels/document.xml.rels", DocumentRelationships);
             Write(archive, "word/theme/theme1.xml", Theme);
             Write(archive, "word/diagrams/data1.xml", DataModel);

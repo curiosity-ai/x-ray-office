@@ -34,7 +34,7 @@ public sealed class MetricsShaper : ITextShaper
         List<ShapedGlyph> glyphs = new(text.Length);
         for (int i = 0; i < text.Length;)
         {
-            int codePoint = text[i];
+            int codePoint = ShapingControls.Drawn(text[i]);
             int width = 1;
 
             if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))

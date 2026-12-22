@@ -1278,6 +1278,10 @@ internal static class WordParagraphFormats
     /// A flag explicitly switched off (<c>w:beforeAutospacing="0"</c>) states nothing at all: it leaves
     /// the layer's own <c>w:before</c>, and where there is none the search continues outwards.
     /// </para>
+    /// <para>
+    /// A negative <c>w:before</c> or <c>w:after</c> states nothing either: <c>ST_TwipsMeasure</c> has no
+    /// negative values, and Writer passes over one (<c>DomainMapper::lcl_attribute</c>, 39cecbad741).
+    /// </para>
     /// </remarks>
     private static Length AutoOr(
         List<XElement> layers, string autoName, string name, Length autoSpacing)
@@ -1289,7 +1293,7 @@ internal static class WordParagraphFormats
         foreach (XElement layer in layers)
         {
             if (Word.Attribute(layer, autoName) is { } flag && IsSwitchedOn(flag)) return true;
-            if (Twips(layer, name) is not null) return false;
+            if (Twips(layer, name) is { } value && value >= Length.Zero) return false;
         }
 
         return false;
@@ -1300,7 +1304,7 @@ internal static class WordParagraphFormats
     {
         foreach (XElement layer in layers)
         {
-            if (Twips(layer, name) is { } value) return value;
+            if (Twips(layer, name) is { } value && value >= Length.Zero) return value;
         }
 
         return Length.Zero;
@@ -1329,12 +1333,19 @@ internal static class WordParagraphFormats
         string attribute = before ? "beforeAutospacing" : "afterAutospacing";
 
         // A paragraph's own interop grab bag replaces its style's whole, so the first layer holding any
-        // grab-bag entry answers: the two auto-spacing statements, and a paragraph's `w:cnfStyle`, which
-        // writerfilter files there too (`DomainMapper.cxx`:3820).
+        // grab-bag entry answers: the two auto-spacing statements, and a paragraph's `w:cnfStyle`, `w:shd`
+        // and `w:mirrorIndents`, which writerfilter files there too (`DomainMapper.cxx`:3820, 2053, 3322).
+        // The shading is the common one: text pasted from a web page states it on every paragraph, and its
+        // list items keep the space `Normal (Web)` gives them.
         if (Word.Child(paragraphProperties, "spacing") is { } own && HoldsGrabBag(own))
             return Word.Attribute(own, attribute) is not null;
 
-        if (Word.Child(paragraphProperties, "cnfStyle") is not null) return false;
+        if (Word.Child(paragraphProperties, "cnfStyle") is not null
+            || Word.Child(paragraphProperties, "shd") is not null
+            || Word.Child(paragraphProperties, "mirrorIndents") is not null)
+        {
+            return false;
+        }
 
         string? styleId = Word.Attribute(Word.Child(paragraphProperties, "pStyle"), "val")
                           ?? styles.DefaultStyleId(WordStyleType.Paragraph);

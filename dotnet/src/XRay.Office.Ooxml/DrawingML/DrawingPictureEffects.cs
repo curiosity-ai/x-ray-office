@@ -71,28 +71,20 @@ public static class DrawingPictureEffects
         // zero of them -- all 93 occurrences are a knockout.
         if (destination.A != 0) return null;
 
-        // A picture that already carries an alpha channel is NOT knocked out, and this is
-        // measured rather than reasoned. `Graphic::colorChange` branches on
-        // `aBitmap.HasAlpha()` (`vcl/source/graphic/UnoGraphic.cxx`:188-208): an alpha-bearing
-        // bitmap takes `ChangeColorAlpha` and only a bitmap WITHOUT alpha reaches the
-        // `CreateAlphaMask(aColorFrom, nTolerance)` branch that is the knockout.
-        //
-        // Confirmed against the installed 26.2.4.2 on two authored one-shape decks differing in
-        // exactly one thing -- the same pixels and the same clrChange, saved once as an RGB PNG
-        // and once as RGBA (`probes/slides-r51/probe-alpha/`). The RGB deck renders the colour
-        // knocked out; the RGBA deck renders it untouched.
-        //
-        // Skipping this cost `vv_summit_SAIC-PRESENTATION*.pptx` page 13 its exact match: it is
-        // an RGBA PNG that is 66.1% F4F4F4, and knocking that out where the reference does not
-        // took the page from 0.00 to 0.28 unaccounted ink.
-        if (HasAlphaChannel(encoded)) return null;
+        // A picture that already carries an alpha channel loses exactly the stated colour and nothing
+        // near it: `Graphic::colorChange` (`vcl/source/graphic/UnoGraphic.cxx`:189-193) sends it to
+        // `Bitmap::ChangeColorAlpha`, which has no tolerance, and the one it does pass only recolours.
+        // 26.2.4.2 left such a picture alone; 26.8.4.1 clears an RGBA logo's F6F6F6 backdrop
+        // (100_Business_Case_Template_Modern_Format) and an RGBA slide's F4F4F4 one, keeping the
+        // specks of F3F3F3 in it (vv_summit_SAIC-PRESENTATION, page 13).
+        if (HasAlphaChannel(encoded)) return new ColourKnockout(matched with { A = 255 }, 0);
 
         return new ColourKnockout(matched with { A = 255 }, ToleranceFor(encoded));
     }
 
     /// <summary>
-    /// Whether the stored image carries an alpha channel, which decides whether a
-    /// <c>a:clrChange</c> knockout happens at all.
+    /// Whether the stored image carries an alpha channel, which decides how close a pixel has to be to
+    /// an <c>a:clrChange</c>'s colour to be knocked out.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -100,7 +92,7 @@ public static class DrawingPictureEffects
     /// list: every alpha-bearing picture under a <c>clrChange</c> in all 944 corpus documents is
     /// a PNG, and the two formats that carry the rest — JPEG and BMP as stored here — have no
     /// alpha channel at all. A GIF's index transparency and a 32-bit BMP's alpha are not
-    /// detected; both would be knocked out where the reference would not, and neither occurs.
+    /// detected; both would be knocked out with a tolerance the reference does not allow them.
     /// </para>
     /// <para>
     /// PNG states it in <c>IHDR</c>'s colour-type byte — 4 is grey+alpha and 6 is RGBA — and a

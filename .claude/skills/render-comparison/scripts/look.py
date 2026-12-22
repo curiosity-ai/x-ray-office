@@ -84,7 +84,7 @@ def cli() -> pathlib.Path:
         return pathlib.Path(p)
     root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
                           text=True).stdout.strip() or "."
-    return pathlib.Path(root) / "dotnet/tools/XRay.Office.Cli/bin/Debug/net10.0/linux-x64/XRay.Office.Cli"
+    return pathlib.Path(root) / "dotnet/tools/XRay.Office.Cli/bin/Debug/net11.0/linux-x64/XRay.Office.Cli"
 
 
 def resolve(doc: str) -> tuple[pathlib.Path, str]:

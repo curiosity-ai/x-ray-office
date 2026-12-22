@@ -40,7 +40,7 @@ namespace XRay.Office.Ooxml.DrawingML;
 /// and not its data.
 /// </para>
 /// </remarks>
-public static class DrawingChartPlot
+public static partial class DrawingChartPlot
 {
     /// <summary>
     /// The line a chart space with no <c>a:ln</c> of its own is drawn with, outside Impress.
@@ -151,6 +151,7 @@ public static class DrawingChartPlot
         ChartAxes axes = ChartAxes.Read(plotArea, groups);
 
         List<ChartSeries> series = [];
+        List<int> groupSizes = [];
         string?[] categories = [];
         double?[] categoryValues = [];
 
@@ -183,12 +184,24 @@ public static class DrawingChartPlot
         // two axes sets at all. See probes/chart-secaxis/axesset-census.py.
         bool primaryCategories = false;
 
+        // The colour every piece of the chart's text falls back to: what the chart space's own
+        // c:txPr says, and failing that one value for the whole chart, because all three of
+        // ObjectFormatter's auto-text tables carry the same two colours and differ only in size
+        // and weight.
+        Colour automaticText =
+            ColourOf(Child(chartSpace, "txPr"), theme)
+            ?? DrawingChartAutoFormat.TextColourOf(automatic.Style, theme) ?? Colour.Black;
+
+        // And what a data label is set in when neither it nor its series says.
+        ChartLabelFace labelFace = new(
+            AutoText(chartSpace, 10.0, 100), AutoWeight(chartSpace) ?? false, automaticText);
+
         for (int at = 0; at < groups.Count; at++)
         {
             int axisIndex = axes.IndexOf(groups[at]);
 
             (List<ChartSeries> read, string?[] labels, double?[] numbers) = ReadSeries(
-                groups[at], kinds[at], theme, axisIndex, office2007, automatic, ranges);
+                groups[at], kinds[at], theme, axisIndex, office2007, labelFace, automatic, ranges);
 
             if (labels.Length > 0
                 && (categories.Length == 0 || (axisIndex == 0 && !primaryCategories)))
@@ -199,15 +212,10 @@ public static class DrawingChartPlot
             }
 
             series.AddRange(read);
+            groupSizes.Add(read.Count);
         }
 
         if (series.Count == 0) return null;
-
-        // The colour every piece of the chart's text falls back to. One value for the whole
-        // chart, because all three of ObjectFormatter's auto-text tables carry the same two
-        // colours and differ only in size and weight.
-        Colour automaticText =
-            DrawingChartAutoFormat.TextColourOf(automatic.Style, theme) ?? Colour.Black;
 
         // The bar group decides the shape of the category axis and the bar arithmetic, so where
         // there is one it is the chart's own kind whatever came first in the file; that is
@@ -244,8 +252,19 @@ public static class DrawingChartPlot
 
         XElement? upDown = Child(stock, "upDownBars");
 
+        // A scatter group beside horizontal bars runs up the page where the bars' values run
+        // across it, so the two have no value axis in common to share.
+        int other = groups.FindIndex(one => axes.IndexOf(one) == 1);
+        bool crossed = other >= 0
+                       && kinds[other] is ChartPlotKind.Scatter or ChartPlotKind.Bubble
+                       && Value(Child(group, "barDir")) == "bar";
+
         // A c:dateAx is a continuous serial scale and not a run of category slots, so it is
         // resolved here — before the plot is built — and the points are put in date order with it.
+        XElement? legend = Child(chart, "legend");
+        HideDeletedEntries(
+            legend, series, groupSizes, swapped: Value(Child(group, "barDir")) == "bar");
+
         IReadOnlyList<string?> orderedCategories = categories;
         IReadOnlyList<ChartSeries> orderedSeries = series;
 
@@ -317,6 +336,10 @@ public static class DrawingChartPlot
             SecondaryValueScale = axes.Secondary is null ? null : ScaleOf(axes.Secondary),
             SecondaryValueFormat = FormatOf(axes.Secondary),
             SecondaryValueAxisTitle = AxisTitleText(Child(axes.Secondary, "title"), kind),
+            SecondarySharesPrimary = !crossed && !Shown(axes.Secondary),
+            SecondaryDomainScale = Shown(axes.SecondaryDomain)
+                ? ScaleOf(axes.SecondaryDomain)
+                : null,
             DomainScale = ScaleOf(axes.Domain),
 
             // The horizontal axis a scatter group is measured against is normally the second
@@ -345,7 +368,13 @@ public static class DrawingChartPlot
             CategoryLabelPosition = LabelPositionOf(axes.Domain ?? axes.Category),
             CategoryAxisCrossing = CrossingOf(axes.Domain ?? axes.Category),
             CategoryCrossesAt = CrossesAt(axes.Domain ?? axes.Category),
-            Legend = LegendOf(Child(chart, "legend")),
+            Legend = LegendOf(legend),
+            LegendPlacement = LegendPlacementOf(legend),
+            LegendInCorner = Value(Child(legend, "legendPos")) == "tr" && CornerOf(legend) is null,
+            LegendOverlaps = legend is not null && Flag(legend, "overlay") == true,
+            LegendFrame = FrameOf(legend, theme),
+            TitlePosition = CornerOf(Child(chart, "title")),
+            FirstSliceAngle = FirstSliceAngleOf(chart, group),
             Background = FillOf(Child(chartSpace, "spPr"), theme)
                          ?? DrawingChartAutoFormat.FrameFillOf(
                                 automatic.Style, ChartAutoFrame.ChartSpace, theme),
@@ -401,9 +430,12 @@ public static class DrawingChartPlot
             AxisTitleColour = AxisTitleColourOf(plotArea, theme)
                               ?? ColourOf(Child(chart, "title"), theme) ?? automaticText,
             DataLabelColour = DataLabelColourOf(plotArea, theme)
-                              ?? AxisLabelColourOf(plotArea, theme) ?? automaticText,
-            LegendColour = ColourOf(Child(chart, "legend"), theme)
-                           ?? AxisLabelColourOf(plotArea, theme) ?? automaticText,
+                              ?? automaticText,
+
+            // The legend's own c:txPr and nothing nested deeper, as for the size below, and never
+            // the axis labels': each object of the chart is formatted from the chart space's
+            // text properties and its own.
+            LegendColour = ColourOf(Child(legend, "txPr"), theme) ?? automaticText,
 
             // The legend's own c:txPr, not the axes' — every length in the legend is a fraction
             // of it. Read from the legend element directly rather than through its descendants,
@@ -658,14 +690,16 @@ public static class DrawingChartPlot
     /// entry.
     /// </summary>
     /// <remarks>
-    /// A deleted axis is not drawn at all, so this is never asked about one; an
-    /// <c>a:ln/a:noFill</c> is a line the file turns off, and there is nowhere in
-    /// <see cref="ChartGrid"/> to say so, so it is drawn as the automatic colour rather than
-    /// invented away. Two corpus axes state it and both are also <c>c:delete val="1"</c>.
+    /// A deleted axis is not drawn at all, so this is never asked about one. An
+    /// <c>a:ln/a:noFill</c> is a line the file turns off while the axis itself stays: its labels
+    /// and its gridlines are drawn and its line and tick marks are not.
     /// </remarks>
     private static ChartGrid AxisLineOf(
         XElement? axis, DrawingTheme? theme, ChartAutoContext automatic)
-        => AutomaticLine(ChartAutoLine.Axis, Child(axis, "spPr"), theme, automatic);
+        => AutomaticLine(ChartAutoLine.Axis, Child(axis, "spPr"), theme, automatic) with
+        {
+            IsHidden = SuppressesLine(Child(axis, "spPr")),
+        };
 
     /// <summary>
     /// An axis' minor gridlines, with the width and dash they state, or null when it has none.
@@ -1141,6 +1175,9 @@ public static class DrawingChartPlot
         /// <summary>A scatter chart's X axis, or null for a category chart.</summary>
         public XElement? Domain { get; private init; }
 
+        /// <summary>The X axis of a scatter group measured against axes of its own, or null.</summary>
+        public XElement? SecondaryDomain { get; private init; }
+
         /// <summary>
         /// The value axis the category axis crosses — <c>c:catAx/c:crossAx</c> — or null.
         /// </summary>
@@ -1197,7 +1234,10 @@ public static class DrawingChartPlot
                 Category = category,
                 Domain = axes.Domain,
                 Value = remaining.Count > 0 ? remaining[0] : null,
-                Secondary = remaining.Count > 1 ? remaining[1] : null,
+                Secondary = remaining.Count > 1
+                ? OwnValueAxis(value, remaining[0], groups) ?? remaining[1]
+                : null,
+            SecondaryDomain = OwnDomain(value, axes.Domain, groups),
                 Crossing = Matching(value, Value(Child(category, "crossAx")))
                            ?? (remaining.Count > 0 ? remaining[0] : null),
             };
@@ -1216,6 +1256,43 @@ public static class DrawingChartPlot
             }
 
             return resolved;
+        }
+
+        /// <summary>
+        /// The value axis of the first group that is not measured against the primary one.
+        /// </summary>
+        /// <remarks>
+        /// A scatter group names two <c>c:valAx</c>, its X and its Y, and the part may write them
+        /// in either order, so the second value axis of the part is not necessarily a value axis
+        /// of the group's: the last of the group's own <c>c:axId</c>s is.
+        /// </remarks>
+        private static XElement? OwnValueAxis(
+            List<XElement> value, XElement primary, List<XElement> groups)
+        {
+            string? primaryId = IdOf(primary);
+
+            foreach (XElement group in groups)
+            {
+                List<string?> ids = [.. Children(group, "axId").Select(DrawingChartPlot.Value)];
+                if (ids.Count == 0 || ids.Contains(primaryId)) continue;
+                if (Matching(value, ids[^1]) is { } own) return own;
+            }
+
+            return null;
+        }
+
+        /// <summary>The X axis of a scatter group that is not on the chart's own, or null.</summary>
+        private static XElement? OwnDomain(
+            List<XElement> value, XElement? domain, List<XElement> groups)
+        {
+            foreach (XElement group in groups)
+            {
+                if (group.Name.LocalName is not ("scatterChart" or "bubbleChart")) continue;
+                if (Matching(value, First(group)) is { } own && !ReferenceEquals(own, domain))
+                    return own;
+            }
+
+            return null;
         }
 
         private static string? First(XElement group)
@@ -1300,6 +1377,7 @@ public static class DrawingChartPlot
         DrawingTheme? theme,
         int axisIndex,
         bool office2007,
+        ChartLabelFace labelFace,
         ChartAutoContext automatic = default,
         ChartRangeResolver? ranges = null)
     {
@@ -1315,7 +1393,8 @@ public static class DrawingChartPlot
         string? radarStyle = Value(Child(group, "radarStyle"));
 
         // A group's own c:dLbls is the default every series in it inherits.
-        ChartDataLabel? groupLabel = LabelOf(Child(group, "dLbls"), null, kind, office2007);
+        ChartDataLabel? groupLabel = LabelOf(
+            Child(group, "dLbls"), null, kind, office2007, theme, labelFace);
 
         bool smooth = SmoothOf(group, kind, office2007);
 
@@ -1331,6 +1410,7 @@ public static class DrawingChartPlot
         ];
 
         int seriesInGroup = Children(group, "ser").Count();
+        ChartSeriesGroup? own = GroupOf(group, kind);
 
         int stockRole = kind != ChartPlotKind.Stock
             ? -1
@@ -1402,7 +1482,7 @@ public static class DrawingChartPlot
                 numbers,
                 SuppressesFill(properties) ? null : FillOf(properties, theme) ?? autoFill,
                 SuppressesLine(properties) ? null : LineOf(properties, theme) ?? autoLine,
-                SeriesLineWidth(element, properties, automatic, frame, theme, seriesIndex),
+                SeriesLineWidth(properties, automatic, frame, theme, seriesIndex),
                 PointFills(
                     element,
                     numbers.Length,
@@ -1423,12 +1503,21 @@ public static class DrawingChartPlot
                 Smooth = smooth,
                 DashPattern = DashOf(properties),
                 LineCap = CapOf(properties),
-                Label = WithSource(LabelOf(seriesLabels, groupLabel, kind, office2007), sourceFormat),
+                Label = WithSource(
+                    LabelOf(seriesLabels, groupLabel, kind, office2007, theme, labelFace),
+                    sourceFormat),
                 PointLabels = PointLabelsOf(
                     seriesLabels, numbers.Length, groupLabel, kind, sourceFormat, office2007,
-                    DataLabelsRangeOf(element)),
+                    theme, labelFace, DataLabelsRangeOf(element)),
+                PointStyles = PointStylesOf(
+                    element, numbers.Length, theme, autoLine,
+                    AutoLineWidth(automatic, frame, theme, seriesIndex)),
+                Explosion = Percentage(Child(element, "explosion")),
+                VariesByPoint = VariesByPoint(kind, automatic, seriesInGroup, office2007),
                 AxisIndex = axisIndex,
-                Trendlines = TrendlinesOf(element, theme, office2007),
+                Group = own,
+                ErrorBars = ErrorBarsOf(element, theme, automatic, ranges),
+                Trendlines = TrendlinesOf(element, theme, automatic, office2007),
                 SizeValues = sizes,
                 InvertIfNegative = Flag(element, "invertIfNegative") ?? false,
                 StockRole = stockRole >= 0 && stockRole < stockRoles.Length
@@ -1440,6 +1529,82 @@ public static class DrawingChartPlot
         }
 
         return (series, categories, categoryValues);
+    }
+
+    /// <summary>A series' <c>c:errBars</c>, one for each direction it states.</summary>
+    /// <remarks>
+    /// The defaults are <c>ErrorBarModel</c>'s (<c>seriesmodel.cxx</c>): along Y, both ways, a fixed
+    /// value of zero. An automatic line is <c>spOtherLines</c>' text colour
+    /// (<c>objectformatter.cxx</c>:237-244) at the theme's subtle width.
+    /// </remarks>
+    private static List<ChartErrorBars>? ErrorBarsOf(
+        XElement series, DrawingTheme? theme, ChartAutoContext automatic, ChartRangeResolver? ranges)
+    {
+        List<ChartErrorBars>? sets = null;
+
+        // One for each direction is all the format allows.
+        foreach (XElement element in Children(series, "errBars").Take(2))
+        {
+            XElement? properties = Child(element, "spPr");
+            string? type = Value(Child(element, "errBarType"));
+
+            ChartErrorSource source = Value(Child(element, "errValType")) switch
+            {
+                "percentage" => ChartErrorSource.Percentage,
+                "stdDev" => ChartErrorSource.StandardDeviation,
+                "stdErr" => ChartErrorSource.StandardError,
+                "cust" => ChartErrorSource.Custom,
+                _ => ChartErrorSource.Fixed,
+            };
+
+            bool custom = source == ChartErrorSource.Custom;
+
+            sets ??= [];
+            sets.Add(new ChartErrorBars
+            {
+                AlongX = Value(Child(element, "errDir")) == "x",
+                ShowsPlus = type is not "minus",
+                ShowsMinus = type is not "plus",
+                Source = source,
+                Value = Real(Child(element, "val"))
+                        ?? (source == ChartErrorSource.StandardDeviation ? 1.0 : 0.0),
+                Plus = custom ? ReadSequence(Child(element, "plus"), ranges).Numbers : null,
+                Minus = custom ? ReadSequence(Child(element, "minus"), ranges).Numbers : null,
+                HasCaps = Flag(element, "noEndCap") != true,
+                HasLine = !SuppressesLine(properties),
+                Line = LineOf(properties, theme)
+                       ?? DrawingChartAutoFormat.TextColourOf(automatic.Style, theme),
+                LineWidth = StatedLineWidth(properties)
+                            ?? DrawingChartAutoFormat.AutomaticLineWidth(automatic.Styles),
+                DashPattern = DashOf(properties),
+                LineCap = CapOf(properties),
+            });
+        }
+
+        return sets;
+    }
+
+    /// <summary>
+    /// What a type group states about its own stacking and bar spacing, or null for a type that has
+    /// none of it.
+    /// </summary>
+    /// <remarks>
+    /// Read for each group rather than for the chart: a waterfall is stacked columns with unstacked
+    /// lines over them. The three kinds are the ones whose <c>mbSupportsStacking</c> is set in
+    /// <c>typegroupconverter.cxx</c>'s type table; a stock group's gap is its up-down bars' and is
+    /// read with them.
+    /// </remarks>
+    private static ChartSeriesGroup? GroupOf(XElement group, ChartPlotKind kind)
+    {
+        if (kind is not (ChartPlotKind.Bar or ChartPlotKind.Line or ChartPlotKind.Area)) return null;
+
+        string? grouping = Value(Child(group, "grouping"));
+
+        return new ChartSeriesGroup(
+            grouping is "stacked" or "percentStacked",
+            grouping is "percentStacked",
+            Number(Child(group, "gapWidth")) ?? 100.0,
+            Number(Child(group, "overlap")) ?? 0.0);
     }
 
     /// <summary>
@@ -1462,7 +1627,7 @@ public static class DrawingChartPlot
     /// </para>
     /// </remarks>
     private static List<ChartTrendline>? TrendlinesOf(
-        XElement series, DrawingTheme? theme, bool office2007)
+        XElement series, DrawingTheme? theme, ChartAutoContext automatic, bool office2007)
     {
         List<ChartTrendline>? trendlines = null;
 
@@ -1484,8 +1649,14 @@ public static class DrawingChartPlot
                 ShowEquation = Flag(element, "dispEq") ?? !office2007,
                 ShowRSquared = Flag(element, "dispRSqr") ?? !office2007,
                 Name = Child(element, "name")?.Value,
-                Line = LineOf(properties, theme),
-                LineWidth = LineWidthOf(properties),
+
+                // spOtherLines, which is the text's colour and the theme's thin line.
+                Line = LineOf(properties, theme)
+                       ?? DrawingChartAutoFormat.TextColourOf(automatic.Style, theme),
+                LineWidth = StatedLineWidth(properties)
+                            ?? DrawingChartAutoFormat.AutomaticLineWidth(automatic.Styles),
+                DashPattern = DashOf(properties),
+                LineCap = CapOf(properties),
             });
         }
 
@@ -1678,7 +1849,11 @@ public static class DrawingChartPlot
             return suppressed ? ChartMarker.None : AutomaticMarker(seriesIndex);
         }
 
-        return symbol switch
+        return SymbolOf(symbol);
+    }
+
+    private static ChartMarker SymbolOf(string symbol)
+        => symbol switch
         {
             "none" => ChartMarker.None,
             "circle" => ChartMarker.Circle,
@@ -1689,7 +1864,6 @@ public static class DrawingChartPlot
             "star" => ChartMarker.Star,
             _ => ChartMarker.Square,
         };
-    }
 
     /// <summary>
     /// The shape an automatic marker takes at a series index.
@@ -1749,7 +1923,8 @@ public static class DrawingChartPlot
     /// </para>
     /// </remarks>
     private static ChartDataLabel? LabelOf(
-        XElement? labels, ChartDataLabel? inherited, ChartPlotKind kind, bool office2007)
+        XElement? labels, ChartDataLabel? inherited, ChartPlotKind kind, bool office2007,
+        DrawingTheme? theme, ChartLabelFace automatic)
     {
         if (labels is null) return inherited;
 
@@ -1761,7 +1936,19 @@ public static class DrawingChartPlot
 
         // An Office 2007 c:dLbls that states none of the seven settings states nothing at all,
         // and leaves whatever it inherited exactly as it was.
-        if (office2007 && !StatesLabelSetting(labels)) return inherited;
+        ChartLabelFace face = LabelFaceOf(labels, theme).Over(inherited?.Face ?? automatic);
+
+        // A box is not passed on to a point that states a label of its own: 26.8.4.1
+        // draws the c:dLbls box of 8_P-Pavese_AIRBUS slide 15 around none of its ten c:dLbl.
+        ChartLabelFrame? box = labels.Name.LocalName is "dLbl"
+            ? FrameOf(labels, theme)
+            : FrameOf(labels, theme) ?? inherited?.Frame;
+        (double X, double Y)? offset = LabelOffsetOf(labels);
+
+        if (office2007 && !StatesLabelSetting(labels))
+            return inherited is null
+                ? null
+                : inherited with { Face = face, Frame = box, Offset = offset };
 
         bool shown = !office2007;
         bool value = Flag(labels, "showVal") ?? inherited?.ShowValue ?? shown;
@@ -1824,6 +2011,9 @@ public static class DrawingChartPlot
             // CustomDataLabel_tdf115107.pptx draws five of them and none appeared.
             Text = custom is null ? TitleText(labels) ?? inherited?.Text : null,
             Parts = custom ?? inherited?.Parts,
+            Face = face,
+            Frame = box,
+            Offset = offset,
         };
     }
 
@@ -1851,11 +2041,14 @@ public static class DrawingChartPlot
         ChartPlotKind kind,
         NumberFormatCode? source,
         bool office2007,
+        DrawingTheme? theme,
+        ChartLabelFace automatic,
         IReadOnlyList<string?>? dataLabelsRange = null)
     {
         if (labels is null) return null;
 
-        ChartDataLabel? seriesLevel = LabelOf(labels, inherited, kind, office2007);
+        ChartDataLabel? seriesLevel = LabelOf(
+            labels, inherited, kind, office2007, theme, automatic);
         ChartDataLabel?[]? points = null;
 
         foreach (XElement point in Children(labels, "dLbl"))
@@ -1867,7 +2060,8 @@ public static class DrawingChartPlot
             if (index >= points.Length) continue;
 
             ChartDataLabel? read =
-                WithSource(LabelOf(point, seriesLevel, kind, office2007), source);
+                WithSource(
+                    LabelOf(point, seriesLevel, kind, office2007, theme, automatic), source);
 
             points[index] = WithCellRange(read, point, index, dataLabelsRange);
         }
@@ -2127,10 +2321,7 @@ public static class DrawingChartPlot
         Colour?[]? fills = null;
 
         bool frame = IsFrameSeries(kind);
-        bool byPoint = frame
-                       && automatic.SingleGroup
-                       && (automatic.VaryColours ?? !office2007)
-                       && (IsPie(kind) || seriesCount == 1);
+        bool byPoint = VariesByPoint(kind, automatic, seriesCount, office2007);
         bool varies = frame && (IsPie(kind) || byPoint);
 
         // A pie always colours its points from the cycle, and any other frame series does when
@@ -2189,6 +2380,13 @@ public static class DrawingChartPlot
         or ChartPlotKind.OfPie or ChartPlotKind.Bubble;
 
     /// <summary>Whether a plot kind is one of the three <c>TYPECATEGORY_PIE</c> types.</summary>
+    private static bool VariesByPoint(
+        ChartPlotKind kind, ChartAutoContext automatic, int seriesCount, bool office2007)
+        => IsFrameSeries(kind)
+           && automatic.SingleGroup
+           && (automatic.VaryColours ?? !office2007)
+           && (IsPie(kind) || seriesCount == 1);
+
     private static bool IsPie(ChartPlotKind kind)
         => kind is ChartPlotKind.Pie or ChartPlotKind.OfPie;
 
@@ -2288,7 +2486,7 @@ public static class DrawingChartPlot
     ///   </description></item>
     /// </list>
     /// <para>
-    /// A <c>c:dPt</c> is the exception and <see cref="PointsStateTheirOwnLine"/> carries it.
+    /// A <c>c:dPt</c> is the exception, and <see cref="PointStylesOf"/> carries it.
     /// </para>
     /// <para>
     /// Reading it the other way — applying the relative multiplier to a series that states an
@@ -2301,14 +2499,12 @@ public static class DrawingChartPlot
     /// in the 27.2 tree; the measurements above are what this rests on.
     /// </para>
     /// </remarks>
-    /// <param name="element">The <c>c:ser</c>, for its <c>c:dPt</c> children.</param>
     /// <param name="properties">The series' <c>c:spPr</c>.</param>
     /// <param name="automatic">The chart-space automatic-format context.</param>
     /// <param name="frame">Whether the series is drawn as a line or as an area.</param>
     /// <param name="theme">The theme, for the automatic entry.</param>
     /// <param name="seriesIndex">The series' <c>c:idx</c>.</param>
     private static Length SeriesLineWidth(
-        XElement element,
         XElement? properties,
         ChartAutoContext automatic,
         ChartAutoObject frame,
@@ -2322,40 +2518,7 @@ public static class DrawingChartPlot
             return AutoLineWidth(automatic, frame, theme, seriesIndex);
         }
 
-        return PointsStateTheirOwnLine(element) ? Length.Zero : SeriesLineDefault;
-    }
-
-    /// <summary>
-    /// Whether every mark this series draws takes its outline from a <c>c:dPt</c> rather than from
-    /// the series.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A <c>c:dPt</c>'s own <c>a:ln</c> is resolved per point, and a point's answer is <em>not</em>
-    /// the series' — measured on the pie fixture with one <c>c:dPt</c> added, whose <c>a:ln</c>
-    /// states a colour and no <c>w</c>: 26.2.4.2 strokes that one wedge at <c>0 w</c> and the other
-    /// three, which take the series' identical <c>a:ln</c>, at 0.99036. So a stated <c>a:ln</c> with
-    /// no width is <see cref="SeriesLineDefault"/> on a series and a hairline on a point.
-    /// </para>
-    /// <para>
-    /// <strong>This model has no per-point line width</strong> — <c>ChartSeries.PointFills</c> has
-    /// no companion — so every mark takes the series' one. This asks whether any point states an
-    /// <c>a:ln</c> of its own and, when one does, gives the whole series the point's answer. That is
-    /// exact for a series where <em>every</em> point states one, which is the shape that occurs:
-    /// <c>bitesize-writing-a-report.pptx</c>'s pie carries ten of them and 26.2.4.2 strokes all
-    /// twenty of its wedge outlines at <c>0 w</c>. It is wrong for a series where only some points
-    /// state one, and the proper fix is a per-point width in the model rather than this.
-    /// </para>
-    /// </remarks>
-    /// <param name="element">The <c>c:ser</c>.</param>
-    private static bool PointsStateTheirOwnLine(XElement element)
-    {
-        foreach (XElement point in Children(element, "dPt"))
-        {
-            if (Drawing.Child(Child(point, "spPr"), "ln") is not null) return true;
-        }
-
-        return false;
+        return SeriesLineDefault;
     }
 
     /// <summary>35 hundredths of a millimetre — see <see cref="SeriesLineWidth"/>.</summary>

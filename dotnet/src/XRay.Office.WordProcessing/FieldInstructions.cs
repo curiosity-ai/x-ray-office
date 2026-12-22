@@ -288,6 +288,42 @@ public static class FieldInstructions
     }
 
     /// <summary>
+    /// The styles an instruction names: the one a <c>STYLEREF</c> quotes, or those a <c>TOC … \t</c> lists.
+    /// </summary>
+    /// <remarks>
+    /// The list alternates names and levels, <c>"Heading 1;1;Heading 2;2"</c>, separated by commas if it holds
+    /// one and by semicolons otherwise (<c>DomainMapper_Impl::handleToc</c>). Unlike
+    /// <see cref="StyleReferenceName"/> this says which style is named whatever the switches ask for.
+    /// </remarks>
+    /// <param name="instruction">The instruction, verbatim.</param>
+    internal static IReadOnlyList<string> StylesNamed(string? instruction)
+    {
+        string text = instruction?.Trim() ?? string.Empty;
+        switch (Name(text)?.ToUpperInvariant())
+        {
+            case "STYLEREF":
+                string argument = text["STYLEREF".Length..].TrimStart();
+                int end = argument.StartsWith('"') ? argument.IndexOf('"', 1) : argument.IndexOfAny([' ', '\t', '\n']);
+                string style = (end < 0 ? argument : argument[..end]).Trim('"').Trim();
+                return style.Length == 0 || style[0] == '\\' ? [] : [style];
+
+            case "TOC":
+                int at = text.IndexOf("\\t", StringComparison.Ordinal);
+                if (at < 0) return [];
+
+                string list = text[(at + 2)..].TrimStart();
+                int close = list.StartsWith('"') ? list.IndexOf('"', 1) : list.IndexOf('\\');
+                list = (close < 0 ? list : list[..close]).Trim('"');
+
+                string[] parts = list.Split(list.Contains(',') ? ',' : ';', StringSplitOptions.TrimEntries);
+                return [.. parts.Where((part, index) => index % 2 == 0 && part.Length > 0)];
+
+            default:
+                return [];
+        }
+    }
+
+    /// <summary>
     /// The bookmark a <c>REF</c> field quotes, when LibreOffice would draw that bookmark's own text.
     /// </summary>
     /// <remarks>

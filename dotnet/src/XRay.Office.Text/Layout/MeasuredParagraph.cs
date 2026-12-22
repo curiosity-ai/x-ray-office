@@ -212,8 +212,14 @@ public readonly record struct FormattedRun(
 /// fly, and the two rules are one rule.
 /// </para>
 /// </param>
+/// <param name="CentresOnText">
+/// Whether the object's middle sits on the middle of the line's text, whatever its <paramref name="Ascent"/>:
+/// Writer's <c>VertOrientation::CHAR_CENTER</c>, which is how a formula stands in a line. See
+/// <see cref="MeasuredParagraph.AscentOnLine"/>.
+/// </param>
 public readonly record struct InlineObject(
-    int Offset, Length Width, Length Height, Length? Ascent = null, bool RaisesTextHeight = false)
+    int Offset, Length Width, Length Height, Length? Ascent = null, bool RaisesTextHeight = false,
+    bool CentresOnText = false)
 {
     /// <summary>How much of the object sits above the baseline, with the default resolved.</summary>
     public Length AboveBaseline => Ascent ?? Height;
@@ -484,6 +490,14 @@ public sealed class MeasuredParagraph
                 measured.Add(new MeasuredRun(
                     run, ShapedText.Empty, LineSpacing.Resolve(run.Face, grid, leadingAboveText)));
             }
+        }
+
+        // A run of no length at the very end of the text is what the empty line behind a closing break is as
+        // tall as. It draws nothing and widens nothing, and only a line that starts there can see it.
+        if (text.Length > 0 && runs.Count > 0 && runs[^1] is { Length: 0 } last && last.Start == text.Length)
+        {
+            measured.Add(new MeasuredRun(
+                last, ShapedText.Empty, LineSpacing.Resolve(last.Face, grid, leadingAboveText)));
         }
 
         // Every run itemised away, which happens when the paragraph's whole text is format control
@@ -994,8 +1008,7 @@ public sealed class MeasuredParagraph
         // costs page 1 two of its lines and 21 of its 476 words against the reference.
         if (_objects.Length > 0 && HoldsNoText(start, end))
         {
-            descent = Length.Zero;
-            ascent = Length.Zero;
+            (ascent, descent) = SeveralCentred(start, end, ascent, descent) ?? (Length.Zero, Length.Zero);
         }
 
         // An as-character object divides at the baseline: the part above raises the ascent and the part
@@ -1014,8 +1027,9 @@ public sealed class MeasuredParagraph
             // and an RTF one always looks like this because RTF appends no character for a picture.
             if (!within && !(start == end && one.Offset == start)) continue;
 
-            ascent = Length.Max(ascent, one.AboveBaseline);
-            descent = Length.Max(descent, one.BelowBaseline);
+            Length above = one.CentresOnText ? AscentOnLine(one.Height, start, end) : one.AboveBaseline;
+            ascent = Length.Max(ascent, above);
+            descent = Length.Max(descent, one.CentresOnText ? one.Height - above : one.BelowBaseline);
 
             // A list label is a portion rather than an object, so it counts towards the height
             // proportional line spacing takes its percentage of — see <see cref="InlineObject"/>.
@@ -1041,6 +1055,70 @@ public sealed class MeasuredParagraph
         textHeight = Length.Max(textHeight, textAscent + textDescent);
 
         return (Length.Max(height, ascent + descent), ascent, textHeight);
+    }
+
+    /// <summary>
+    /// How much of an object that is centred on its line's text stands above the baseline.
+    /// </summary>
+    /// <remarks>
+    /// <c>SwAsCharAnchoredObjectPosition::GetRelPosToBase</c>
+    /// (<c>sw/source/core/objectpositioning/ascharanchoredobjectposition.cxx</c>):
+    /// <c>(height + ascent - descent) / 2</c> in whole twips, with the largest ascent and descent of the
+    /// line's text, blanks included. A line that holds the object alone has neither, so half of it stands
+    /// above the baseline and the line is as tall as the object.
+    /// </remarks>
+    /// <param name="height">The object's height.</param>
+    /// <param name="start">Where the line starts.</param>
+    /// <param name="end">Where it ends.</param>
+    public Length AscentOnLine(Length height, int start, int end)
+    {
+        Length textHeight = Length.Zero;
+        Length ascent = Length.Zero;
+        Length descent = Length.Zero;
+        Fold(start, end, skipTransparentRuns: false, ref textHeight, ref ascent, ref descent);
+        if (HoldsNoText(start, end))
+        {
+            (ascent, descent) = SeveralCentred(start, end, ascent, descent) ?? (Length.Zero, Length.Zero);
+        }
+
+        return Centred(height, ascent, descent);
+    }
+
+    private static Length Centred(Length height, Length ascent, Length descent)
+        => Length.Min(
+            height, Length.Max(Length.Zero, Length.FromTwips((height + ascent - descent).Twips / 2)));
+
+    /// <summary>
+    /// The ascent and descent of a line that holds two or more objects centred on text and nothing else, or
+    /// null for any other line.
+    /// </summary>
+    /// <remarks>
+    /// Writer places the first against the line's empty text and each one after it against no text at all,
+    /// because the line then has a portion and it is an object; and at the end it centres all of them on the
+    /// line that came out (<c>SwLineLayout::MaxAscentDescent</c>). So two formulas side by side stand in the
+    /// middle of a line taller than either, by half the difference between the font's ascent and its descent.
+    /// Read off 26.8.4.1 for two letters at 11 pt: 17.1 pt for formulas of 13.35.
+    /// </remarks>
+    private (Length Ascent, Length Descent)? SeveralCentred(
+        int start, int end, Length fontAscent, Length fontDescent)
+    {
+        int count = 0;
+        Length ascent = Length.Zero;
+        Length descent = Length.Zero;
+
+        foreach (InlineObject one in _objects)
+        {
+            if (one.Offset < start || one.Offset >= end) continue;
+            if (!one.CentresOnText) return null;
+
+            Length above = count++ == 0
+                ? Centred(one.Height, fontAscent, fontDescent)
+                : Centred(one.Height, Length.Zero, Length.Zero);
+            ascent = Length.Max(ascent, above);
+            descent = Length.Max(descent, one.Height - above);
+        }
+
+        return count > 1 ? (ascent, descent) : null;
     }
 
     /// <summary>True when a line carries an as-character object and no text at all.</summary>
@@ -1091,7 +1169,9 @@ public sealed class MeasuredParagraph
         foreach (MeasuredRun run in _runs)
         {
             bool touches = run.Run.Start < end && start < run.Run.End;
-            bool contains = start == end && run.Run.Covers(start);
+            bool contains = start == end
+                && (run.Run.Covers(start)
+                    || (start == Text.Length && run.Run.Length == 0 && run.Run.Start == start));
             if (!touches && !contains) continue;
 
             int from = Math.Max(start, run.Run.Start);

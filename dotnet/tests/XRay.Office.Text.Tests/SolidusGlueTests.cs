@@ -108,6 +108,9 @@ public class SolidusGlueTests
         lines[0].End.ShouldBe(5);
         lines[1].End.ShouldBe(30);
         text[lines[1].Start..lines[1].End].ShouldBe("CAT.IDE.A.170/CAT.IDE.H.1");
+
+        // What is on the line is drawn, not only what stands before the solidus.
+        lines[1].VisibleEnd.ShouldBe(30);
     }
 
     /// <summary>The same string with no word in front of it breaks at the solidus.</summary>

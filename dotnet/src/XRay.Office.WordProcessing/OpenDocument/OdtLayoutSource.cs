@@ -130,6 +130,7 @@ public sealed partial class OdtLayoutSource
         _endnotes = NumberingIn(stylesRoot, "endnote", NoteNumbering.Endnotes);
         _blanksAreTransparentToHeight =
             Setting(settings, "IgnoreTabsAndBlanksForLineCalculation") == "true";
+        _collapsesNestedTableFiller = CollapsesNestedTableFiller(settings);
         _shrinksJustifiedBlanks = ShrinksJustifiedBlanks(settings);
         _breaksWrappedTables = BreaksWrappedTables(settings);
         _tabsRelativeToIndent = TabsRelativeToIndent(settings);
@@ -176,6 +177,7 @@ public sealed partial class OdtLayoutSource
     /// instead of quietly diverging from it. See <see cref="PageParagraph.BlanksAreTransparentToHeight"/>.
     /// </remarks>
     private readonly bool _blanksAreTransparentToHeight;
+    private readonly bool _collapsesNestedTableFiller;
 
     /// <summary>
     /// Whether a justified line may squeeze its blanks below their natural width, as the document's
@@ -462,6 +464,16 @@ public sealed partial class OdtLayoutSource
     internal static bool DropCapPunctuation(XElement? settings)
         => ConfigurationSettings(settings) is not { } configuration
            || Item(configuration, "DropCapPunctuation") == "true";
+
+    /// <summary>Whether the empty paragraph behind a cell's nested table is laid out as nothing.</summary>
+    /// <remarks>
+    /// Absent from a document's configuration settings it is off (<c>xmlimp.cxx</c>:1603-1604), and on where
+    /// there are none, as <see cref="DropCapPunctuation"/> is. See <see cref="NestedTableFiller"/>.
+    /// </remarks>
+    /// <param name="settings">The document's <c>office:settings</c>, or null.</param>
+    internal static bool CollapsesNestedTableFiller(XElement? settings)
+        => ConfigurationSettings(settings) is not { } configuration
+           || Item(configuration, "CollapseEmptyCellPara") == "true";
 
     /// <summary>
     /// The <c>ooo:configuration-settings</c> set, or null when the document has none Writer would read.
@@ -1197,7 +1209,8 @@ public sealed partial class OdtLayoutSource
         bool wantsLabel = _labelPending;
         _labelPending = false;
 
-        RunWalker walker = new(styleName, CitationOf, _footnoteNumber, _endnoteNumber);
+        RunWalker walker = new(
+            styleName, CitationOf, _footnoteNumber, _endnoteNumber, frame => _pictures?.IsFormula(frame) == true);
         walker.Walk(element, prefix, prefixStyle);
 
         // Notes are numbered across the document, so the counters advance by however many this paragraph
@@ -1236,6 +1249,7 @@ public sealed partial class OdtLayoutSource
             Format = format,
             Label = label,
             EmSize = text.Size,
+            EndOfText = MarkOf(element, styleName),
             Language = text.Language,
             WidthPerCent = text.WidthPerCent,
             Shaping = new ShapingOptions(
@@ -1258,6 +1272,22 @@ public sealed partial class OdtLayoutSource
                 drop.StyleName is { Length: > 0 } dropStyle ? DropStyle(styleName, dropStyle) : null,
                 DropCapPunctuationRule)
             : read;
+    }
+
+    /// <summary>
+    /// The font of the paragraph's mark, from <c>loext:marker-style-name</c>, or null when it is the
+    /// paragraph's own.
+    /// </summary>
+    private FormattedRun? MarkOf(XElement paragraph, string? paragraphStyle)
+    {
+        if (paragraph.Attribute(XName.Get("marker-style-name", OdfNamespaces.LoExt))?.Value is not { Length: > 0 } name)
+            return null;
+
+        OdfTextStyle style = Resolve(
+            [new OdfStyleReference(paragraphStyle, OdfStyleFamily.Paragraph),
+             new OdfStyleReference(name, OdfStyleFamily.Text)]);
+
+        return Face(style) is { } face ? new FormattedRun(0, 0, face, style.Size) : null;
     }
 
     /// <summary>The width paragraphs are broken at, which a drop cap's line count is decided at.</summary>
@@ -1699,12 +1729,15 @@ public sealed partial class OdtLayoutSource
         /// document rather than within a paragraph, so the counters belong to the source.
         /// </param>
         /// <param name="endnote">How many endnotes came before it, counted separately.</param>
+        /// <param name="isFormula">Whether a frame embeds a formula.</param>
         internal RunWalker(
             string? paragraphStyleName,
             Func<bool, int, string> citation,
             int footnote = 0,
-            int endnote = 0)
+            int endnote = 0,
+            Func<XElement, bool>? isFormula = null)
         {
+            _isFormula = isFormula;
             _cascade.Add(new OdfStyleReference(paragraphStyleName, OdfStyleFamily.Paragraph));
             _citationOf = citation;
             _footnote = footnote;
@@ -1717,6 +1750,8 @@ public sealed partial class OdtLayoutSource
         /// <c>text:notes-configuration</c>, which the source read, and a walker is built per paragraph.
         /// </remarks>
         private readonly Func<bool, int, string> _citationOf;
+
+        private readonly Func<XElement, bool>? _isFormula;
 
         private int _footnote;
         private int _endnote;
@@ -1805,6 +1840,11 @@ public sealed partial class OdtLayoutSource
                     // at, which is what a character anchor is measured in.
                     case XElement child when OdfFrames.IsFrame(child):
                         _frames.Add(new FrameAnchor(_builder.Length, child));
+
+                        // A formula takes a character of the line, so that it counts for the line that ends
+                        // with it and two of them stand side by side.
+                        if (OdfFrames.IsAsCharacter(child) && _isFormula?.Invoke(child) == true)
+                            Emit(AnchorCharacter.ToString());
                         _ignoreLeadingSpace = false;
                         break;
 

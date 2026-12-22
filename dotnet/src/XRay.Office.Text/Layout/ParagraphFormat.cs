@@ -404,6 +404,9 @@ public sealed record ParagraphFormat
     /// </remarks>
     public TextGridSnap? TextGrid { get; init; }
 
+    /// <summary>The line breaks that clear the floating frames beside them; nearly always none.</summary>
+    public IReadOnlyList<ClearingBreak> ClearingBreaks { get; init; } = [];
+
     /// <summary>The paragraph's own tab stops, in ascending position order.</summary>
     public IReadOnlyList<TabStop> TabStops { get; init; } = [];
 
@@ -484,6 +487,18 @@ public sealed record ParagraphFormat
     /// </para>
     /// </remarks>
     public bool ClampsTabsAtLineEdge { get; init; }
+
+    /// <summary>
+    /// Whether a stop beyond the text area's end edge is brought back onto the line, as a slide's text does.
+    /// </summary>
+    /// <remarks>
+    /// EditEngine's rule (<c>editeng/source/editeng/impedit3.cxx</c>:1056): such a stop, whatever its
+    /// alignment, is taken at the width the line has, measured from the area's edge. That leaves the
+    /// line's own indent free after it, so a short word there still fits. Without it a tab at the end of
+    /// a line carries it past the edge, and the word before the tab wraps. A stop inside the area stays
+    /// where it was stated.
+    /// </remarks>
+    public bool KeepsTabsOnTheLine { get; init; }
 
     /// <summary>
     /// Whether the document carries LibreOffice's <c>TabOverSpacing</c> compatibility setting.
@@ -711,6 +726,12 @@ public sealed record ParagraphFormat
 
     /// <summary>True when the paragraph starts a new page.</summary>
     public bool StartsNewPage { get; init; }
+
+    /// <summary>
+    /// True when the paragraph starts a new column, which in the last column of a page, or on a page that has
+    /// only one, is a new page.
+    /// </summary>
+    public bool StartsNewColumn { get; init; }
 
     /// <summary>The width the paragraph's first line has, given the text area's.</summary>
     public Length FirstLineWidth(Length textAreaWidth)

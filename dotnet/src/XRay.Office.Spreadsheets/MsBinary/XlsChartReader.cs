@@ -62,6 +62,12 @@ internal static class BiffChartRecords
     /// </remarks>
     public const ushort FramePos = 0x104F;
 
+    /// <summary><c>CHPIEFORMAT</c>: how far a slice, or every slice, stands out of its pie.</summary>
+    public const ushort PieFormat = 0x100B;
+
+    /// <summary><c>CHLEGENDEXCEPTION</c>: one legend entry that was deleted or reformatted.</summary>
+    public const ushort LegendException = 0x1043;
+
     /// <summary>
     /// <c>CHPROPERTIES</c>, whose empty mode decides what a blank cell plots as.
     /// </summary>
@@ -81,6 +87,18 @@ internal static class BiffChartRecords
     /// <c>XclImpChChart::GetTypeGroup</c> can look it up in either axes set (<c>:3948-3954</c>).
     /// </remarks>
     public const ushort SeriesGroup = 0x1045;
+
+    /// <summary>
+    /// Says that a series is a trendline or a set of error bars of another one —
+    /// <c>EXC_ID_CHSERPARENT</c>, <c>xlchart.hxx:621</c>.
+    /// </summary>
+    public const ushort SeriesParent = 0x104A;
+
+    /// <summary>A trendline — <c>EXC_ID_CHSERTRENDLINE</c>, <c>xlchart.hxx:625</c>.</summary>
+    public const ushort SeriesTrendline = 0x104B;
+
+    /// <summary>One side of a set of error bars — <c>EXC_ID_CHSERERRORBAR</c>, <c>xlchart.hxx:668</c>.</summary>
+    public const ushort SeriesErrorBar = 0x105B;
 
     /// <summary>An axis' own number format index — <c>EXC_ID_CHFORMAT</c>, <c>xlchart.hxx:635</c>.</summary>
     public const ushort NumberFormat = 0x104E;
@@ -198,6 +216,10 @@ internal sealed class XlsChartBuilder
     private ChartPlotKind _kind = ChartPlotKind.Bar;
     private ChartBarDirection _direction = ChartBarDirection.Column;
     private bool _stacked;
+    private bool _percent;
+
+    /// <summary>What each type group states about its own stacking and bar spacing.</summary>
+    private readonly Dictionary<int, ChartSeriesGroup> _groups = [];
 
     /// <summary>Whether the leading <c>CHPIE</c> declared a hole, making this a doughnut.</summary>
     private bool _rings;
@@ -498,6 +520,18 @@ internal sealed class XlsChartBuilder
                 if (_series.Count > 0) _series[^1].Group = stream.ReadUInt16();
                 break;
 
+            case BiffChartRecords.SeriesParent when InnermostIs(BiffChartRecords.Series):
+                if (_series.Count > 0) _series[^1].Parent = stream.ReadUInt16() - 1;
+                break;
+
+            case BiffChartRecords.SeriesErrorBar when InnermostIs(BiffChartRecords.Series):
+                ReadErrorBar(stream);
+                break;
+
+            case BiffChartRecords.SeriesTrendline when InnermostIs(BiffChartRecords.Series):
+                ReadTrendline(stream);
+                break;
+
             case BiffChartRecords.LabelRange when _axis == AxisX:
                 ReadLabelRange(stream);
                 break;
@@ -517,6 +551,27 @@ internal sealed class XlsChartBuilder
 
             case BiffChartRecords.Legend:
                 _hasLegend = true;
+                stream.Skip(16);
+                _legendDock = stream.ReadByte();
+                stream.Skip(1);
+                _legendStacked = (stream.ReadUInt16() & LegendIsStacked) != 0;
+                break;
+
+            case BiffChartRecords.FramePos when InnermostIs(BiffChartRecords.Legend):
+                ReadLegendPos(stream);
+                break;
+
+            case BiffChartRecords.LegendException when InnermostIs(BiffChartRecords.Series):
+                ReadLegendException(stream);
+                break;
+
+            case BiffChartRecords.DataFormat:
+                _point = stream.ReadUInt16();
+                break;
+
+            case BiffChartRecords.PieFormat when InSeriesFormat() && _series.Count > 0:
+                if (_point == WholeSeries) _series[^1].Explosion = stream.ReadUInt16() / 100.0;
+                else PointOf(_series[^1], _point).Explosion = stream.ReadUInt16() / 100.0;
                 break;
 
             // A bar direction and a stacking mode belong to one type group, so only the group
@@ -528,6 +583,10 @@ internal sealed class XlsChartBuilder
                 int overlap = stream.ReadInt16();
                 int gap = stream.ReadInt16();
                 ushort bar = stream.ReadUInt16();
+                bool stackedBars = (bar & (BarStacked | BarPercent)) != 0;
+                bool shares = (bar & BarPercent) != 0;
+                _groups.TryAdd(
+                    _typeGroup, new ChartSeriesGroup(stackedBars, shares, gap, -overlap));
                 SetKind(ChartPlotKind.Bar);
                 if (!leading) break;
 
@@ -543,25 +602,26 @@ internal sealed class XlsChartBuilder
                 _direction = (bar & BarHorizontal) != 0
                     ? ChartBarDirection.Bar
                     : ChartBarDirection.Column;
-                _stacked = (bar & (BarStacked | BarPercent)) != 0;
+                _stacked = stackedBars;
+                _percent = shares;
                 break;
             }
 
             case BiffChartRecords.Line:
             {
                 bool leading = !_hasType;
-                bool stacked = (stream.ReadUInt16() & (LineStacked | LinePercent)) != 0;
+                bool stacked = ReadBandGroup(stream, out bool shares);
                 SetKind(ChartPlotKind.Line);
-                if (leading) _stacked |= stacked;
+                if (leading) (_stacked, _percent) = (_stacked | stacked, shares);
                 break;
             }
 
             case BiffChartRecords.Area:
             {
                 bool leading = !_hasType;
-                bool stacked = (stream.ReadUInt16() & (LineStacked | LinePercent)) != 0;
+                bool stacked = ReadBandGroup(stream, out bool shares);
                 SetKind(ChartPlotKind.Area);
-                if (leading) _stacked |= stacked;
+                if (leading) (_stacked, _percent) = (_stacked | stacked, shares);
                 break;
             }
 
@@ -569,11 +629,9 @@ internal sealed class XlsChartBuilder
             {
                 bool leading = !_hasType;
 
-                // `anStart`, the angle the first wedge begins at, which nothing downstream reads:
-                // ConvertPieRotation puts it on the diagram as `StartingAngle`
-                // (xichart.cxx:384-388) and neither ChartPlot nor the DrawingML reader's
-                // `c:firstSliceAng` models one, so it is skipped here for the same reason.
-                stream.ReadUInt16();
+                // `anStart`, the angle the first wedge begins at, clockwise from the top
+                // (XclImpChRoot::ConvertPieRotation, xichart.cxx:384-388).
+                int rotation = stream.ReadUInt16();
 
                 // `pcDonut` — the hole as a percentage of the radius. A *non-zero* one is the
                 // whole of what makes this a doughnut rather than a pie:
@@ -586,7 +644,7 @@ internal sealed class XlsChartBuilder
                 int hole = stream.ReadUInt16();
 
                 SetKind(ChartPlotKind.Pie);
-                if (leading) _rings = hole > 0;
+                if (leading) (_rings, _firstSliceAngle) = (hole > 0, rotation);
                 break;
             }
 
@@ -703,7 +761,10 @@ internal sealed class XlsChartBuilder
             Kind = _kind,
             Direction = _direction,
             IsStacked = _stacked,
+            IsPercentStacked = _percent,
             Rings = _rings,
+            FirstSliceAngle = _firstSliceAngle,
+            AreasInFileOrder = true,
             GapWidth = _gapWidth ?? DefaultPlot.GapWidth,
             Overlap = _overlap ?? DefaultPlot.Overlap,
             Categories = categories,
@@ -732,7 +793,10 @@ internal sealed class XlsChartBuilder
             ValueTicks = _ticks[PrimaryAxesSet, AxisY],
             CategoryTicks = _ticks[PrimaryAxesSet, AxisX],
             SecondaryTicks = _ticks[SecondaryAxesSet, AxisY],
-            Legend = _hasLegend ? ChartLegendPosition.Right : ChartLegendPosition.None,
+            Legend = LegendSide(),
+            LegendPlacement = LegendPlacementOf(),
+            LegendInCorner = !_manualPlotArea && _legendDock == LegendCorner,
+            LegendFrame = LegendFrameOf(fonts),
             TextFamily = FamilyOf(fonts),
             Background = _background?.Resolve(fonts),
             PlotBackground = _plotBackground?.Resolve(fonts),
@@ -892,8 +956,17 @@ internal sealed class XlsChartBuilder
         NumberFormatCode? categoryFormat = null;
         List<ChartSeries> built = [];
 
-        foreach (SeriesLinks series in _series)
+        ILookup<int, SeriesLinks> children =
+            _series.Where(series => series.IsChild).ToLookup(series => series.Parent);
+
+        for (int own = 0; own < _series.Count; own++)
         {
+            SeriesLinks series = _series[own];
+
+            // A trendline and a set of error bars are written as series of their own. They belong
+            // to the one they name and are not plotted (XclImpChChart::FinalizeSeries).
+            if (series.IsChild) continue;
+
             if (series.Values is not { } values || Resolve(values, sheets, ownSheet) is not { } valueSheet)
             {
                 continue;
@@ -950,6 +1023,15 @@ internal sealed class XlsChartBuilder
             {
                 AxisIndex = axis,
                 SizeValues = sizes,
+                Group = _groups.GetValueOrDefault(series.Group),
+                ErrorBars = ErrorBarsOf(children[own], data, sheets, ownSheet, fonts),
+                Trendlines = TrendlinesOf(children[own], fonts),
+                Explosion = series.Explosion,
+                PointStyles = PointStylesOf(series, numbers.Count, fonts),
+                InLegend = series.InLegend,
+                PointsNotInLegend = series.HiddenPoints is { } hidden
+                    ? [.. Enumerable.Range(0, numbers.Count).Select(hidden.Contains)]
+                    : null,
             });
         }
 
@@ -1104,6 +1186,27 @@ internal sealed class XlsChartBuilder
         _axisLineTarget = NoAxisLine;
 
         bool automatic = (flags & AutomaticFormat) != 0;
+
+        if (InLegendFrame())
+        {
+            if (automatic) return;
+            _legendStatesLine = true;
+            _legendLine = pattern == LineNone ? null : new BiffChartColour(rgb, index);
+            _legendLineWidth = WeightWidth(weight);
+            return;
+        }
+
+        // One point's own outline, which says nothing about the series it belongs to.
+        if (InSeriesFormat() && _series.Count > 0 && _point != WholeSeries)
+        {
+            if (automatic) return;
+            BiffPoint point = PointOf(_series[^1], _point);
+            point.StatesLine = true;
+            point.Line = pattern == LineNone ? null : new BiffChartColour(rgb, index);
+            point.LineWidth = WeightWidth(weight);
+            return;
+        }
+
         if (automatic || pattern == LineNone)
         {
             // An automatic series outline still has a width — a *single* one, where every piece
@@ -1260,13 +1363,30 @@ internal sealed class XlsChartBuilder
     {
         if (InSeriesFormat())
         {
-            if (_series.Count > 0) _series[^1].Fill = colour;
+            if (_series.Count == 0) return;
+
+            if (_point == WholeSeries)
+            {
+                _series[^1].Fill = colour;
+            }
+            else
+            {
+                BiffPoint point = PointOf(_series[^1], _point);
+                (point.StatesFill, point.Fill) = (true, colour);
+            }
+
+            return;
+        }
+
+        if (InLegendFrame())
+        {
+            (_legendStatesFill, _legendFill) = (true, colour);
             return;
         }
 
         // A legend's or a text block's frame is neither the chart's background nor the wall.
         if (!InnermostIs(BiffChartRecords.Frame)) return;
-        if (Inside(BiffChartRecords.Legend) || Inside(BiffChartRecords.Text)) return;
+        if (Inside(BiffChartRecords.Text)) return;
 
         if (Inside(BiffChartRecords.AxesSet))
         {
@@ -1693,9 +1813,333 @@ internal sealed class XlsChartBuilder
                 ?? Colour.FromRgb(((Rgb & 0xFF) << 16) | (Rgb & 0xFF00) | ((Rgb >> 16) & 0xFF));
     }
 
+    /// <summary>One <c>CHSERERRORBAR</c>: which side, from what, how it ends and how much.</summary>
+    private readonly record struct BiffErrorBar(byte Side, byte Source, bool HasCap, double Value);
+
+    /// <summary>A line or area group's flags, kept for its series.</summary>
+    private bool ReadBandGroup(BiffRecordReader stream, out bool shares)
+    {
+        ushort flags = stream.ReadUInt16();
+        bool stacked = (flags & (LineStacked | LinePercent)) != 0;
+        shares = (flags & LinePercent) != 0;
+
+        _groups.TryAdd(_typeGroup, new ChartSeriesGroup(stacked, shares));
+        return stacked;
+    }
+
+    /// <summary><c>XclImpChSerErrorBar::ReadChSerErrorBar</c> (<c>xichart.cxx:1696-1704</c>).</summary>
+    private void ReadErrorBar(BiffRecordReader stream)
+    {
+        if (_series.Count == 0) return;
+
+        byte side = stream.ReadByte();
+        byte source = stream.ReadByte();
+        byte end = stream.ReadByte();
+        stream.Skip(1);
+
+        _series[^1].ErrorBar = new BiffErrorBar(side, source, end != 0, stream.ReadDouble());
+    }
+
+    /// <summary><c>XclImpChSerTrendLine::ReadChSerTrendLine</c> (<c>xichart.cxx:1616-1625</c>).</summary>
+    private void ReadTrendline(BiffRecordReader stream)
+    {
+        if (_series.Count == 0) return;
+
+        byte type = stream.ReadByte();
+        byte order = stream.ReadByte();
+        double intercept = stream.ReadDouble();
+        bool equation = stream.ReadByte() != 0;
+        bool squared = stream.ReadByte() != 0;
+
+        _series[^1].Trendline = new ChartTrendline
+        {
+            Kind = type switch
+            {
+                0 when order == 1 => ChartTrendlineKind.Linear,
+                0 => ChartTrendlineKind.Polynomial,
+                1 => ChartTrendlineKind.Exponential,
+                2 => ChartTrendlineKind.Logarithmic,
+                3 => ChartTrendlineKind.Power,
+                4 => ChartTrendlineKind.MovingAverage,
+                _ => ChartTrendlineKind.Linear,
+            },
+            Order = order,
+            Period = order,
+            Intercept = double.IsFinite(intercept) ? intercept : null,
+            ShowEquation = equation,
+            ShowRSquared = squared,
+            Forward = stream.ReadDouble(),
+            Backward = stream.ReadDouble(),
+        };
+    }
+
+    /// <summary>The trendlines among the series written as <paramref name="children"/> of one.</summary>
+    private static List<ChartTrendline>? TrendlinesOf(
+        IEnumerable<SeriesLinks> children, XlsCellFormats? fonts)
+    {
+        List<ChartTrendline>? lines = null;
+
+        foreach (SeriesLinks child in children)
+        {
+            if (child.Trendline is not { } line) continue;
+
+            (lines ??= []).Add(line with
+            {
+                Name = child.Name,
+                Line = child.Line?.Resolve(fonts) ?? Colour.Black,
+                LineWidth = child.LineWidth,
+            });
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// The error bars among the series written as <paramref name="children"/> of one. The two sides of one direction are
+    /// two series in the file and one set of bars in the chart; the plus side's amount speaks for
+    /// both, as in <c>XclImpChSerErrorBar::CreateErrorBar</c> (<c>xichart.cxx:1717-1790</c>).
+    /// </summary>
+    private List<ChartErrorBars>? ErrorBarsOf(
+        IEnumerable<SeriesLinks> children, XlsChartData data, XlsExternSheets? sheets, int ownSheet,
+        XlsCellFormats? fonts)
+    {
+        SeriesLinks?[] sides = new SeriesLinks?[4];
+
+        foreach (SeriesLinks child in children)
+        {
+            if (child.ErrorBar is not { Side: >= 1 and <= 4 } bar) continue;
+            sides[bar.Side - 1] ??= child;
+        }
+
+        List<ChartErrorBars>? sets = null;
+
+        for (int at = 0; at < 4; at += 2)
+        {
+            if ((sides[at] ?? sides[at + 1]) is not { ErrorBar: { } bar } leading) continue;
+
+            (sets ??= []).Add(new ChartErrorBars
+            {
+                AlongX = at == 0,
+                ShowsPlus = sides[at] is not null,
+                ShowsMinus = sides[at + 1] is not null,
+                Source = bar.Source switch
+                {
+                    1 => ChartErrorSource.Percentage,
+                    3 => ChartErrorSource.StandardDeviation,
+                    4 => ChartErrorSource.Custom,
+                    5 => ChartErrorSource.StandardError,
+                    _ => ChartErrorSource.Fixed,
+                },
+                Value = bar.Value,
+                Plus = Lengths(sides[at]),
+                Minus = Lengths(sides[at + 1]),
+                HasCaps = bar.HasCap,
+                Line = leading.Line?.Resolve(fonts) ?? Colour.Black,
+                LineWidth = leading.LineWidth,
+            });
+        }
+
+        return sets;
+
+        IReadOnlyList<double?>? Lengths(SeriesLinks? side)
+            => side?.Values is { } range && Resolve(range, sheets, ownSheet) is { } sheet
+                ? data.Numbers(sheet, range, _visibleCellsOnly)
+                : null;
+    }
+
+    /// <summary>What one <c>CHDATAFORMAT</c> group says about a single point.</summary>
+    private sealed class BiffPoint
+    {
+        public bool StatesFill { get; set; }
+
+        public BiffChartColour? Fill { get; set; }
+
+        public bool StatesLine { get; set; }
+
+        public BiffChartColour? Line { get; set; }
+
+        public Length LineWidth { get; set; }
+
+        public double? Explosion { get; set; }
+    }
+
+    private static BiffPoint PointOf(SeriesLinks series, int point)
+    {
+        Dictionary<int, BiffPoint> points = series.Points ??= [];
+        if (!points.TryGetValue(point, out BiffPoint? own)) points[point] = own = new BiffPoint();
+        return own;
+    }
+
+    private static ChartPointStyle?[]? PointStylesOf(
+        SeriesLinks series, int count, XlsCellFormats? fonts)
+    {
+        if (series.Points is not { Count: > 0 } points) return null;
+
+        ChartPointStyle?[] styles = new ChartPointStyle?[count];
+
+        foreach ((int at, BiffPoint point) in points)
+        {
+            if (at >= count) continue;
+
+            styles[at] = new ChartPointStyle(
+                point.StatesFill,
+                point.Fill?.Resolve(fonts),
+                point.StatesLine,
+                point.Line?.Resolve(fonts),
+                point.LineWidth,
+                point.Explosion);
+        }
+
+        return styles;
+    }
+
+    /// <summary><c>CHLEGENDEXCEPTION</c>: an entry index and two flags.</summary>
+    /// <remarks>
+    /// The index is 0xFFFF for the series' own entry and a point's number in a legend that lists
+    /// points ([MS-XLS], LegendException).
+    /// </remarks>
+    private void ReadLegendException(BiffRecordReader stream)
+    {
+        if (_series.Count == 0) return;
+
+        int entry = stream.ReadUInt16();
+        if ((stream.ReadUInt16() & LegendEntryDeleted) == 0) return;
+
+        if (entry == WholeSeries) _series[^1].InLegend = false;
+        else (_series[^1].HiddenPoints ??= []).Add(entry);
+    }
+
+    /// <summary>The legend's <c>CHFRAMEPOS</c>.</summary>
+    /// <remarks>
+    /// The corner is in four-thousandths of the chart and the size, when it was set by hand, in
+    /// points (<c>XclImpChLegend::CreateLegend</c>, <c>sc/source/filter/excel/xichart.cxx</c>).
+    /// </remarks>
+    private void ReadLegendPos(BiffRecordReader stream)
+    {
+        stream.Skip(2);
+        ushort sized = stream.ReadUInt16();
+        int x = stream.ReadInt32();
+        int y = stream.ReadInt32();
+        int width = stream.ReadInt32();
+        int height = stream.ReadInt32();
+
+        _legendCorner = (x / ChartUnits, y / ChartUnits);
+        _legendPoints = sized == FramePosPoints && width > 0 && height > 0 ? (width, height) : null;
+    }
+
+    /// <summary>Whether the legend's place comes from its frame rather than from its side.</summary>
+    /// <remarks>
+    /// "Excel sets the plot area to manual mode, if the legend is moved or resized. With manual
+    /// plot areas, Excel ignores the value in maData.mnDockMode completely" — the reference's own
+    /// comment, and its rule.
+    /// </remarks>
+    private bool LegendIsPlaced => _manualPlotArea || _legendDock == LegendNotDocked;
+
+    private ChartLegendPosition LegendSide()
+    {
+        if (!_hasLegend) return ChartLegendPosition.None;
+
+        if (LegendIsPlaced)
+        {
+            // Placed by hand, the side only says which way the entries run.
+            return _legendCorner is null || _legendPoints is not null || _legendStacked
+                ? ChartLegendPosition.Right
+                : ChartLegendPosition.Bottom;
+        }
+
+        return _legendDock switch
+        {
+            0 => ChartLegendPosition.Bottom,
+            2 => ChartLegendPosition.Top,
+            4 => ChartLegendPosition.Left,
+            _ => ChartLegendPosition.Right,
+        };
+    }
+
+    private ChartLegendPlacement? LegendPlacementOf()
+    {
+        if (!_hasLegend || !LegendIsPlaced || _legendCorner is not { } corner) return null;
+
+        (double Width, double Height)? size = null;
+        if (_legendPoints is { } points
+            && StatedSize is { } chart
+            && chart.Width > Length.Zero
+            && chart.Height > Length.Zero)
+        {
+            size = (points.Width / chart.Width.Points, points.Height / chart.Height.Points);
+        }
+
+        return new ChartLegendPlacement(corner, size);
+    }
+
+    /// <summary>The box behind the legend.</summary>
+    /// <remarks>
+    /// A legend without a frame, and one whose frame is automatic, is a white box with a black
+    /// hairline: <c>EXC_CHOBJTYPE_LEGEND</c> is <c>EXC_CHFRAMETYPE_AUTO</c> over the window's
+    /// text and background colours (<c>sc/source/filter/excel/xlchart.cxx</c>).
+    /// </remarks>
+    private ChartLabelFrame? LegendFrameOf(XlsCellFormats? fonts)
+        => _hasLegend
+            ? new ChartLabelFrame(
+                _legendStatesFill ? _legendFill?.Resolve(fonts) : Colour.White,
+                _legendStatesLine ? _legendLine?.Resolve(fonts) : Colour.Black,
+                _legendLineWidth)
+            : null;
+
+    private bool InLegendFrame()
+        => InnermostIs(BiffChartRecords.Frame) && Inside(BiffChartRecords.Legend);
+
+    /// <summary>The <c>CHDATAFORMAT</c> point index that means the series itself.</summary>
+    private const int WholeSeries = 0xFFFF;
+
+    private const ushort LegendEntryDeleted = 0x0001;
+    private const ushort LegendIsStacked = 0x0010;
+    private const ushort FramePosPoints = 1;
+    private const byte LegendCorner = 1;
+    private const byte LegendNotDocked = 7;
+
+    /// <summary>How many units a chart substream divides each side of the chart into.</summary>
+    private const double ChartUnits = 4000.0;
+
+    private int _point = WholeSeries;
+    private double _firstSliceAngle;
+    private byte _legendDock = 3;
+    private bool _legendStacked;
+    private (double X, double Y)? _legendCorner;
+    private (int Width, int Height)? _legendPoints;
+    private bool _legendStatesFill;
+    private BiffChartColour? _legendFill;
+    private bool _legendStatesLine;
+    private BiffChartColour? _legendLine;
+    private Length _legendLineWidth;
+
     /// <summary>The rectangles one series names, before any of them is resolved.</summary>
     private sealed class SeriesLinks
     {
+        /// <summary>How far every slice stands out of the pie, as a share of its radius.</summary>
+        public double Explosion { get; set; }
+
+        /// <summary>The points that state a format of their own, by index, or null.</summary>
+        public Dictionary<int, BiffPoint>? Points { get; set; }
+
+        /// <summary>Whether the legend lists the series.</summary>
+        public bool InLegend { get; set; } = true;
+
+        /// <summary>The points whose own legend entry was deleted, or null.</summary>
+        public HashSet<int>? HiddenPoints { get; set; }
+
+        /// <summary>The series this one is a trendline or error bars of, or −1.</summary>
+        public int Parent { get; set; } = -1;
+
+        /// <summary>The side of a set of error bars this series holds, or null.</summary>
+        public BiffErrorBar? ErrorBar { get; set; }
+
+        /// <summary>The trendline this series holds, or null.</summary>
+        public ChartTrendline? Trendline { get; set; }
+
+        /// <summary>True when it adds to another series rather than being one.</summary>
+        public bool IsChild => Parent >= 0 || ErrorBar is not null || Trendline is not null;
+
         /// <summary>The series' fill, as its <c>CHDATAFORMAT</c>'s <c>CHAREAFORMAT</c> states it.</summary>
         public BiffChartColour? Fill { get; set; }
 

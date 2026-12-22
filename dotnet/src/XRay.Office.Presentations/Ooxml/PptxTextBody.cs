@@ -188,6 +188,7 @@ internal static class PptxTextBody
 
         return new SlideTextBody
         {
+            IgnoresBreakAfterWideField = true,
             Paragraphs = paragraphs,
             Insets = Insets(bodyChain),
             Anchor = Anchor(Stated(bodyChain, "anchor")),
@@ -480,6 +481,14 @@ internal static class PptxTextBody
         StringBuilder text = new();
         List<SlideTextRun> runs = [];
 
+        void Append(XElement child, string content)
+        {
+            XElement? own = Drawing.Child(child, "rPr");
+            AppendRun(
+                runs, text, Run(own, sources, text.Length, content.Length, theme, defaultTypeface), content,
+                First(own, sources.Defaults, element => Drawing.Attribute(element, "cap")));
+        }
+
         foreach (XElement child in paragraph.Elements())
         {
             if (Drawing.Is(child, "r"))
@@ -487,13 +496,20 @@ internal static class PptxTextBody
                 string content = Drawing.Child(child, "t")?.Value ?? string.Empty;
                 if (content.Length == 0) continue;
 
-                runs.Add(Run(
-                    Drawing.Child(child, "rPr"), sources, text.Length, content.Length,
-                    theme, defaultTypeface));
-                text.Append(Capitalised(content, Drawing.Child(child, "rPr"), sources));
+                Append(child, content);
             }
             else if (Drawing.Is(child, "br"))
             {
+                // A break is a run like any other (`TextRun::insertAt` writes the properties and then
+                // the control character), which shows wherever it is all its line has: a blank line
+                // between two others is as tall as the break that made it.
+                //
+                // The paragraph's last break takes a:endParaRPr over its own properties, and so
+                // does the empty line after it (`TextParagraph::insertAt`, n#759180).
+                XElement? own = Drawing.Child(child, "rPr");
+                if (!child.ElementsAfterSelf().Any(IsRun)) own = Merged(own, Drawing.Child(paragraph, "endParaRPr"));
+
+                runs.Add(Run(own, sources, text.Length, 1, theme, defaultTypeface));
                 text.Append(LineSeparator);
             }
             else if (Drawing.Is(child, "fld"))
@@ -511,10 +527,7 @@ internal static class PptxTextBody
                     ?? string.Empty;
                 if (content.Length == 0) continue;
 
-                runs.Add(Run(
-                    Drawing.Child(child, "rPr"), sources, text.Length, content.Length,
-                    theme, defaultTypeface));
-                text.Append(Capitalised(content, Drawing.Child(child, "rPr"), sources));
+                Append(child, content);
             }
         }
 
@@ -534,6 +547,11 @@ internal static class PptxTextBody
             if (run.Size > tallest) tallest = run.Size;
         }
 
+        SlideMarker? marker = Marker(
+            chain, theme, level, numbering,
+            DrawingListNumbering.OwnBullet(chain.Take(withinBody)), markerFaces,
+            text.Length > 0);
+
         return new SlideParagraph(
             text.ToString(),
             runs,
@@ -544,11 +562,10 @@ internal static class PptxTextBody
             Length.FromEmu(Emu(chain, "marL")),
             Length.FromEmu(Emu(chain, "indent")),
             Language(Drawing.Child(paragraph, "r")),
-            Marker(
-                chain, theme, level, numbering,
-                DrawingListNumbering.OwnBullet(chain.Take(withinBody)), markerFaces,
-                text.Length > 0))
+            marker)
         {
+            TabStops = TabStops(chain, marker is not null),
+
             // a:defTabSz, whose absence means DrawingML's own default of one inch and not a word
             // processor's half inch. Nearly every master states it explicitly as 914400, which is
             // the same inch — so the value that matters is the fallback.
@@ -560,6 +577,73 @@ internal static class PptxTextBody
                 ? Length.FromEmu(emu)
                 : SlideParagraph.DefaultTabDistance,
         };
+    }
+
+    private static bool IsRun(XElement element)
+        => Drawing.Is(element, "r") || Drawing.Is(element, "br") || Drawing.Is(element, "fld");
+
+    /// <summary>One set of run properties laid over another, attribute by attribute and child by child.</summary>
+    private static XElement? Merged(XElement? under, XElement? over)
+    {
+        if (under is null || over is null) return over ?? under;
+
+        XElement merged = new(over);
+        foreach (XAttribute attribute in under.Attributes())
+        {
+            if (merged.Attribute(attribute.Name) is null) merged.Add(new XAttribute(attribute));
+        }
+
+        foreach (XElement child in under.Elements())
+        {
+            if (merged.Element(child.Name) is null) merged.Add(new XElement(child));
+        }
+
+        return merged;
+    }
+
+    /// <summary>The most stops one paragraph may state, against a list written to be long.</summary>
+    private const int MaxTabStops = 256;
+
+    /// <summary>
+    /// The stops of the nearest <c>a:tabLst</c> that holds any, taken whole.
+    /// </summary>
+    /// <remarks>
+    /// <strong>A paragraph with an <c>indent</c> and no bullet loses its stops.</strong>
+    /// <c>TextParagraphProperties::pushToPropSet</c>
+    /// (<c>oox/source/drawingml/textparagraphproperties.cxx</c>) replaces the list by a single stop
+    /// at nought, the margin a hanging line reaches anyway, wherever it applies a first-line indent
+    /// of the paragraph's own; and it applies one only when there is no numbering to put it on.
+    /// Followed because the page is compared with LibreOffice's; the format states no such rule.
+    /// </remarks>
+    private static IReadOnlyList<TabStop> TabStops(List<XElement> chain, bool hasMarker)
+    {
+        if (!hasMarker && Stated(chain, "indent") is not null) return [];
+
+        foreach (XElement source in chain)
+        {
+            List<TabStop> stops = [];
+
+            foreach (XElement tab in Drawing.Child(source, "tabLst")?.Elements() ?? [])
+            {
+                if (!Drawing.Is(tab, "tab") || stops.Count >= MaxTabStops) continue;
+
+                stops.Add(new TabStop(
+                    Length.FromEmu(Emu([tab], "pos")),
+                    Drawing.Attribute(tab, "algn") switch
+                    {
+                        "ctr" => TabAlignment.Centre,
+                        "r" => TabAlignment.Right,
+                        "dec" => TabAlignment.DecimalSeparator,
+                        _ => TabAlignment.Left,
+                    }));
+            }
+
+            if (stops.Count == 0) continue;
+
+            return [.. stops.OrderBy(stop => stop.Position.Emu)];
+        }
+
+        return [];
     }
 
     /// <summary>The first source in the chain to state an attribute.</summary>
@@ -736,7 +820,15 @@ internal static class PptxTextBody
         // OpenSymbol glyph holding the same picture, which needs the slot and the face together.
         // Everything else is collapsed to U+2022 here, which is what the whole of this method's
         // input used to arrive already collapsed to.
-        bool recodeable = symbolFont && SymbolFontRecode.IsRecodeable(typeface);
+        //
+        // `Symbol` keeps it with any charset. The charset decides whether a request reaches
+        // fontconfig, and fontconfig's own rule sends that one name to OpenSymbol, so the slot is
+        // recoded either way; `Wingdings 3` without a charset is not. A character that is no slot
+        // of the face, an ordinary bullet above all, stays as it is stated.
+        bool recodeable = symbolFont
+            ? SymbolFontRecode.IsRecodeable(typeface)
+            : isSymbol && SymbolFontRecode.IsAliasedToSubstitute(typeface)
+                       && text.Length == 1 && SymbolFontRecode.TryRecode(typeface, text[0], out _);
         string symbolised = symbolFont ? Symbolised(text) : text;
 
         return new SlideMarker(
@@ -999,7 +1091,26 @@ internal static class PptxTextBody
             // A hyperlink run is an EditEngine field, which changes how it breaks and how the
             // lines it spills onto are stacked — see SlideTextRun.IsField and SlideTextLayout.
             IsField: field,
-            UnderlineColour: UnderlineColour(runProperties, defaults));
+            UnderlineColour: UnderlineColour(runProperties, defaults))
+        {
+            Highlight = First(runProperties, defaults, element => Highlight(element, theme)),
+            Outline = Outline(First(runProperties, defaults, element => Drawing.Child(element, "ln")), theme),
+        };
+    }
+
+    /// <summary>The pen a character's <c>a:ln</c> draws round it, or null for none.</summary>
+    private static Stroke? Outline(XElement? line, DrawingTheme? theme)
+        => line is null || Drawing.Child(line, "noFill") is not null ? null : PptxSlideLayout.Pen(line, theme);
+
+    /// <summary>The colour <c>a:highlight</c> puts behind a run's text.</summary>
+    private static Colour? Highlight(XElement properties, DrawingTheme? theme)
+    {
+        foreach (XElement child in Drawing.Child(properties, "highlight")?.Elements() ?? [])
+        {
+            if (DrawingColour.Read(child)?.Resolve(theme) is { } colour) return colour;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -1107,11 +1218,10 @@ internal static class PptxTextBody
     /// the extraction must not.
     /// </para>
     /// <para>
-    /// <strong>Only <c>all</c> is implemented.</strong> <c>small</c> needs real or synthesised
-    /// small capitals — a smaller face for the lower-case letters, not merely upper-casing them —
-    /// and LibreOffice's own behaviour has not been measured here, so it is left drawing the text
-    /// as authored, exactly as before. Seven corpus decks state it. Guessing at it would trade a
-    /// known-absent feature for a wrong one.
+    /// <c>small</c> is the same letters in two sizes: a capital at the run's own and everything else,
+    /// figures and blanks included, at four fifths of it, which is how
+    /// <c>SvxFont::DoOnCapitals</c> (<c>editeng/source/items/svxfont.cxx:233</c>) divides the text
+    /// and how 26.8.4.1 draws it.
     /// </para>
     /// <para>
     /// The length guard is not defensive padding. Run offsets index this same buffer, so a
@@ -1122,16 +1232,32 @@ internal static class PptxTextBody
     /// reference did not draw.
     /// </para>
     /// </remarks>
-    private static string Capitalised(string content, XElement? runProperties, RunSources sources)
+    private static void AppendRun(
+        List<SlideTextRun> runs, StringBuilder text, SlideTextRun run, string content, string? capitals)
     {
-        if (First(runProperties, sources.Defaults, element => Drawing.Attribute(element, "cap"))
-            is not "all")
+        string upper = capitals is "all" or "small" ? content.ToUpperInvariant() : content;
+        if (upper.Length != content.Length) upper = content;
+
+        text.Append(upper);
+
+        if (capitals is not "small")
         {
-            return content;
+            runs.Add(run);
+            return;
         }
 
-        string upper = content.ToUpperInvariant();
-        return upper.Length == content.Length ? upper : content;
+        for (int start = 0, end; start < content.Length; start = end)
+        {
+            bool capital = char.IsUpper(content[start]);
+            for (end = start + 1; end < content.Length && char.IsUpper(content[end]) == capital;) end++;
+
+            runs.Add(run with
+            {
+                Start = run.Start + start,
+                Length = end - start,
+                IsSmallCapital = !capital,
+            });
+        }
     }
 
     private static T? First<T>(XElement? own, XElement?[] defaults, Func<XElement, T?> read)

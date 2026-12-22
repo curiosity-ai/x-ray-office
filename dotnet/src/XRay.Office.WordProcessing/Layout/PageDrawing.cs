@@ -381,6 +381,8 @@ public static class PageDrawing
 
         (GraphicsPath? filled, GraphicsPath? stroked) = Outlines(frame);
 
+        if (frame.Frame.Shadow is { } shadow) DrawShadow(frame, shadow, filled, stroked, shape, sink);
+
         // A glow under the shape, and a soft edge in place of its fill, picture and border. See
         // `FrameEffects`.
         bool softened = FrameEffects.Draw(
@@ -435,21 +437,32 @@ public static class PageDrawing
         // that fits is not clipped and neither is an autofitting one — `a:spAutoFit` measured as
         // never clipped, `a:normAutofit` measured as not shrinking and behaving as `a:noAutofit`.
         DocRect inside = frame.Area.Deflate(frame.Frame.Padding);
+        bool runsDown = frame.Frame.TextDirection != CellTextDirection.LeftToRight;
         bool clips = frame.Frame.HasFixedHeight
                      && frame.Content is { } overflowing
-                     && FlowLayouter.Extent(overflowing) > inside.Height;
+                     && FlowLayouter.Extent(overflowing) > (runsDown ? inside.Width : inside.Height);
 
         if (clips)
         {
             sink.Save();
-            sink.ClipPath(GraphicsPath.Rectangle(
-                new DocRect(frame.Area.X, inside.Y, frame.Area.Width, inside.Height)));
+            sink.ClipPath(GraphicsPath.Rectangle(runsDown
+                ? new DocRect(inside.X, frame.Area.Y, inside.Width, frame.Area.Height)
+                : new DocRect(frame.Area.X, inside.Y, frame.Area.Width, inside.Height)));
         }
+
+        AffineTransform? direction = Turn(inside, frame.Frame.TextDirection switch
+        {
+            CellTextDirection.BottomToTopLeftToRight => -90,
+            CellTextDirection.TopToBottomRightToLeft => 90,
+            _ => 0,
+        });
 
         try
         {
             Turned(sink, text);
+            Turned(sink, direction);
             DrawFlow(frame.Content, sink, frame.Frame.Fill ?? default);
+            Upright(sink, direction);
             Upright(sink, text);
         }
         finally
@@ -458,6 +471,51 @@ public static class PageDrawing
         }
 
         if (!softened) DrawFrameBorder(frame, stroked, shape, sink);
+    }
+
+    /// <summary>Draws the shape again in its shadow's colour, moved by the shadow's offset.</summary>
+    /// <remarks>
+    /// Every colour is replaced and every alpha kept, as <c>ShadowPrimitive2D</c>'s
+    /// <c>BColorModifier_replace</c> does, so an unfilled shape casts its outline alone. A picture casts its
+    /// rectangle, which is what a Writer graphic's <c>SvxShadowItem</c> is.
+    /// </remarks>
+    private static void DrawShadow(
+        PlacedFrame frame, FrameShadow shadow, GraphicsPath? filled, GraphicsPath? stroked,
+        AffineTransform? shape, IDrawingSink sink)
+    {
+        if (shadow.Opacity <= 0) return;
+
+        PageFrame caster = frame.Frame;
+        bool isPicture = caster.Image is not null || caster.Vector is not null || caster.Chart is not null;
+        PlacedFrame cast = frame with
+        {
+            Frame = caster with
+            {
+                Fill = isPicture ? shadow.Colour
+                    : caster.Fill is { } fill ? shadow.Colour.WithAlpha(fill.A) : null,
+                Gradient = isPicture || caster.Gradient is not { } ramp
+                    ? null
+                    : ramp with { Stops = [.. ramp.Stops.Select(stop => stop with { Colour = shadow.Colour.WithAlpha(stop.Colour.A) })] },
+                BorderColour = caster.BorderColour is { } border ? shadow.Colour.WithAlpha(border.A) : null,
+                Image = null,
+                Vector = null,
+                Chart = null,
+            },
+        };
+
+        sink.Save();
+        sink.Transform(AffineTransform.Translation(shadow.Offset.X.Emu, shadow.Offset.Y.Emu));
+        if (shadow.Opacity < 1) sink.BeginTransparencyGroup(shadow.Opacity);
+        try
+        {
+            DrawInk(cast, filled, shape, sink);
+            DrawFrameBorder(cast, stroked, shape, sink);
+        }
+        finally
+        {
+            if (shadow.Opacity < 1) sink.EndTransparencyGroup();
+            sink.Restore();
+        }
     }
 
     /// <summary>A frame's fill and its picture or chart, in its turned space.</summary>
@@ -1160,7 +1218,7 @@ public static class PageDrawing
 
         if (frame.Frame.FillOutline is { } custom)
         {
-            return (Placed(custom, area), Placed(frame.Frame.StrokeOutline, area));
+            return (Placed(custom, frame), Placed(frame.Frame.StrokeOutline, frame));
         }
 
         if (frame.Frame.Preset is not { Length: > 0 } preset) return (null, null);
@@ -1172,14 +1230,17 @@ public static class PageDrawing
             return (null, null);
         }
 
-        return (Placed(geometry.FillOutline, area), Placed(geometry.StrokeOutline, area));
+        return (Placed(geometry.FillOutline, frame), Placed(geometry.StrokeOutline, frame));
     }
 
-    /// <summary>A path in shape coordinates, moved to where the frame was placed.</summary>
-    private static GraphicsPath? Placed(GraphicsPath? path, DocRect area)
+    /// <summary>A path in shape coordinates, turned over as the shape states and moved to where the frame was placed.</summary>
+    private static GraphicsPath? Placed(GraphicsPath? path, PlacedFrame frame)
     {
         if (path is null) return null;
 
+        DocRect area = frame.Ink;
+        bool across = frame.Frame.MirrorsOutlineAcross;
+        bool down = frame.Frame.MirrorsOutlineDown;
         GraphicsPath placed = new();
         foreach (PathCommand command in path.Commands)
         {
@@ -1198,7 +1259,9 @@ public static class PageDrawing
 
         return placed;
 
-        DocPoint Shift(DocPoint point) => new(area.X + point.X, area.Y + point.Y);
+        DocPoint Shift(DocPoint point) => new(
+            across ? area.Right - point.X : area.X + point.X,
+            down ? area.Bottom - point.Y : area.Y + point.Y);
     }
 
     /// <summary>Fills a rectangle, which is what a shade and a rule both are.</summary>
@@ -1302,7 +1365,7 @@ public static class PageDrawing
 
         if (line.StartsParagraph && paragraph.OutlineLevel > 0)
         {
-            string title = string.Join(' ', paragraph.Text
+            string title = string.Join(' ', paragraph.ReadableText
                 .Split([' ', '\t', '\n', '\r', '\u2028', '\u00A0'], StringSplitOptions.RemoveEmptyEntries));
             if (title.Length > 0) sink.AddOutlineEntry(paragraph.OutlineLevel, title, at);
         }
@@ -2630,11 +2693,23 @@ public static class PageDrawing
         int end = Math.Min(line.Box.Line.End, paragraph.Text.Length);
         int position = Math.Clamp(at, start, end);
 
-        foreach (TabbedSegment segment in Stretches(paragraph, start, end, line.StartsParagraph))
+        List<TabbedSegment> stretches = [.. Stretches(paragraph, start, end, line.StartsParagraph)];
+        foreach (TabbedSegment segment in stretches)
         {
             if (position > segment.End) continue;
 
-            return segment.Left + WidthBetween(paragraph, segment.Start, position);
+            Length offset = segment.Left + WidthBetween(paragraph, segment.Start, position);
+
+            // A justified line stretches the blanks after its last tab, and what follows them moves along.
+            if (line.Box.SpaceAdd != Length.Zero && segment == stretches[^1])
+            {
+                for (int i = segment.Start; i < position; i++)
+                {
+                    if (paragraph.Text[i] == ' ') offset += line.Box.SpaceAdd;
+                }
+            }
+
+            return offset;
         }
 
         return Length.Zero;

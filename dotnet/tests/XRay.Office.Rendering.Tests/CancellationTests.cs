@@ -136,7 +136,9 @@ public sealed class CancellationTests
         whole.Stop();
 
         using CancellationTokenSource source = new();
-        source.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(50, whole.ElapsedMilliseconds / 4)));
+        // At most a second: the run above also paid for start-up and for whatever else the machine was
+        // doing, and a quarter of that can be more than the whole of the run below.
+        source.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(whole.ElapsedMilliseconds / 4, 50, 1000)));
 
         Stopwatch watch = Stopwatch.StartNew();
         Exception? thrown = Record.Exception(() => ((IPaginatedDocument)document).Layout(null, source.Token));

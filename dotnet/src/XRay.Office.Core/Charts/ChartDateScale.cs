@@ -625,16 +625,35 @@ public static class ChartDateScale
         List<ChartSeries> sortedSeries = [];
         foreach (ChartSeries one in series)
         {
-            double?[] numbers = new double?[order.Length];
-            for (int at = 0; at < order.Length; at++)
+            sortedSeries.Add(one with
             {
-                numbers[at] = order[at] < one.Values.Count ? one.Values[order[at]] : null;
-            }
+                Values = Sorted(one.Values, order)!,
 
-            sortedSeries.Add(one with { Values = numbers });
+                // An error value is a number like the value it is measured from, so it moves too.
+                ErrorBars = one.ErrorBars is not { } bars ? null :
+                [
+                    .. bars.Select(set => set with
+                    {
+                        Plus = set.Plus is { Count: 1 } ? set.Plus : Sorted(set.Plus, order),
+                        Minus = set.Minus is { Count: 1 } ? set.Minus : Sorted(set.Minus, order),
+                    }),
+                ],
+            });
         }
 
         return (axis with { CategoryValues = sortedValues }, sortedCategories, sortedSeries);
+    }
+
+    /// <summary>A sequence in another order, null where it holds nothing.</summary>
+    private static T?[]? Sorted<T>(IReadOnlyList<T?>? values, int[] order)
+    {
+        if (values is null) return null;
+
+        T?[] sorted = new T?[order.Length];
+        for (int at = 0; at < order.Length; at++)
+            sorted[at] = order[at] < values.Count ? values[order[at]] : default;
+
+        return sorted;
     }
 
     /// <summary>

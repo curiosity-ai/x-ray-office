@@ -1292,6 +1292,10 @@ internal sealed class EmfReader
         for (int i = 0; i < polygons && !_failed; i++)
         {
             counts[i] = (int)U32();
+
+            // Each on its own as well as their sum: a negative count beside a huge one adds up to
+            // something the record could hold, and the huge one is then allocated.
+            if (!MetafileBudget.Plausible(counts[i], each, end - _position)) return;
             sum += counts[i];
         }
 
@@ -2125,8 +2129,7 @@ internal sealed class EmfReader
 
         // PATCOPY and its relatives fill with the selected brush, which is expressible; the rest
         // combine with the destination and are not.
-        const uint PatternCopy = 0x00F00021;
-        if (rop == PatternCopy)
+        if (rop == RasterOperations.PatternCopy)
         {
             _painter.Fill(MetafileGeometry.Rectangle(destination));
             return;

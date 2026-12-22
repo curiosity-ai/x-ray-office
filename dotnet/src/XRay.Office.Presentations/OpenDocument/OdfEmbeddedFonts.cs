@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using XRay.Office.Core.Formats;
 using XRay.Office.Core.Diagnostics;
 using XRay.Office.OpenDocument;
 using XRay.Office.OpenDocument.Styles;
@@ -261,7 +262,7 @@ internal sealed class OdfEmbeddedFonts
             {
                 try
                 {
-                    return Convert.FromBase64String(inline.Value);
+                    return Base64Text.Decode(inline.Value);
                 }
                 catch (FormatException)
                 {

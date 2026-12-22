@@ -129,15 +129,18 @@ public sealed class Ww8Drawings
 
     private readonly Dictionary<int, Ww8ShapeAnchor> _anchors;
     private readonly Dictionary<uint, EscherShape> _shapes;
+    private readonly Dictionary<uint, int> _order;
 
-    private Ww8Drawings(Dictionary<int, Ww8ShapeAnchor> anchors, Dictionary<uint, EscherShape> shapes)
+    private Ww8Drawings(Dictionary<int, Ww8ShapeAnchor> anchors, Dictionary<uint, EscherShape> shapes, List<uint> order)
     {
         _anchors = anchors;
         _shapes = shapes;
+        _order = [];
+        for (int i = 0; i < order.Count; i++) _order[order[i]] = i + 1;
     }
 
     /// <summary>A document with no drawings at all, which is most of them.</summary>
-    public static Ww8Drawings Empty { get; } = new([], []);
+    public static Ww8Drawings Empty { get; } = new([], [], []);
 
     /// <summary>True when the document declares no shapes.</summary>
     public bool IsEmpty => _anchors.Count == 0 && _shapes.Count == 0;
@@ -174,11 +177,11 @@ public sealed class Ww8Drawings
         ReadAnchors(bodyAnchors, offset: 0, isHeader: false, anchors);
         ReadAnchors(headerAnchors, headerRangeStart, isHeader: true, anchors);
 
-        Dictionary<uint, EscherShape> shapes = ReadShapes(officeArt, diagnostics);
+        Dictionary<uint, EscherShape> shapes = ReadShapes(officeArt, diagnostics, out List<uint> order);
 
         return anchors.Count == 0 && shapes.Count == 0
             ? Empty
-            : new Ww8Drawings(anchors, shapes);
+            : new Ww8Drawings(anchors, shapes, order);
     }
 
     /// <summary>The anchor at a character position, or null when nothing is anchored there.</summary>
@@ -193,6 +196,17 @@ public sealed class Ww8Drawings
     /// </remarks>
     public EscherShape? Shape(int shapeId)
         => _shapes.TryGetValue(unchecked((uint)shapeId), out EscherShape? shape) ? shape : null;
+
+    /// <summary>
+    /// How high a shape is stacked: its place among the drawing's shapes, from one, or zero for one the
+    /// drawing does not hold.
+    /// </summary>
+    /// <remarks>
+    /// The order of the shapes in the drawing is their z order. Everything the text itself carries — an
+    /// inline picture, a text frame — is below all of them: <c>wwZOrderer</c>
+    /// (<c>sw/source/filter/ww8/ww8graf2.cxx</c>) inserts its text-layer objects under its Escher ones.
+    /// </remarks>
+    public int StackingOrder(int shapeId) => _order.GetValueOrDefault(unchecked((uint)shapeId));
 
     /// <summary>The shape anchored at a character position, or null.</summary>
     public EscherShape? ShapeAt(int position)
@@ -254,8 +268,9 @@ public sealed class Ww8Drawings
     /// index is what the anchor is resolved through.
     /// </remarks>
     private static Dictionary<uint, EscherShape> ReadShapes(
-        byte[] officeArt, List<Diagnostic> diagnostics)
+        byte[] officeArt, List<Diagnostic> diagnostics, out List<uint> order)
     {
+        order = [];
         Dictionary<uint, EscherShape> shapes = [];
         if (officeArt.Length < DffRecordHeader.HeaderSize) return shapes;
 
@@ -294,7 +309,7 @@ public sealed class Ww8Drawings
             {
                 foreach (EscherShape member in shape.SelfAndDescendants())
                 {
-                    if (member.ShapeId != 0) shapes.TryAdd(member.ShapeId, member);
+                    if (member.ShapeId != 0 && shapes.TryAdd(member.ShapeId, member)) order.Add(member.ShapeId);
                 }
             }
 

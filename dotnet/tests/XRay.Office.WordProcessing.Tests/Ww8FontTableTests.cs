@@ -152,4 +152,34 @@ public class Ww8FontTableTests
         table.Count.ShouldBe(1);
         table.ShapeOf("First").Class.ShouldBe(FontFamilyClass.Serif);
     }
+
+    /// <summary>
+    /// An entry's alternate name follows the first, so that it is what a missing first name falls back to.
+    /// </summary>
+    /// <remarks>
+    /// A press release names a corporate face with "Arial" as its alternate and was set in the serif the
+    /// default is, two pages longer (words-07).
+    /// </remarks>
+    [Fact]
+    public void AnAlternateNameFollowsTheFirst()
+    {
+        byte[] bytes = Table((0x20, "Corporate\0Arial"));
+        bytes[4 + 1 + 4] = 10;
+
+        Ww8FontTable table = Ww8FontTable.Parse(bytes);
+        table.Name(0).ShouldBe("Corporate;Arial");
+        table.ShapeOf(table.Name(0)).Class.ShouldBe(FontFamilyClass.SansSerif);
+    }
+
+    /// <summary>An index outside the name is no alternate.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(200)]
+    public void AnAlternateOutsideTheEntryIsIgnored(byte index)
+    {
+        byte[] bytes = Table((0x20, "Corporate\0Arial"));
+        bytes[4 + 1 + 4] = index;
+
+        Ww8FontTable.Parse(bytes).Name(0).ShouldBe("Corporate");
+    }
 }

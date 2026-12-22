@@ -60,7 +60,7 @@ public static class Corpus
     private static string? FindRoot()
     {
         // Walk up from the assembly location looking for tests/corpus. Ten levels is far
-        // more than the bin/Debug/net10.0 nesting needs, and terminates on any layout.
+        // more than the bin/Debug/net11.0 nesting needs, and terminates on any layout.
         DirectoryInfo? dir = new(AppContext.BaseDirectory);
         for (int i = 0; i < 10 && dir is not null; i++, dir = dir.Parent)
         {

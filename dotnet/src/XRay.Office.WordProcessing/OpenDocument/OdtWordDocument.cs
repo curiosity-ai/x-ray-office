@@ -48,6 +48,7 @@ public sealed class OdtWordDocument : IWordProcessingDocument, IPaginatedDocumen
         ArgumentNullException.ThrowIfNull(inner);
         _inner = inner;
         Marks = marks;
+        WriterPoolStyles.AddMissing(inner.File.Styles);
         Sections = ReadSections(inner.File.Styles);
     }
 

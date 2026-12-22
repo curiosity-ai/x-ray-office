@@ -50,7 +50,7 @@ internal static class EmbeddedPicture
     /// <para>
     /// An unrecognised blob and an empty part both give nothing, and the first leaves a
     /// <see cref="Diagnostic"/> behind. <c>PL2370</c> survives with a narrower meaning: it is now a
-    /// vector format X-Ray.Office has <em>no decoder for</em> — a PICT or a StarView metafile — rather than
+    /// vector format X-Ray.Office has <em>no decoder for</em> — a PICT — rather than
     /// "vector import is not implemented". Nothing rather than an exception in every case: a picture
     /// that cannot be drawn is a page that still has its text, its tables and every other shape on it,
     /// which is the leniency rule the whole library reads by.
@@ -222,10 +222,9 @@ internal static class EmbeddedPicture
     /// The media type of a raster the backends can decode, or null for anything else.
     /// </summary>
     /// <remarks>
-    /// Only what Skia carries, since that is what will be asked to decode it. A TIFF or an EPS is a real
-    /// picture that LibreOffice reads through a codec Skia does not have, and claiming a media type for
-    /// one would produce a PDF image object that no reader can render — worse than the empty frame it
-    /// gets instead.
+    /// Only what <c>RasterImageDecoder</c> reads: Skia's formats and TIFF. An EPS is a real picture that
+    /// LibreOffice reads and nothing here does, and claiming a media type for one would produce a PDF
+    /// image object that no reader can render — worse than the empty frame it gets instead.
     /// </remarks>
     public static string? Raster(ReadOnlySpan<byte> bytes)
     {
@@ -250,6 +249,11 @@ internal static class EmbeddedPicture
             return "image/webp";
         }
 
+        if (bytes.Length >= 4 && (bytes[..4].SequenceEqual("II*\0"u8) || bytes[..4].SequenceEqual("MM\0*"u8)))
+        {
+            return "image/tiff";
+        }
+
         // Last of the raster signatures because it is the weakest — two ASCII letters — and would claim
         // the first two bytes of something else if it were checked first.
         if (bytes.Length >= 2 && bytes[0] == 'B' && bytes[1] == 'M') return "image/bmp";
@@ -269,7 +273,7 @@ internal static class EmbeddedPicture
     /// </para>
     /// <para>
     /// It is asked only <em>after</em> <c>VectorImages.For</c> has declined, so in a healthy document
-    /// the only answer it ever gives is <c>SVM</c>. The overlap is kept on purpose: this table's tests
+    /// it gives no answer at all. The overlap is kept on purpose: this table's tests
     /// are looser than a decoder's, so a WMF whose header a decoder rejects is still declined here as a
     /// WMF, and the diagnostic names the format rather than shrugging.
     /// </para>

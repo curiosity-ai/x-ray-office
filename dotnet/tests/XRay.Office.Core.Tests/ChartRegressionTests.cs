@@ -190,6 +190,35 @@ public class ChartRegressionTests
     }
 
     /// <summary>
+    /// The degree is kept to 0..100, and degree 0 is the mean rather than a straight line.
+    /// </summary>
+    /// <remarks>
+    /// 26.8.4.1 on these twelve points: a <c>c:order</c> of 0 draws <c>f(x) = 6.83333333333333</c>
+    /// with <c>R² = 0</c>, and orders of 25, 100 and 150 draw one and the same curve through every
+    /// point, <c>R² = 1</c>.
+    /// </remarks>
+    [Theory]
+    [InlineData(-3, 6.8333333333333, 0.0)]
+    [InlineData(0, 6.8333333333333, 0.0)]
+    [InlineData(1, 4.0641025641026, 0.5647392)]
+    public void AnOutOfRangeDegreeIsClamped(int order, double first, double correlation)
+    {
+        double?[] xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        double?[] ys = [3, 5, 2, 8, 7, 9, 4, 6, 12, 10, 11, 5];
+
+        ChartTrendline trendline = new()
+        {
+            Kind = ChartTrendlineKind.Polynomial, Order = order, ShowEquation = true,
+        };
+
+        ChartRegression fit = ChartRegression.Fit(trendline, xs, ys);
+
+        fit.ValueAt(1.0).ShouldBe(first, 1e-9);
+        fit.Correlation.ShouldBe(correlation, 1e-6);
+        fit.Equation(trendline).ShouldNotBeNull();
+    }
+
+    /// <summary>
     /// A moving average is a run of points and not a function of x.
     /// </summary>
     /// <remarks>

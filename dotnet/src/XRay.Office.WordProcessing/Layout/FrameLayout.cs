@@ -76,6 +76,7 @@ public static class FrameLayout
     /// <c>SwFlyFreeFrame::CheckClip</c> — see
     /// <see cref="PaginationOptions.DisablesOffPagePositioning"/> and <see cref="Squeezed"/>.
     /// </param>
+    /// <param name="anchorCell">The table cell the anchor is in, or null when it is in none.</param>
     public static DocRect Place(
         PageFrame frame,
         PageGeometry geometry,
@@ -88,7 +89,8 @@ public static class FrameLayout
         bool capturesWrappedObjects = false,
         bool narrowsCaptureToBody = false,
         FrameAnchorPlace anchorPlace = FrameAnchorPlace.Body,
-        bool disablesOffPagePositioning = false)
+        bool disablesOffPagePositioning = false,
+        AnchorCell? anchorCell = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(geometry);
@@ -116,7 +118,8 @@ public static class FrameLayout
         //
         // `h-leftmargin-0` is why reading only offsets would have missed this: the band and the page
         // share a left edge, so the defect is invisible until something is aligned in it.
-        DocRect horizontal = frame.HorizontalOrigin switch
+        AnchorCell? cell = frame.IsLaidOutInCell ? anchorCell : null;
+        DocRect horizontal = cell is { } across ? across.Horizontal(frame.HorizontalOrigin, column) : frame.HorizontalOrigin switch
         {
             FrameHorizontalOrigin.Page => page,
             FrameHorizontalOrigin.PageMargin => text,
@@ -234,7 +237,7 @@ public static class FrameLayout
         //   v-bottommargin-0              770.00         72.00
         //   v-bottommargin-centre         796.00        411.00
         //   v-bottommargin-bottom         821.75        750.00
-        DocRect vertical = frame.VerticalOrigin switch
+        DocRect vertical = cell is { } down && down.Vertical(frame.VerticalOrigin) is { } inCell ? inCell : frame.VerticalOrigin switch
         {
             // `PAGE_FRAME` against the vertical environment frame, which is the body for an object that
             // follows the text flow. `PAGE_PRINT_AREA` needs no such branch: the C++ takes
@@ -255,7 +258,11 @@ public static class FrameLayout
                 new DocRect(page.X, page.Y, page.Width, body.Y - page.Y),
             FrameVerticalOrigin.BottomMarginArea =>
                 new DocRect(page.X, body.Bottom, page.Width, page.Bottom - body.Bottom),
-            FrameVerticalOrigin.Line =>
+            // `TEXT_LINE` has a position and no height: Word's top, centre and bottom put the object's
+            // top, middle and bottom edge on the line's top edge, clear of it by the object's own
+            // spacing (`tocntntanchoredobjectposition.cxx`:338-427).
+            FrameVerticalOrigin.Line => new DocRect(column.X, lineTop, column.Width, Length.Zero),
+            FrameVerticalOrigin.LineToParagraphEnd =>
                 new DocRect(column.X, lineTop, column.Width, text.Bottom - lineTop),
             _ => new DocRect(column.X, anchorTop, column.Width, text.Bottom - anchorTop),
         };
@@ -278,13 +285,23 @@ public static class FrameLayout
             _ => horizontal.X + frame.HorizontalOffset,
         };
 
+        bool onLine = frame.VerticalOrigin == FrameVerticalOrigin.Line;
+
         Length y = frame.VerticalAlignment switch
         {
-            FrameVerticalAlignment.Top => vertical.Y,
+            FrameVerticalAlignment.Top => vertical.Y + (onLine ? frame.Spacing.Top : Length.Zero),
             FrameVerticalAlignment.Middle => vertical.Y + ((vertical.Height - aligned.Height) / 2),
-            FrameVerticalAlignment.Bottom => vertical.Bottom - aligned.Height,
+            FrameVerticalAlignment.Bottom =>
+                vertical.Bottom - aligned.Height - (onLine ? frame.Spacing.Bottom : Length.Zero),
             _ => vertical.Y + frame.VerticalOffset,
         };
+
+        if (cell is { } held)
+        {
+            (x, y) = held.Hold(new DocRect(x, y, aligned.Width, aligned.Height), frame.Wrap == TextWrap.Through);
+            return new DocRect(
+                x + frame.GroupOffset.X, y + frame.GroupOffset.Y, frame.Size.Width, frame.Size.Height);
+        }
 
         Length placedX = x + frame.GroupOffset.X;
         Length placedY = y + frame.GroupOffset.Y;
@@ -666,15 +683,20 @@ public static class FrameLayout
         PageFrame frame, bool collapsesSpacing = false, bool addsCellLineSpacing = false)
     {
         ArgumentNullException.ThrowIfNull(frame);
-        if (!frame.GrowsToContent) return frame;
+        if (!frame.GrowsToContent || frame.TextDirection != CellTextDirection.LeftToRight) return frame;
 
         Length insets = frame.Padding.Top + frame.Padding.Bottom;
         Length width = frame.Size.Width - frame.Padding.Left - frame.Padding.Right;
 
         Length inside = frame.Blocks.Count == 0 || width <= Length.Zero
             ? Length.Zero
-            : FlowLayouter.HeightOf(
-                frame.Blocks, width, 0, collapsesSpacing, addsCellLineSpacing);
+            : LayOutContent(
+                    frame.Blocks,
+                    new DocRect(Length.Zero, Length.Zero, width, Length.Zero),
+                    collapsesSpacing,
+                    addsCellLineSpacing) is { } flow
+                ? FlowLayouter.Extent(flow)
+                : Length.Zero;
 
         inside = Length.Max(inside, (frame.HeightFloor ?? frame.Size.Height) - insets);
         inside = Length.Max(inside, MinimumFlyHeight);
@@ -684,6 +706,78 @@ public static class FrameLayout
         return height == frame.Size.Height
             ? frame
             : frame with { Size = new DocSize(frame.Size.Width, height) };
+    }
+
+    /// <summary>
+    /// A frame's own text, clear of the frames anchored in it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A picture with its caption is the case: one paragraph in a text frame, holding the picture and the
+    /// words that go below it. Laid out without the picture the words are drawn first and the picture
+    /// over them. So the text is laid out once to learn where each anchor is, and again around what hangs
+    /// there; the third time is for an anchor the second moved.
+    /// </para>
+    /// <para>
+    /// Only an object placed against its paragraph is seen. One placed against the page is not known
+    /// here, where the frame itself has no place yet.
+    /// </para>
+    /// </remarks>
+    internal static PlacedFlow? LayOutContent(
+        IReadOnlyList<PageBlock> blocks, DocRect inside, bool collapsesSpacing, bool addsCellLineSpacing)
+    {
+        PlacedFlow? flow = Pass(null);
+
+        bool Wraps(PageFrame frame)
+            => frame.Anchor != FrameAnchor.AsCharacter
+               && frame.Wrap != TextWrap.Through
+               && frame.VerticalOrigin is FrameVerticalOrigin.Paragraph or FrameVerticalOrigin.Line
+               && frame.HorizontalOrigin is FrameHorizontalOrigin.Column
+                   or FrameHorizontalOrigin.Paragraph or FrameHorizontalOrigin.Character;
+
+        if (flow is null
+            || !blocks.Any(block => block is PageParagraph { Frames.Count: > 0 } anchor && anchor.Frames.Any(Wraps)))
+        {
+            return flow;
+        }
+
+        for (int pass = 0; pass < 2 && flow is not null; pass++)
+        {
+            Dictionary<PageParagraph, IReadOnlyList<WrapObstacle>> own = new(ReferenceEqualityComparer.Instance);
+
+            foreach (PlacedLine line in flow.Lines)
+            {
+                if (!line.StartsParagraph || flow.Blocks[line.ParagraphIndex] is not PageParagraph anchor) continue;
+
+                List<WrapObstacle> list = [];
+                foreach (PageFrame frame in anchor.Frames.Where(Wraps))
+                {
+                    DocRect area = Place(
+                        frame,
+                        PageGeometry.Letter,
+                        inside,
+                        inside.Y + line.ParagraphTop,
+                        anchorLineTop: inside.Y + line.Top,
+                        capturesOnPage: false);
+                    list.Add(new WrapObstacle(FrameResolution.Widened(area, frame.Spacing), frame.Wrap));
+                }
+
+                if (list.Count > 0) own[anchor] = list;
+            }
+
+            flow = Pass(new AnchoredObstacles(own.GetValueOrDefault, new DocPoint(inside.X, inside.Y)));
+        }
+
+        return flow;
+
+        PlacedFlow? Pass(AnchoredObstacles? anchored)
+            => FlowLayouter.LayOut(
+                blocks,
+                inside,
+                Length.Zero,
+                collapsesSpacing: collapsesSpacing,
+                addsCellLineSpacing: addsCellLineSpacing,
+                anchored: anchored);
     }
 
     /// <summary>
@@ -817,10 +911,14 @@ internal sealed class FrameResolution
     /// Whether a wrap-through object is exempt from the page clip — see
     /// <see cref="PaginationOptions.DisablesOffPagePositioning"/>.
     /// </param>
+    /// <param name="anchorLines">
+    /// The earliest line each line-anchored frame's anchor has been on, kept from one pass to the next.
+    /// </param>
     public static FrameResolution Of(
         IReadOnlyList<PageBlock> blocks,
         IReadOnlyList<PaginatedSection> sections,
         IReadOnlyList<LaidOutPage> pages,
+        Dictionary<PageFrame, int> anchorLines,
         bool collapsesSpacing = false,
         bool addsCellLineSpacing = false,
         bool capturesOnPage = true,
@@ -830,6 +928,41 @@ internal sealed class FrameResolution
     {
         Dictionary<int, Placement> placements = [];
 
+        // Where a line-anchored frame hangs: the top of the line holding its anchor, when that line is on
+        // the page the paragraph starts on. A frame that pushes its own anchor on to a later line stays on
+        // the first one it had, or the two would chase each other from pass to pass.
+        Dictionary<PageFrame, Length> lineTops = new(ReferenceEqualityComparer.Instance);
+
+        void FindLine(PageParagraph paragraph, PlacedLine line, Length top)
+        {
+            foreach (PageFrame frame in paragraph.Frames)
+            {
+                if (frame.VerticalOrigin != FrameVerticalOrigin.Line) continue;
+
+                if (line.Box.Line.Start <= frame.AnchorOffset
+                    && (frame.AnchorOffset < line.Box.Line.End || line.Box.Line.EndsParagraph))
+                {
+                    anchorLines[frame] = anchorLines.TryGetValue(frame, out int earlier)
+                        ? Math.Min(earlier, line.LineIndex)
+                        : line.LineIndex;
+                }
+
+                if (anchorLines.TryGetValue(frame, out int held) && held == line.LineIndex) lineTops[frame] = top;
+            }
+        }
+
+        void FindLines(PlacedFlow flow)
+        {
+            foreach (PlacedLine line in flow.Lines)
+            {
+                if (line.ParagraphIndex >= 0 && line.ParagraphIndex < flow.Blocks.Count
+                    && flow.Blocks[line.ParagraphIndex] is PageParagraph { Frames.Count: > 0 } anchor)
+                {
+                    FindLine(anchor, line, flow.Area.Y + line.Top);
+                }
+            }
+        }
+
         for (int index = 0; index < pages.Count; index++)
         {
             LaidOutPage page = pages[index];
@@ -838,15 +971,22 @@ internal sealed class FrameResolution
             // because the lines are in order, and a page later in the list cannot hold an earlier start.
             foreach (PlacedLine line in page.Lines)
             {
-                if (!line.StartsParagraph) continue;
-                if (placements.ContainsKey(line.ParagraphIndex)) continue;
+                if (line.StartsParagraph && !placements.ContainsKey(line.ParagraphIndex))
+                {
+                    placements[line.ParagraphIndex] = new Placement(
+                        index,
+                        page,
+                        page.ColumnArea(line),
+                        page.BodyArea.Y + line.Top,
+                        page.BodyArea.Y + line.ParagraphTop);
+                }
 
-                placements[line.ParagraphIndex] = new Placement(
-                    index,
-                    page,
-                    page.ColumnArea(line),
-                    page.BodyArea.Y + line.Top,
-                    page.BodyArea.Y + line.ParagraphTop);
+                if (placements.TryGetValue(line.ParagraphIndex, out Placement start) && start.Index == index
+                    && line.ParagraphIndex < blocks.Count
+                    && blocks[line.ParagraphIndex] is PageParagraph { Frames.Count: > 0 } anchor)
+                {
+                    FindLine(anchor, line, page.BodyArea.Y + line.Top);
+                }
             }
         }
 
@@ -890,7 +1030,8 @@ internal sealed class FrameResolution
             DocRect origin,
             Length anchorTop,
             Length anchorLineTop,
-            FrameAnchorPlace anchorPlace)
+            FrameAnchorPlace anchorPlace,
+            AnchorCell? anchorCell = null)
         {
             PageGeometry geometry = sections[
                 Math.Clamp(page.SectionIndex, 0, sections.Count - 1)].Section.Page;
@@ -910,13 +1051,14 @@ internal sealed class FrameResolution
                     origin,
                     anchorTop,
                     rightHandPage: page.Number % 2 == 1,
-                    anchorLineTop: anchorLineTop,
+                    anchorLineTop: lineTops.GetValueOrDefault(stated, anchorLineTop),
                     bodyArea: page.BodyArea,
                     capturesOnPage: capturesOnPage,
                     capturesWrappedObjects: capturesWrappedObjects,
                     narrowsCaptureToBody: narrowsCaptureToBody,
                     anchorPlace: anchorPlace,
-                    disablesOffPagePositioning: disablesOffPagePositioning);
+                    disablesOffPagePositioning: disablesOffPagePositioning,
+                    anchorCell: anchorCell);
 
                 frames++;
                 signature.Add(area.X.Emu);
@@ -941,7 +1083,10 @@ internal sealed class FrameResolution
                     obstaclesByPage[pageIndex] = list = [];
                 }
 
-                WrapObstacle obstacle = new(Widened(area, frame.Spacing), frame.Wrap);
+                WrapObstacle obstacle = new(Widened(area, frame.Spacing), frame.Wrap)
+                {
+                    IsInFurniture = anchorPlace == FrameAnchorPlace.Furniture,
+                };
                 list.Add(obstacle);
 
                 if (!byAnchor.TryGetValue(paragraph, out List<WrapObstacle>? mine))
@@ -964,6 +1109,8 @@ internal sealed class FrameResolution
         void HangInline(
             PageParagraph paragraph, int pageIndex, DocRect area, PlacedLine line)
         {
+            MeasuredParagraph? measured = null;
+
             foreach (PageFrame stated in paragraph.Frames)
             {
                 if (stated.Anchor != FrameAnchor.AsCharacter) continue;
@@ -1028,10 +1175,14 @@ internal sealed class FrameResolution
                         group.Height + frame.EffectExtent.Top + frame.EffectExtent.Bottom)
                     : frame.InlineExtent;
 
+                Length above = frame.CentresOnText
+                    ? (measured ??= paragraph.Measure()).AscentOnLine(outer.Height, line.Box.Line.Start, line.Box.Line.End)
+                    : frame.InlineAscent ?? outer.Height;
+
                 DocRect placedAt = new(
                     area.X + line.Box.Left + PageDrawing.OffsetOnLine(paragraph, line, frame.AnchorOffset)
                         + inside.X + frame.GroupOffset.X,
-                    area.Y + line.Baseline - (frame.InlineAscent ?? outer.Height) + inside.Y
+                    area.Y + line.Baseline - above + inside.Y
                         + frame.GroupOffset.Y,
                     frame.Size.Width,
                     frame.Size.Height);
@@ -1093,8 +1244,10 @@ internal sealed class FrameResolution
         // the body's and become obstacles for the body's text, exactly as a body frame does.
         for (int index = 0; index < pages.Count; index++)
         {
-            foreach ((PlacedFlow flow, FrameAnchorPlace place) in FlowsOn(pages[index]))
+            foreach ((PlacedFlow flow, FrameAnchorPlace place, AnchorCell? cell) in FlowsOn(pages[index]))
             {
+                FindLines(flow);
+
                 foreach (PlacedLine line in flow.Lines)
                 {
                     if (line.ParagraphIndex < 0 || line.ParagraphIndex >= flow.Blocks.Count) continue;
@@ -1119,7 +1272,8 @@ internal sealed class FrameResolution
                         flow.Area,
                         flow.Area.Y + line.ParagraphTop,
                         flow.Area.Y + line.Top,
-                        place);
+                        place,
+                        cell);
                 }
             }
         }
@@ -1156,8 +1310,10 @@ internal sealed class FrameResolution
                 byPage.TryGetValue(pageIndex, out List<PlacedFrame>? before);
                 int already = before?.Count ?? 0;
 
-                foreach (PlacedFlow flow in Inside(content))
+                foreach ((PlacedFlow flow, AnchorCell? cell) in Inside(content))
                 {
+                    FindLines(flow);
+
                     foreach (PlacedLine line in flow.Lines)
                     {
                         if (line.ParagraphIndex < 0 || line.ParagraphIndex >= flow.Blocks.Count) continue;
@@ -1175,7 +1331,8 @@ internal sealed class FrameResolution
                             flow.Area,
                             flow.Area.Y + line.ParagraphTop,
                             flow.Area.Y + line.Top,
-                            FrameAnchorPlace.Elsewhere);
+                            FrameAnchorPlace.Elsewhere,
+                            cell);
                     }
                 }
 
@@ -1279,7 +1436,7 @@ internal sealed class FrameResolution
     /// <see cref="FrameAnchorPlace"/>. A cell inherits its table's place, so a cell of a table in the
     /// running head is furniture and a cell of a body table is body.
     /// </returns>
-    private static IEnumerable<(PlacedFlow Flow, FrameAnchorPlace Place)> FlowsOn(LaidOutPage page)
+    private static IEnumerable<(PlacedFlow Flow, FrameAnchorPlace Place, AnchorCell? Cell)> FlowsOn(LaidOutPage page)
     {
         // A running head is very often a *table* — a logo in the first cell and the document's title
         // and revision in the next — so a flow's own tables have to be walked as well as the body's.
@@ -1290,17 +1447,18 @@ internal sealed class FrameResolution
         // pages that use `header6.xml`, and we drew it nowhere.
         foreach ((PlacedFlow furniture, FrameAnchorPlace place) in Furniture(page))
         {
-            yield return (furniture, place);
+            yield return (furniture, place, null);
 
             foreach (PlacedTable table in furniture.Tables)
             {
-                foreach (PlacedFlow flow in CellFlows(table, 0)) yield return (flow, place);
+                foreach ((PlacedFlow flow, AnchorCell cell) in CellFlows(table, 0)) yield return (flow, place, cell);
             }
         }
 
         foreach (PlacedTable table in page.Tables)
         {
-            foreach (PlacedFlow flow in CellFlows(table, 0)) yield return (flow, FrameAnchorPlace.Body);
+            foreach ((PlacedFlow flow, AnchorCell cell) in CellFlows(table, 0))
+                yield return (flow, FrameAnchorPlace.Body, cell);
         }
     }
 
@@ -1321,7 +1479,7 @@ internal sealed class FrameResolution
     /// <summary>The flows of a table's cells, and of any table inside one of them.</summary>
     /// <param name="table">The table.</param>
     /// <param name="nesting">How many tables enclose it, bounded as <see cref="FlowLayouter"/> bounds it.</param>
-    private static IEnumerable<PlacedFlow> CellFlows(PlacedTable table, int nesting)
+    private static IEnumerable<(PlacedFlow Flow, AnchorCell Cell)> CellFlows(PlacedTable table, int nesting)
     {
         if (nesting >= FlowLayouter.MaxNesting) yield break;
 
@@ -1329,11 +1487,11 @@ internal sealed class FrameResolution
         {
             if (cell.Content is not { } content) continue;
 
-            yield return content;
+            yield return (content, new AnchorCell(cell.Area, cell.Cell.Padding));
 
             foreach (PlacedTable inner in content.Tables)
             {
-                foreach (PlacedFlow flow in CellFlows(inner, nesting + 1)) yield return flow;
+                foreach ((PlacedFlow, AnchorCell) flow in CellFlows(inner, nesting + 1)) yield return flow;
             }
         }
     }
@@ -1345,13 +1503,13 @@ internal sealed class FrameResolution
     /// the frame has been placed.
     /// </remarks>
     /// <param name="content">The frame's laid-out content.</param>
-    private static IEnumerable<PlacedFlow> Inside(PlacedFlow content)
+    private static IEnumerable<(PlacedFlow Flow, AnchorCell? Cell)> Inside(PlacedFlow content)
     {
-        yield return content;
+        yield return (content, null);
 
         foreach (PlacedTable table in content.Tables)
         {
-            foreach (PlacedFlow flow in CellFlows(table, 0)) yield return flow;
+            foreach ((PlacedFlow flow, AnchorCell cell) in CellFlows(table, 0)) yield return (flow, cell);
         }
     }
 
@@ -1362,7 +1520,7 @@ internal sealed class FrameResolution
     /// margin, and one 11 pt line is 269 twips against the margin's 283 — so the spacing widens the hole
     /// rather than moving the frame, which stays where its border is drawn.
     /// </remarks>
-    private static DocRect Widened(DocRect area, Margins spacing)
+    internal static DocRect Widened(DocRect area, Margins spacing)
         => new(
             area.X - spacing.Left,
             area.Y - spacing.Top,
@@ -1393,12 +1551,18 @@ internal sealed class FrameResolution
 
         DocRect inside = area.Deflate(frame.Padding);
 
-        PlacedFlow? flow = FlowLayouter.LayOut(
-            frame.Blocks,
-            inside,
-            Length.Zero,
-            collapsesSpacing: collapsesSpacing,
-            addsCellLineSpacing: addsCellLineSpacing);
+        // Text that runs up or down the page is laid out lying down about the same middle, where
+        // `PageDrawing` turns it.
+        if (frame.TextDirection != CellTextDirection.LeftToRight)
+        {
+            inside = new DocRect(
+                inside.X + ((inside.Width - inside.Height) / 2),
+                inside.Y + ((inside.Height - inside.Width) / 2),
+                inside.Height,
+                inside.Width);
+        }
+
+        PlacedFlow? flow = FrameLayout.LayOutContent(frame.Blocks, inside, collapsesSpacing, addsCellLineSpacing);
 
         if (flow is not null && frame.HasFixedHeight) flow = FlowLayouter.Truncated(flow, inside.Height);
 
@@ -1461,7 +1625,11 @@ internal sealed class FrameResolution
 /// </summary>
 /// <param name="Area">The rectangle, spacing already added.</param>
 /// <param name="Wrap">Which side text may pass on.</param>
-public readonly record struct WrapObstacle(DocRect Area, TextWrap Wrap);
+public readonly record struct WrapObstacle(DocRect Area, TextWrap Wrap)
+{
+    /// <summary>True when the frame is anchored in a header or a footer.</summary>
+    public bool IsInFurniture { get; init; }
+}
 
 /// <summary>
 /// A flow's own anchored frames, and where the flow sits on the page, so its paragraphs can be
@@ -1505,7 +1673,49 @@ public sealed class AnchoredObstacles(
         => new(lookup, new DocPoint(origin.X + offset.X, origin.Y + offset.Y));
 }
 
-/// <summary>The obstacles one flow's own anchored frames make, positioned on the page.</summary>
+/// <summary>The table cell an object is anchored in, for one that is laid out in it.</summary>
+/// <param name="Area">The cell's rectangle, padding included.</param>
+/// <param name="Padding">Its padding.</param>
+public readonly record struct AnchorCell(DocRect Area, CellPadding Padding)
+{
+    /// <summary>What an origin across the page means: the cell for the page, its padding for the margins.</summary>
+    internal DocRect Horizontal(FrameHorizontalOrigin origin, DocRect column) => origin switch
+    {
+        FrameHorizontalOrigin.Page => Area,
+        FrameHorizontalOrigin.PageMargin => Area with { X = Area.X + Padding.Left, Width = Area.Width - Padding.Left - Padding.Right },
+        FrameHorizontalOrigin.LeftMarginArea => Area with { Width = Padding.Left },
+        FrameHorizontalOrigin.RightMarginArea => Area with { X = Area.Right - Padding.Right, Width = Padding.Right },
+        _ => column,
+    };
+
+    /// <summary>What an origin down the page means, or null for one that is not the page's.</summary>
+    internal DocRect? Vertical(FrameVerticalOrigin origin) => origin switch
+    {
+        FrameVerticalOrigin.Page or FrameVerticalOrigin.TopMarginArea => Area,
+        FrameVerticalOrigin.PageMargin => Inner,
+        FrameVerticalOrigin.BottomMarginArea => Area with { Y = Area.Bottom, Height = Length.Zero },
+        _ => null,
+    };
+
+    /// <summary>
+    /// The object held in the cell: <c>ImplAdjustHoriRelPos</c> and <c>ImplAdjustVertRelPos</c> with the
+    /// cell as their area. One the text runs through may leave it.
+    /// </summary>
+    /// <remarks>
+    /// Down the page only the top is held. The bottom is where the C++ grows the row instead.
+    /// </remarks>
+    internal (Length X, Length Y) Hold(DocRect placed, bool runsThrough)
+    {
+        if (runsThrough) return (placed.X, placed.Y);
+
+        return (
+            Length.Max(Length.Min(placed.X, Area.Right - placed.Width), Area.X),
+            Length.Max(placed.Y, Inner.Y));
+    }
+
+    private DocRect Inner => Area with { Y = Area.Y + Padding.Top, Height = Area.Height - Padding.Top - Padding.Bottom };
+}
+
 /// <summary>
 /// What a page's frames do to one paragraph's lines: the port of Writer's <c>SwTextFly</c>.
 /// </summary>
@@ -1656,6 +1866,25 @@ internal sealed class FrameObstacles : ILineObstacles
         }
 
         return new LineSpace(wanted.Left, wanted.Width, descent);
+    }
+
+    /// <inheritdoc/>
+    public Length BottomToClear(Length at, LineBreakClear clear)
+    {
+        Length x = _left + at;
+        Length lowest = _origin;
+
+        foreach (WrapObstacle obstacle in _obstacles)
+        {
+            // One hanging out of a header or a footer narrows a body line and is not cleared by one.
+            if (obstacle.IsInFurniture) continue;
+            if (clear == LineBreakClear.Left && x < obstacle.Area.X) continue;
+            if (clear == LineBreakClear.Right && x > obstacle.Area.Right) continue;
+
+            lowest = Length.Max(lowest, obstacle.Area.Bottom);
+        }
+
+        return lowest - _origin;
     }
 
     /// <summary>The obstacles in left-to-right order, which is the order the walk depends on.</summary>

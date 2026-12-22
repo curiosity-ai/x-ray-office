@@ -97,6 +97,35 @@ public static class OfficeOperation
     public static OversizedImagePolicy OversizedImages => s_current?.Layout?.OversizedImages ?? OversizedImagePolicy.Skip;
 
     /// <summary>
+    /// Whether the built-in time limits apply to the work running on this thread; see
+    /// <see cref="LayoutOptions.EnforceTimeLimits"/>. True outside a scope.
+    /// </summary>
+    public static bool EnforceTimeLimits => s_current?.Layout?.EnforceTimeLimits ?? true;
+
+    /// <summary>
+    /// Draws a laid-out page under the time-limit choice its layout was made with.
+    /// </summary>
+    /// <remarks>
+    /// Embedded drawings are decoded when a page is first drawn, long after the layout's own scope has
+    /// closed, so the page has to bring the choice back. The enclosing scope's token stays in force.
+    /// </remarks>
+    /// <param name="enforceTimeLimits">What <see cref="EnforceTimeLimits"/> was during the layout.</param>
+    /// <param name="draw">The drawing.</param>
+    public static void DrawPage(bool enforceTimeLimits, Action draw)
+    {
+        ArgumentNullException.ThrowIfNull(draw);
+
+        if (enforceTimeLimits == EnforceTimeLimits)
+        {
+            draw();
+            return;
+        }
+
+        LayoutOptions layout = (s_current?.Layout ?? LayoutOptions.Default) with { EnforceTimeLimits = enforceTimeLimits };
+        using (Begin(layout: layout)) draw();
+    }
+
+    /// <summary>
     /// Runs a layout: a scope with the options' time limit and picture limits, around
     /// <paramref name="work"/>.
     /// </summary>

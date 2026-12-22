@@ -109,6 +109,14 @@ internal sealed class XlsbSheetReader(XlsbFile file, List<Diagnostic> diagnostic
                 Biff12Cursor cursor = new(record.Data.Span);
                 rowIndex = cursor.ReadInt32();
                 if (rowIndex < 0) rowIndex = expectedRow;
+                if (rowIndex > SheetAddress.MaxRow)
+                {
+                    // No sheet has the row, and placing it would lay out every one before it.
+                    ReportTruncation("rows");
+                    rowIndex = -1;
+                    continue;
+                }
+
                 if (rowIndex > expectedRow) pendingEmptyRows += rowIndex - expectedRow;
                 expectedRow = rowIndex + 1;
 
@@ -365,14 +373,14 @@ internal sealed class XlsbSheetReader(XlsbFile file, List<Diagnostic> diagnostic
             + "than its content."));
     }
 
-    private enum CellShape
+    internal enum CellShape
     {
         NotACell,
         Single,
         Multi,
     }
 
-    private static CellShape ShapeOf(int id) => id switch
+    internal static CellShape ShapeOf(int id) => id switch
     {
         Biff12.CellBlank or Biff12.CellRk or Biff12.CellError or Biff12.CellBool
             or Biff12.CellDouble or Biff12.CellString or Biff12.CellSi or Biff12.CellRString

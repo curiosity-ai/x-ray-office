@@ -54,6 +54,9 @@ public static class Ww8Frames
     /// <inheritdoc cref="DefaultTextInsetHorizontalEmu"/>
     private const int DefaultTextInsetVerticalEmu = 45720;
 
+    /// <summary><c>DFF_Prop_adjustValue</c>, the first of the ten handle values.</summary>
+    private const ushort FirstAdjustment = 327;
+
     /// <summary>A line's thickness when the shape states none: one point, in EMUs.</summary>
     private const uint DefaultLineWidthEmu = 9525;
 
@@ -172,13 +175,30 @@ public static class Ww8Frames
         // envelope as well puts two strokes on the same four edges.
         bool isGroup = shape?.IsGroup == true;
 
-        bool lined = !isGroup && properties.Boolean(EscherPropertyIds.Lined, fallback: true);
+        bool lined = !isGroup && IsLined(properties, shape?.ShapeType ?? 0);
         Length lineWidth = Length.FromEmu(
             lined ? properties.Value(EscherPropertyIds.LineWidth, DefaultLineWidthEmu) : 0);
 
+        DocSize size = new(Length.FromTwips(anchor.Width), Length.FromTwips(anchor.Height));
+
+        // A turned group turns its members about its own middle, which is not done here.
+        (double degrees, bool swapped) = isGroup ? default : RotationOf(properties);
+        DocPoint shift = swapped
+            ? new DocPoint((size.Width - size.Height) / 2, (size.Height - size.Width) / 2)
+            : default;
+        if (swapped) size = new DocSize(size.Height, size.Width);
+
+        Geometry geometry = isGroup ? default : GeometryOf(shape, size);
+
         return new PageFrame
         {
-            Size = new DocSize(Length.FromTwips(anchor.Width), Length.FromTwips(anchor.Height)),
+            Size = size,
+            RotationDegrees = degrees,
+            TextRotationDegrees = degrees,
+            Preset = geometry.Preset,
+            Adjustments = geometry.Adjustments,
+            MirrorsOutlineAcross = geometry.Across,
+            MirrorsOutlineDown = geometry.Down,
 
             // Always to a character, unless a SHAPE field says the shape is set in the line. Word has
             // no paragraph anchor for a drawing — the FSPA names a character position and nothing else
@@ -208,7 +228,7 @@ public static class Ww8Frames
                 5 => FrameHorizontalAlignment.Outside,
                 _ => FrameHorizontalAlignment.Offset,
             },
-            HorizontalOffset = Length.FromTwips(anchor.Left),
+            HorizontalOffset = Length.FromTwips(anchor.Left) + shift.X,
             VerticalOrigin = vertical switch
             {
                 Ww8ShapeOrigin.PageMargin => FrameVerticalOrigin.PageMargin,
@@ -217,10 +237,11 @@ public static class Ww8Frames
                 _ => FrameVerticalOrigin.Paragraph,
             },
             VerticalAlignment = verticalAlignment,
-            VerticalOffset = Length.FromTwips(anchor.Top),
+            VerticalOffset = Length.FromTwips(anchor.Top) + shift.Y,
             InlineAscent = setInLine ? InlineAscent(anchor, vertical, host) : null,
             Spacing = WrapSpacing(properties, lineWidth),
             Padding = TextInsets(properties),
+            TextDirection = TextDirectionOf(properties),
             // A line has no area, so `fFilled` says nothing about it however the file sets the bit —
             // `ImportShape` builds it as a two-point path and never reaches the fill (msdffimp.cxx:4403).
             // The default the other branch takes is opaque white, so reading the bit here would put a
@@ -303,22 +324,42 @@ public static class Ww8Frames
 
         EscherPropertyTable properties = shape.Properties;
 
-        bool lined = properties.Boolean(EscherPropertyIds.Lined, fallback: true);
+        bool lined = IsLined(properties, shape.ShapeType);
         Length lineWidth = Length.FromEmu(
             lined ? properties.Value(EscherPropertyIds.LineWidth, DefaultLineWidthEmu) : 0);
 
         bool isLine = shape.ShapeType is EscherShapeTypes.Line or EscherShapeTypes.StraightConnector;
 
+        DocSize size = new(Length.FromTwips(within.Width), Length.FromTwips(within.Height));
+        (double degrees, bool swapped) = RotationOf(properties);
+        DocPoint offset = new(Length.FromTwips(within.X), Length.FromTwips(within.Y));
+
+        if (swapped)
+        {
+            offset = new DocPoint(
+                offset.X + ((size.Width - size.Height) / 2), offset.Y + ((size.Height - size.Width) / 2));
+            size = new DocSize(size.Height, size.Width);
+        }
+
+        Geometry geometry = GeometryOf(shape, size);
+
         return envelope with
         {
-            Size = new DocSize(Length.FromTwips(within.Width), Length.FromTwips(within.Height)),
+            Size = size,
+            RotationDegrees = degrees,
+            TextRotationDegrees = degrees,
+            Preset = geometry.Preset,
+            Adjustments = geometry.Adjustments,
+            MirrorsOutlineAcross = geometry.Across,
+            MirrorsOutlineDown = geometry.Down,
             GroupSize = envelope.Size,
-            GroupOffset = new DocPoint(Length.FromTwips(within.X), Length.FromTwips(within.Y)),
+            GroupOffset = offset,
 
             Wrap = TextWrap.Through,
             Spacing = default,
             InlineAscent = null,
             Padding = TextInsets(properties),
+            TextDirection = TextDirectionOf(properties),
             Fill = !isLine && properties.Boolean(EscherPropertyIds.Filled, fallback: true)
                 ? Colour(properties.Value(EscherPropertyIds.FillColour, 0x00FFFFFF))
                 : null,
@@ -335,6 +376,69 @@ public static class Ww8Frames
             Name = shape.Name,
         };
     }
+
+    /// <summary>
+    /// Which way a shape's text runs — <c>txflTextFlow</c>, as <c>SvxMSDffManager::ProcessObj</c> turns it
+    /// (<c>filter/source/msfilter/msdffimp.cxx</c>:5292-5313).
+    /// </summary>
+    private static CellTextDirection TextDirectionOf(EscherPropertyTable properties)
+        => (properties.Value(EscherPropertyIds.TextFlow) & 0xFFFF) switch
+        {
+            2 => CellTextDirection.BottomToTopLeftToRight,
+            1 or 3 or 5 => CellTextDirection.TopToBottomRightToLeft,
+            _ => CellTextDirection.LeftToRight,
+        };
+
+    /// <summary>
+    /// How far a shape is turned, clockwise, and the rectangle it is turned in.
+    /// </summary>
+    /// <remarks>
+    /// Past 45 degrees either way the file states the rectangle the turned shape covers, so its own is the
+    /// same one about the same middle with its sides changed over
+    /// (<c>SvxMSDffManager::ImportShape</c>, <c>msdffimp.cxx</c>:4350-4370).
+    /// </remarks>
+    private static (double Degrees, bool Swapped) RotationOf(EscherPropertyTable properties)
+    {
+        double degrees = properties.SignedValue(EscherPropertyIds.Rotation) / 65536.0 % 360;
+        if (degrees < 0) degrees += 360;
+
+        return (degrees, degrees is (>= 45 and < 135) or (>= 225 and < 315));
+    }
+
+    /// <summary>What a shape's outline is; all of it unset for one drawn as its rectangle.</summary>
+    private readonly record struct Geometry(
+        string? Preset, IReadOnlyDictionary<string, double>? Adjustments, bool Across, bool Down);
+
+    private static Geometry GeometryOf(EscherShape? shape, DocSize size)
+    {
+        // A rectangle needs no geometry, and is what a text box is.
+        if (shape is null || EscherPresets.NameOf(shape.ShapeType) is not { } preset || preset == "rect")
+            return default;
+
+        int?[] stated = new int?[EscherPresets.MostAdjustments];
+        for (int i = 0; i < stated.Length; i++)
+        {
+            ushort id = (ushort)(FirstAdjustment + i);
+            if (shape.Properties.Has(id)) stated[i] = shape.Properties.SignedValue(id);
+        }
+
+        return new Geometry(
+            preset,
+            EscherPresets.Adjustments(shape.ShapeType, stated, size),
+            shape.Flags.HasFlag(EscherShapeAttributes.FlipHorizontal),
+            shape.Flags.HasFlag(EscherShapeAttributes.FlipVertical)
+                != EscherPresets.IsPresetInverted(shape.ShapeType));
+    }
+
+    /// <summary>Whether a shape has an outline.</summary>
+    /// <remarks>
+    /// Unstated, the answer is the shape type's own: every shape is stroked except the picture frame,
+    /// which is what a picture in a Word document is and which has no line unless it asks for one.
+    /// </remarks>
+    private static bool IsLined(EscherPropertyTable properties, ushort shapeType)
+        => properties.StatesBoolean(EscherPropertyIds.Lined)
+            ? properties.Boolean(EscherPropertyIds.Lined)
+            : EscherInk.IsStrokedByDefault(shapeType);
 
     /// <summary>Which text-box story holds a shape's own text, or -1 when it has none.</summary>
     /// <remarks>

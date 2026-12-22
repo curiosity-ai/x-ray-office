@@ -113,6 +113,9 @@ public sealed record PlacedShape
         init => _fillOutline = value;
     }
 
+    /// <summary>How the contours of <see cref="FillOutline"/> combine.</summary>
+    public FillRule FillRule { get; init; }
+
     /// <summary>The part of <see cref="Outline"/> that <see cref="Line"/> is drawn along.</summary>
     /// <remarks>
     /// The shading faces of the presets that fake a third dimension — <c>cube</c>, <c>can</c>,
@@ -312,6 +315,17 @@ public sealed record PlacedPicture(RasterImage? Image, DocRect Destination, doub
     /// measurement that made it necessary and for the competing explanation it could not rule out.
     /// </remarks>
     public bool IsInline { get; init; }
+
+    /// <summary>
+    /// The turn and mirror the picture takes with its shape, about the shape's centre, or the
+    /// identity for an upright one.
+    /// </summary>
+    /// <remarks>
+    /// Applied to <see cref="Destination"/>, which is the rectangle the picture would have upright.
+    /// Separate from it because <c>IDrawingSink.DrawImage</c> takes a rectangle: the sink's own
+    /// transform stack is what turns one. See <see cref="ShapeTransform.TurnOf"/>.
+    /// </remarks>
+    public AffineTransform Turn { get; init; } = AffineTransform.Identity;
 }
 
 /// <summary>
@@ -369,4 +383,13 @@ public readonly record struct PlacedGlyphRun(
     GlyphRun Run,
     Colour Colour,
     IReadOnlyList<DocRect>? Rules = null,
-    Colour? UnderlineColour = null);
+    Colour? UnderlineColour = null)
+{
+    /// <summary>What is drawn behind the glyphs, or null for nothing.</summary>
+    public TextHighlight? Highlight { get; init; }
+}
+
+/// <summary>A filled box behind a run of text.</summary>
+/// <param name="Box">Where it is, in the space the run is placed in.</param>
+/// <param name="Colour">What it is filled with.</param>
+public readonly record struct TextHighlight(DocRect Box, Colour Colour);

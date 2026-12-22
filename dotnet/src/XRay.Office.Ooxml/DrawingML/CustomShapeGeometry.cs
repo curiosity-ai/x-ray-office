@@ -517,10 +517,17 @@ public static class CustomShapeGeometry
 
         if (radiusX == 0 || radiusY == 0)
         {
-            // A zero radius is a degenerate arc, which several presets use as "no rounding here".
-            // A line to the same point keeps the path closed rather than leaving a gap.
-            outline.LineTo(current);
-            return current;
+            // An ellipse with one radius of nothing is a line along the other, and with both it is a
+            // point: "no rounding here", as several presets write it. The end is where the sweep
+            // leaves off either way. A brace whose curve is adjusted to nothing has only the first
+            // kind, and its two halves met its tip at the wrong end of the box without this.
+            double from = Eccentric(startAngle, statedX, statedY);
+            double to = Eccentric(startAngle + sweepAngle, statedX, statedY);
+            DocPoint end = new(
+                Emu(current.X.Emu + (radiusX * (Math.Cos(to) - Math.Cos(from)))),
+                Emu(current.Y.Emu + (radiusY * (Math.Sin(to) - Math.Sin(from)))));
+            outline.LineTo(end);
+            return end;
         }
 
         double parameter = Eccentric(startAngle, statedX, statedY);

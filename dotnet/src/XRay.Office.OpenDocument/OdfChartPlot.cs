@@ -181,6 +181,8 @@ public static class OdfChartPlot
         // ChartLayout.AddDomainAxis draws; without it a scatter chart's x axis carries no labels.
         bool numericAcross = kind is ChartPlotKind.Scatter or ChartPlotKind.Bubble;
 
+        string? sharedDomain = series.Select(DomainOf).FirstOrDefault(static range => range is not null);
+
         int stockRole = 0;
 
         List<ChartSeries> plotted = [];
@@ -217,6 +219,8 @@ public static class OdfChartPlot
                 own)
             {
                 Marker = MarkerOf(style, styles, own),
+                HasLine = styles.HasStroke(style),
+                MarkerSize = OdfValue.ParseLength(styles.Text(style, "symbol-width")),
 
                 // The curve style belongs to the chart type, so a combination chart's bar
                 // series is not smoothed by the plot area's chart:interpolation and its line
@@ -227,17 +231,22 @@ public static class OdfChartPlot
                 Label = LabelOf(style, styles, own, areaLabel),
                 PointLabels = PointLabelsOf(element, values.Count, styles, own, areaLabel),
                 Trendlines = TrendlinesOf(element, styles),
+                ErrorBars = ErrorBarsOf(element, table, styles),
+
+                // The plot area states one stacking for the chart and it is the first chart type's:
+                // Diagram::setStackMode walks aChartTypeList[0] and leaves a line over stacked
+                // columns alone.
+                Group = own == kind ? null : new ChartSeriesGroup(
+                    GapWidth: styles.Number(areaStyle, "gap-width") ?? 100.0,
+                    Overlap: styles.Number(areaStyle, "overlap") ?? 0.0),
                 StockRole = role,
 
                 // chart:domain is a scatter or bubble series' X sequence, stated as a range into
                 // the same local table the values come from. Without it ChartLayout.DomainScaleOf
                 // finds no numbers and draws no X axis, and every point sits at its own index.
-                XValues = numericAcross
-                    ? table.ValuesOf(Attribute(
-                        Child(element, OdfNamespaces.Chart, "domain"),
-                        OdfNamespaces.Table,
-                        "cell-range-address"))
-                    : null,
+                // Calc states it on the first series alone, and every later one shares it
+                // (SchXMLSeries2Context's aFirstFirstDomainAddress).
+                XValues = numericAcross ? table.ValuesOf(DomainOf(element) ?? sharedDomain) : null,
 
                 AxisIndex =
                     secondaryName is { Length: > 0 }
@@ -716,6 +725,11 @@ public static class OdfChartPlot
         _ => null,
     };
 
+    /// <summary>The range of a series' own X values, or null when it states none.</summary>
+    private static string? DomainOf(XElement series)
+        => Attribute(
+            Child(series, OdfNamespaces.Chart, "domain"), OdfNamespaces.Table, "cell-range-address");
+
     /// <summary>
     /// What marker a series draws.
     /// </summary>
@@ -795,6 +809,65 @@ public static class OdfChartPlot
                 "stagger-odd" => ChartLabelStagger.Odd,
                 _ => ChartLabelStagger.Auto,
             });
+    }
+
+    /// <summary>A series' <c>chart:error-indicator</c> children, one for each direction.</summary>
+    /// <remarks>
+    /// The style says what kind they are and which sides are drawn. An indicator without a
+    /// <c>chart:dimension</c> is a Y one, which is what an older file holds.
+    /// </remarks>
+    private static List<ChartErrorBars>? ErrorBarsOf(
+        XElement series, OdfChartTable table, OdfChartStyles styles)
+    {
+        List<ChartErrorBars>? sets = null;
+
+        foreach (XElement element in Children(series, OdfNamespaces.Chart, "error-indicator").Take(2))
+        {
+            string? style = Attribute(element, OdfNamespaces.Chart, "style-name");
+
+            ChartErrorSource? source = styles.Text(style, "error-category") switch
+            {
+                "constant" => ChartErrorSource.Fixed,
+                "percentage" => ChartErrorSource.Percentage,
+                "standard-deviation" => ChartErrorSource.StandardDeviation,
+                "standard-error" => ChartErrorSource.StandardError,
+                "variance" => ChartErrorSource.Variance,
+                "error-margin" => ChartErrorSource.Margin,
+                "cell-range" => ChartErrorSource.Custom,
+                _ => null,
+            };
+
+            if (source is not { } known) continue;
+
+            bool custom = known == ChartErrorSource.Custom;
+
+            double plus = known switch
+            {
+                ChartErrorSource.Fixed => styles.Number(style, "error-upper-limit") ?? 0.0,
+                ChartErrorSource.Percentage => styles.Number(style, "error-percentage") ?? 0.0,
+                ChartErrorSource.Margin => styles.Number(style, "error-margin") ?? 0.0,
+                _ => 1.0,
+            };
+
+            (sets ??= []).Add(new ChartErrorBars
+            {
+                AlongX = Attribute(element, OdfNamespaces.Chart, "dimension") == "x",
+                ShowsPlus = styles.Flag(style, "error-upper-indicator") ?? false,
+                ShowsMinus = styles.Flag(style, "error-lower-indicator") ?? false,
+                Source = known,
+                Value = plus,
+                MinusValue = known == ChartErrorSource.Fixed
+                    ? styles.Number(style, "error-lower-limit") ?? 0.0
+                    : null,
+                Plus = custom ? table.ValuesOf(styles.Text(style, "error-upper-range")) : null,
+                Minus = custom ? table.ValuesOf(styles.Text(style, "error-lower-range")) : null,
+                HasLine = styles.HasStroke(style),
+                Line = styles.Line(style),
+                LineWidth = styles.LineWidth(style),
+            });
+        }
+
+        return sets;
     }
 
     /// <summary>
@@ -1167,7 +1240,8 @@ public static class OdfChartPlot
                     for (int at = 1; at < grid[row].Count; at++) values.Add(grid[row][at].Number);
                     table._columns.Add(values);
 
-                    if (Marker(grid, row, width) is { } range) table._byRange[range] = row - 1;
+                    foreach (Cell cell in grid[row].Take(width))
+                        if (cell.Range is { Length: > 0 } range) table._byRange.TryAdd(range, row - 1);
                 }
             }
             else
@@ -1185,9 +1259,15 @@ public static class OdfChartPlot
                     }
                 }
 
-                for (int column = 1; column < width; column++)
+                // Every marker of the column and not the first alone: a newer Calc marks the
+                // header with the name's cell and the first value with the numbers' range.
+                foreach (List<Cell> row in grid)
                 {
-                    if (Column(grid, column) is { } range) table._byRange[range] = column - 1;
+                    for (int column = 1; column < row.Count; column++)
+                    {
+                        if (row[column].Range is { Length: > 0 } range)
+                            table._byRange.TryAdd(range, column - 1);
+                    }
                 }
             }
 
@@ -1198,27 +1278,6 @@ public static class OdfChartPlot
                 _columns = table._columns,
                 _byRange = table._byRange,
             };
-
-            static string? Column(List<List<Cell>> grid, int column)
-            {
-                foreach (List<Cell> row in grid)
-                {
-                    if (column < row.Count && row[column].Range is { Length: > 0 } range)
-                        return range;
-                }
-
-                return null;
-            }
-
-            static string? Marker(List<List<Cell>> grid, int row, int width)
-            {
-                for (int at = 0; at < grid[row].Count && at < width; at++)
-                {
-                    if (grid[row][at].Range is { Length: > 0 } range) return range;
-                }
-
-                return null;
-            }
         }
 
         /// <summary>One cell of the local table: what it shows, what it is, and where it came from.</summary>

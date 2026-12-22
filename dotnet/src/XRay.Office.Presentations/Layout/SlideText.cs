@@ -281,6 +281,18 @@ public sealed record SlideTextBody
     public bool FontIndependentLineSpacing { get; init; } = true;
 
     /// <summary>
+    /// Whether a hard line break straight after a hyperlink wider than its line is not drawn as a line.
+    /// </summary>
+    /// <remarks>
+    /// The field ends its own line, so the break behind it would open an empty one. The
+    /// <c>IgnoreBreakAfterMultilineField</c> compatibility flag (tdf#148966) makes the painter skip that
+    /// line, while the height that anchors the box still counts it. Set for a PPTX import only
+    /// (<c>sd/source/ui/docshell/docshel4.cxx</c>, <c>DrawDocShell::ImportFrom</c>); a <c>.ppt</c> and an
+    /// ODF deck draw the empty line.
+    /// </remarks>
+    public bool IgnoresBreakAfterWideField { get; init; }
+
+    /// <summary>
     /// The reference device this body's vertical metrics are quantised through.
     /// </summary>
     /// <remarks>
@@ -348,6 +360,18 @@ public sealed record SlideParagraph(
     public Length DefaultTabInterval { get; init; } = DefaultTabDistance;
 
     /// <summary>
+    /// The stops the paragraph states, in order. Empty for one that states none, which is nearly all.
+    /// </summary>
+    /// <remarks>
+    /// Measured from <see cref="StartIndent"/>, or from the edge of the text area when the paragraph
+    /// has a marker. LibreOffice counts them from the paragraph's own left margin
+    /// (<c>ImpEditEngine::CreateLines</c>, <c>editeng/source/editeng/impedit3.cxx</c>), and all three
+    /// importers put a marked paragraph's indent on the numbering level and leave that margin at
+    /// nought. Read from its PDFs of the same seventeen paragraphs as pptx, ppt and odp.
+    /// </remarks>
+    public IReadOnlyList<TabStop> TabStops { get; init; } = [];
+
+    /// <summary>
     /// Whether the paragraph <em>states</em> its line spacing, as opposed to leaving it at the
     /// default — which is not the same question as whether <see cref="LineSpacing"/> resolves to
     /// single spacing.
@@ -412,6 +436,18 @@ public sealed record SlideParagraph(
     /// </para>
     /// </remarks>
     public bool EmptyKeepsMarkerLevel { get; init; }
+
+    /// <summary>
+    /// Whether the paragraph's marker is drawn, or null for the rule both PowerPoint formats share:
+    /// drawn exactly when the paragraph has text.
+    /// </summary>
+    /// <remarks>
+    /// ODF states it by structure instead. The first paragraph of a <c>text:list-item</c> has the
+    /// label, with text or without; a later paragraph of the same item and one in a
+    /// <c>text:list-header</c> have none. The marker stays on the paragraph either way, because its
+    /// box floors an empty line whether it is drawn or not.
+    /// </remarks>
+    public bool? DrawsMarker { get; init; }
 }
 
 /// <summary>
@@ -659,8 +695,29 @@ public readonly record struct SlideTextRun(
     bool IsField = false,
     Colour? UnderlineColour = null)
 {
+    /// <summary>
+    /// <c>SMALL_CAPS_PERCENTAGE</c>, <c>include/editeng/svxfont.hxx:35</c>: how large a small
+    /// capital is beside a capital.
+    /// </summary>
+    public const double SmallCapitalProportion = 0.8;
+
     /// <summary>One past the run's last character.</summary>
     public int End => Start + Length;
+
+    /// <summary>The colour behind the run, or null when nothing is.</summary>
+    public Colour? Highlight { get; init; }
+
+    /// <summary>
+    /// The pen round the run's characters, or null for none. Drawn where they are curves, which is
+    /// WordArt; the text of a paragraph is filled only.
+    /// </summary>
+    public Stroke? Outline { get; init; }
+
+    /// <summary>
+    /// Whether the run is the smaller half of small capitals: drawn at
+    /// <see cref="SmallCapitalProportion"/> of a size that still decides how tall its line is.
+    /// </summary>
+    public bool IsSmallCapital { get; init; }
 }
 
 /// <summary>

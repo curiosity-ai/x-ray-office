@@ -27,9 +27,28 @@ namespace XRay.Office.WordProcessing.Tests;
 /// </remarks>
 public sealed class FrameDiagramExtractionTests
 {
-    private static IDocument Open()
+    private static IDocument Open(bool relIdsInMainNamespace = false)
         => new WordProcessingReader().Read(
-            DocumentSource.FromBytes(DocxDiagramPackage.Bytes(), "diagram.docx"));
+            DocumentSource.FromBytes(DocxDiagramPackage.Bytes(relIdsInMainNamespace), "diagram.docx"));
+
+    /// <summary>
+    /// A diagram naming its parts with <c>a:relIds</c>, as some old Word versions wrote it, is read and drawn
+    /// like one using <c>dgm:relIds</c> (cda42b8ab22).
+    /// </summary>
+    [Fact]
+    public void AReferenceInTheMainDrawingNamespaceIsFollowed()
+    {
+        using IDocument document = Open(relIdsInMainNamespace: true);
+
+        document.Content.GetText().ShouldContain("Third node");
+
+        using IDocument stated = Open();
+        FramesOf(document).ShouldBe(FramesOf(stated));
+        FramesOf(document).ShouldBeGreaterThan(1);
+
+        static int FramesOf(IDocument read)
+            => ((Layout.WordProcessingPages)((IPaginatedDocument)read).Layout()).Pages[0].Frames.Count;
+    }
 
     /// <summary>The author's nodes are extracted, from the data model rather than the drawing.</summary>
     /// <remarks>

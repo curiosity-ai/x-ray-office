@@ -67,6 +67,18 @@ public sealed class AutomaticHyphenationLayoutTests
         Pages(Encoding.ASCII.GetBytes(rtf), "probe.rtf")[0].ShouldBe(expected);
     }
 
+    /// <summary>A line has room for the hyphen of the last word, and LibreOffice takes the whole word down.</summary>
+    [Theory]
+    [InlineData("</w:t><w:noBreakHyphen/><w:t>")]
+    [InlineData("‑")]
+    public void ALineDoesNotBreakAfterANonBreakingHyphen(string hyphen)
+    {
+        const string Start = "wwwwwwwwwwwwww";
+
+        Pages(Docx("", ("", $"{Start} abcdefgh{hyphen}ijklmnopq"), ("", $"{Start} abcdefgh-ijklmnopq")), "probe.docx")[0]
+            .ShouldBe([Start, "abcdefgh‑ijklmnopq", Start + " abcdefgh-", "ijklmnopq"]);
+    }
+
     [Fact]
     public void AnRtfDocumentThatForbidsCapitalsLeavesThemWhole()
     {

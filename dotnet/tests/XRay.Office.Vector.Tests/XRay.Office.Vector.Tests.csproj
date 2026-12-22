@@ -21,4 +21,8 @@
     <ProjectReference Include="..\..\src\XRay.Office.Ooxml\XRay.Office.Ooxml.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Formulas\*.txt" CopyToOutputDirectory="PreserveNewest" LinkBase="Formulas" />
+  </ItemGroup>
+
 </Project>
