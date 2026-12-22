@@ -190,8 +190,10 @@ internal sealed class SkiaDrawingSink : IDrawingSink, IDisposable
 
         // A zero width is a hairline — the thinnest the device can draw — which is a real
         // concept in the office formats and not the same as invisible. Skia spells it the same
-        // way, so it passes straight through; anything else scales like a length.
-        pen.StrokeWidth = (float)(stroke.Width.Emu * _scale);
+        // way, so it passes straight through; anything else scales like a length, down to the one
+        // device pixel PDF viewers stop at too. Thinner than that, antialiasing fades a line to a
+        // share of its colour, and a thumbnail's table loses its grid altogether.
+        pen.StrokeWidth = AtLeastOnePixel((float)(stroke.Width.Emu * _scale));
         pen.StrokeCap = stroke.Cap switch
         {
             LineCap.Round => SKStrokeCap.Round,
@@ -220,6 +222,40 @@ internal sealed class SkiaDrawingSink : IDrawingSink, IDisposable
         _canvas.DrawPath(skia, pen);
         pen.PathEffect?.Dispose();
     }
+
+    /// <summary>A stroke width in canvas units, widened to a device pixel when it is thinner.</summary>
+    private float AtLeastOnePixel(float width)
+    {
+        if (width <= 0) return width;
+
+        SKMatrix matrix = _canvas.TotalMatrix;
+        double scale = Math.Sqrt(Math.Abs(((double)matrix.ScaleX * matrix.ScaleY) - ((double)matrix.SkewX * matrix.SkewY)));
+
+        return scale > 0 && width * scale < 1 ? (float)(1 / scale) : width;
+    }
+
+    /// <summary>
+    /// How a picture is sampled: averaged when it is drawn at less than half its size.
+    /// </summary>
+    /// <remarks>
+    /// Linear filtering reads the four nearest pixels, which is all of them down to half size and a
+    /// scattering below it: a photograph in a thumbnail then came out speckled. A mipmap is the
+    /// average the missing ones belong to. Above half size it would only blur.
+    /// </remarks>
+    /// <param name="across">One source pixel's step to the right, in canvas units.</param>
+    /// <param name="down">One source pixel's step downward, in canvas units.</param>
+    private SKSamplingOptions Sampling(SKPoint across, SKPoint down)
+    {
+        SKPoint x = _canvas.TotalMatrix.MapVector(across);
+        SKPoint y = _canvas.TotalMatrix.MapVector(down);
+        bool shrunk = Math.Min(x.Length, y.Length) < 0.5f;
+
+        return new SKSamplingOptions(SKFilterMode.Linear, shrunk ? SKMipmapMode.Linear : SKMipmapMode.None);
+    }
+
+    /// <summary>The sampling for a whole picture drawn into a box.</summary>
+    private SKSamplingOptions Sampling(SKImage image, SKRect box)
+        => Sampling(new SKPoint(box.Width / image.Width, 0), new SKPoint(0, box.Height / image.Height));
 
     /// <inheritdoc/>
     public void DrawGlyphRun(GlyphRun run, Paint paint)
@@ -342,7 +378,7 @@ internal sealed class SkiaDrawingSink : IDrawingSink, IDisposable
                 width * unit,
                 height * unit);
 
-            _canvas.DrawImage(image, box, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None), brush);
+            _canvas.DrawImage(image, box, Sampling(image, box), brush);
         }
 
         return ([.. rest], [.. restAt]);
@@ -436,11 +472,8 @@ internal sealed class SkiaDrawingSink : IDrawingSink, IDisposable
             Color = SKColors.White.WithAlpha((byte)Math.Clamp(Math.Round(opacity * 255), 0, 255)),
         })
         {
-            _canvas.DrawImage(
-                drawable,
-                Rect(destination),
-                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None),
-                brush);
+            SKRect box = Rect(destination);
+            _canvas.DrawImage(drawable, box, Sampling(drawable, box), brush);
         }
     }
 
