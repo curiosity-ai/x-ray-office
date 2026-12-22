@@ -1,4 +1,5 @@
 using XRay.Office.Text.Fonts;
+using XRay.Office.Text.Shaping;
 
 namespace XRay.Office.Text.Itemisation;
 
@@ -95,7 +96,7 @@ public static class FontItemiser
         for (int at = start; at < end;)
         {
             int width = 1;
-            int codePoint = text[at];
+            int codePoint = ShapingControls.Drawn(text[at]);
             if (char.IsHighSurrogate(text[at]) && at + 1 < end && char.IsLowSurrogate(text[at + 1]))
             {
                 codePoint = char.ConvertToUtf32(text[at], text[at + 1]);
@@ -218,7 +219,7 @@ public static class FontItemiser
         for (int at = start; at < end;)
         {
             int width = 1;
-            int codePoint = text[at];
+            int codePoint = ShapingControls.Drawn(text[at]);
             if (char.IsHighSurrogate(text[at]) && at + 1 < end && char.IsLowSurrogate(text[at + 1]))
             {
                 codePoint = char.ConvertToUtf32(text[at], text[at + 1]);
@@ -300,7 +301,7 @@ public static class FontItemiser
         for (int at = 0; at < text.Length;)
         {
             int width = 1;
-            int codePoint = text[at];
+            int codePoint = ShapingControls.Drawn(text[at]);
             if (char.IsHighSurrogate(text[at]) && at + 1 < text.Length
                 && char.IsLowSurrogate(text[at + 1]))
             {

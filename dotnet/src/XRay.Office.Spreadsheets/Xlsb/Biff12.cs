@@ -30,6 +30,16 @@ internal static class Biff12
     public const int Sheets = 0x008F;
     public const int Sheet = 0x009C;
 
+    /// <summary>The areas a formula's reference to a sheet indexes; <c>BrtExternSheet</c>.</summary>
+    public const int ExternSheet = 0x016A;
+    public const int DefinedName = 0x0027;
+
+    // The supporting links, which an area names by position. Only the second is this workbook.
+    public const int SupportingBook = 0x0163;
+    public const int SupportingSelf = 0x0165;
+    public const int SupportingSame = 0x0166;
+    public const int SupportingAddIn = 0x029B;
+
     // Shared strings part.
     public const int Sst = 0x009F;
     public const int Si = 0x0013;
@@ -64,6 +74,10 @@ internal static class Biff12
     public const int RowBreaks = 0x0188;
     public const int ColBreaks = 0x018A;
     public const int Brk = 0x018C;
+
+    // Sparklines, which are future records ([MS-XLSB] 2.4.228 and 2.4.808) and not in that table.
+    public const int SparklineGroup = 0x0411;
+    public const int Sparkline = 0x0413;
 
     // Cell records. The three families differ only in how the column is stated: a CELL_* names
     // it, a MULTCELL_* continues from the previous cell, and a FORMULA_* names it and carries a
@@ -211,6 +225,15 @@ internal ref struct Biff12Cursor(ReadOnlySpan<byte> data)
         double value = BinaryPrimitives.ReadDoubleLittleEndian(_data[_at..]);
         _at += 8;
         return value;
+    }
+
+    /// <summary>The next bytes, or none when the record holds fewer.</summary>
+    public ReadOnlySpan<byte> ReadBytes(uint count)
+    {
+        if (count > Remaining) { IsExhausted = true; _at = _data.Length; return []; }
+        ReadOnlySpan<byte> bytes = _data.Slice(_at, (int)count);
+        _at += (int)count;
+        return bytes;
     }
 
     /// <summary>

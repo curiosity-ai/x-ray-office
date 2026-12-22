@@ -2894,21 +2894,11 @@ public sealed partial class DocxLayoutSource
                     // Word states it as an element rather than a character, and dropping it closes up
                     // the space it occupies exactly as dropping a `w:tab` would.
                     //
-                    // An ordinary hyphen, not U+2011, and that is measured rather than assumed. The
-                    // import carries it as U+2011 (`OOXMLFastContextHandler.cxx:54`, `uNoBreakHyphen`)
-                    // and the *layout* then swaps the character out:
-                    // `case CHAR_HARDHYPHEN: pPor = new SwBlankPortion('-')`
-                    // (`sw/source/core/text/itrform2.cxx:1881-1882`). The reference PDF agrees — the
-                    // text layer of `Company-profile-2022-EN.docx` reads `the -600 series` with a
-                    // U+002D — and it has to, because U+2011 is in neither Carlito nor any Liberation
-                    // face, so keeping it would draw a fallback face's glyph beside text in neither.
-                    //
-                    // What this does not reproduce is the half of the name that says "no break": a
-                    // `SwBlankPortion` cannot be broken and a U+002D is UAX #14 class HY, which is a
-                    // break opportunity. Drawing the hyphen in the right face is worth more than the
-                    // breaking, which only differs when a line ends exactly there.
+                    // U+2011, as the import carries it (`OOXMLFastContextHandler.cxx:54`,
+                    // `uNoBreakHyphen`): it is drawn as an ordinary hyphen (`ShapingControls.Drawn`),
+                    // and a line does not break after it.
                     case "noBreakHyphen" when !Suppressed:
-                        Emit("-");
+                        Emit("\u2011");
                         break;
 
                     // A `w:br` is three things wearing one name and only one of them is a line break.

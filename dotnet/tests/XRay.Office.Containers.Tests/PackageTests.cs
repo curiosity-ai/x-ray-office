@@ -292,6 +292,39 @@ public class OdfPackageTests
 
 public class ZipPackageSafetyTests
 {
+    /// <summary>
+    /// LibreOffice reads a package whose entries state the wrong CRC-32; .NET 11 throws at their end.
+    /// </summary>
+    [Theory]
+    [InlineData(CompressionLevel.Optimal)]
+    [InlineData(CompressionLevel.NoCompression)]
+    public void AnEntryWithAWrongChecksumIsRead(CompressionLevel level)
+    {
+        const string content = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>";
+        MemoryStream buffer = new();
+        using (ZipArchive archive = new(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using Stream s = archive.CreateEntry("[Content_Types].xml", level).Open();
+            s.Write(Encoding.UTF8.GetBytes(content));
+        }
+
+        byte[] zip = buffer.ToArray();
+        int central = zip.AsSpan().LastIndexOf("PK\u0001\u0002"u8);
+        zip[14] ^= 0xFF;
+        zip[central + 16] ^= 0xFF;
+
+        using (ZipArchive strict = new(new MemoryStream(zip)))
+        using (Stream entry = strict.Entries[0].Open())
+        {
+            Assert.Throws<InvalidDataException>(() => entry.CopyTo(Stream.Null));
+        }
+
+        using OpcPackage package = OpcPackage.Open(new MemoryStream(zip), leaveOpen: false);
+        using Stream part = package.GetPart("[Content_Types].xml")!.Open();
+        using StreamReader reader = new(part);
+        Assert.Equal(content, reader.ReadToEnd());
+    }
+
     [Theory]
     [InlineData("word/document.xml", "word/document.xml")]
     [InlineData("/word/document.xml", "word/document.xml")]

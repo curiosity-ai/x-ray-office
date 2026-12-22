@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Xml.Linq;
+using XRay.Office.Core.Formats;
 using XRay.Office.Containers;
 using XRay.Office.Core.Charts;
 using XRay.Office.Core.Geometry;
@@ -581,7 +582,7 @@ internal static class OdsDrawings
 
         try
         {
-            byte[] bytes = Convert.FromBase64String(data.Value);
+            byte[] bytes = Base64Text.Decode(data.Value);
             return bytes.Length == 0 ? default : Drawable(bytes, mediaType);
         }
         catch (FormatException)

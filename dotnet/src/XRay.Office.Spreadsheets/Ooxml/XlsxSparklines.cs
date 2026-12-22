@@ -13,7 +13,7 @@ namespace XRay.Office.Spreadsheets.Ooxml;
 /// <para>
 /// They are an extension of the worksheet part ([MS-XLSX] 2.6.32, <c>x14:sparklineGroups</c>): each group
 /// states how its sparklines look, and each sparkline a range of values and the cell it is drawn in. The
-/// values are the cells' stored results.
+/// range may be a defined name, which LibreOffice does not resolve. The values are the cells' stored results.
 /// </para>
 /// <para>
 /// A scale is each sparkline's own, the whole group's, or stated (<c>minAxisType</c>,
@@ -23,56 +23,40 @@ namespace XRay.Office.Spreadsheets.Ooxml;
 /// </remarks>
 internal static class XlsxSparklines
 {
-    /// <summary>The most values one worksheet's sparklines are read for.</summary>
-    /// <remarks>
-    /// A range is a few characters and can name a million cells, so many sparklines over whole columns
-    /// would cost far more than the file does. The ones past the budget are not drawn.
-    /// </remarks>
-    private const int ValueBudget = 1_000_000;
-
-    /// <summary>The colour of a series whose group states none.</summary>
-    private static readonly Colour DefaultSeries = Colour.FromRgb(0x376092);
-
-    /// <summary>A worksheet a range names: what its cells hold and which of them are hidden.</summary>
-    /// <param name="Cells">The cells.</param>
-    /// <param name="IsHidden">Whether a cell's row or column is hidden.</param>
-    public sealed record Source(SheetConditions.Sheet Cells, Func<int, int, bool> IsHidden)
+    /// <summary>Reads a worksheet's values and its hidden rows and columns.</summary>
+    public static SheetSparklineSource ReadSource(XElement worksheet, XlsxSharedStrings shared)
     {
-        /// <summary>Reads the worksheet's values and hidden rows and columns.</summary>
-        public static Source Read(XElement worksheet, XlsxSharedStrings shared)
+        HashSet<int> rows = [];
+        int expected = 0;
+        foreach (XElement row in Xlsx.Children(Xlsx.Child(worksheet, "sheetData"), "row"))
         {
-            HashSet<int> rows = [];
-            int expected = 0;
-            foreach (XElement row in Xlsx.Children(Xlsx.Child(worksheet, "sheetData"), "row"))
+            int index = (Xlsx.Integer(row, "r") - 1) ?? expected;
+            expected = index + 1;
+            if (Xlsx.Flag(row, "hidden")) rows.Add(index);
+        }
+
+        List<(int First, int Last)> columns = [];
+        foreach (XElement run in Xlsx.Children(Xlsx.Child(worksheet, "cols"), "col"))
+        {
+            if (Xlsx.Flag(run, "hidden"))
+                columns.Add(((Xlsx.Integer(run, "min") ?? 0) - 1, (Xlsx.Integer(run, "max") ?? 0) - 1));
+        }
+
+        // Kept once found: a range asks about the same column for each of its cells.
+        Dictionary<int, bool> known = [];
+        return new SheetSparklineSource(
+            XlsxConditionalStyles.ReadSheet(worksheet, shared),
+            (row, column) => rows.Contains(row) || IsHidden(column));
+
+        bool IsHidden(int column)
+        {
+            if (!known.TryGetValue(column, out bool hidden))
             {
-                int index = (Xlsx.Integer(row, "r") - 1) ?? expected;
-                expected = index + 1;
-                if (Xlsx.Flag(row, "hidden")) rows.Add(index);
+                hidden = columns.Exists(run => column >= run.First && column <= run.Last);
+                known[column] = hidden;
             }
 
-            List<(int First, int Last)> columns = [];
-            foreach (XElement run in Xlsx.Children(Xlsx.Child(worksheet, "cols"), "col"))
-            {
-                if (Xlsx.Flag(run, "hidden"))
-                    columns.Add(((Xlsx.Integer(run, "min") ?? 0) - 1, (Xlsx.Integer(run, "max") ?? 0) - 1));
-            }
-
-            // Kept once found: a range asks about the same column for each of its cells.
-            Dictionary<int, bool> known = [];
-            return new Source(
-                XlsxConditionalStyles.ReadSheet(worksheet, shared),
-                (row, column) => rows.Contains(row) || IsHidden(column));
-
-            bool IsHidden(int column)
-            {
-                if (!known.TryGetValue(column, out bool hidden))
-                {
-                    hidden = columns.Exists(run => column >= run.First && column <= run.Last);
-                    known[column] = hidden;
-                }
-
-                return hidden;
-            }
+            return hidden;
         }
     }
 
@@ -81,23 +65,41 @@ internal static class XlsxSparklines
     /// <param name="sheetName">The sheet's own name, for a range that names none.</param>
     /// <param name="palette">The workbook's colours.</param>
     /// <param name="source">Finds a worksheet by its name.</param>
+    /// <param name="workbook">The workbook part's root, whose defined names a range may be.</param>
     public static IReadOnlyDictionary<(int Row, int Column), SheetSparkline> Read(
-        XElement? worksheet, string sheetName, XlsxPalette palette, Func<string, Source?> source)
+        XElement? worksheet, string sheetName, XlsxPalette palette, Func<string, SheetSparklineSource?> source,
+        XElement? workbook = null)
     {
-        Dictionary<(int Row, int Column), SheetSparkline> sparklines = [];
+        SheetSparklineReader reader = new();
         XElement? extensions = Xlsx.Child(worksheet, "extLst");
-        if (extensions is null) return sparklines;
+        if (extensions is null) return reader.Sparklines;
 
-        int budget = ValueBudget;
+        Dictionary<string, Dictionary<string, string>> names = new(StringComparer.OrdinalIgnoreCase);
         foreach (XElement group in extensions.Descendants().Where(one => one.Name.LocalName == "sparklineGroup"))
         {
             OfficeOperation.Poll();
-            SheetSparklineStyle style = StyleOf(group, palette);
-            string empty = Xlsx.Attribute(group, "displayEmptyCellsAs") ?? "zero";
-            bool hidden = Xlsx.Flag(group, "displayHidden");
-            bool reversed = Xlsx.Flag(group, "rightToLeft");
+            reader.Add(
+                new SheetSparklineGroup
+                {
+                    Style = StyleOf(group, palette),
+                    EmptyCells = Xlsx.Attribute(group, "displayEmptyCellsAs") switch
+                    {
+                        "gap" => SheetSparklineEmptyCells.Gap,
+                        "span" => SheetSparklineEmptyCells.Span,
+                        _ => SheetSparklineEmptyCells.Zero,
+                    },
+                    ShowsHidden = Xlsx.Flag(group, "displayHidden"),
+                    RightToLeft = Xlsx.Flag(group, "rightToLeft"),
+                    Minimum = ScaleOf(group, "min"),
+                    Maximum = ScaleOf(group, "max"),
+                },
+                CellsOf(group));
+        }
 
-            List<((int Row, int Column) At, List<double?> Values)> read = [];
+        return reader.Sparklines;
+
+        IEnumerable<SheetSparklineCells> CellsOf(XElement group)
+        {
             foreach (XElement one in group.Descendants().Where(one => one.Name.LocalName == "sparkline"))
             {
                 OfficeOperation.Poll();
@@ -105,108 +107,64 @@ internal static class XlsxSparklines
                 string? target = one.Elements().FirstOrDefault(part => part.Name.LocalName == "sqref")?.Value;
                 if (range is null
                     || !SheetAddress.TryParseRange(target?.Trim(), out SheetRange cell)
-                    || cell.RowCount != 1 || cell.ColumnCount != 1)
+                    || cell.RowCount != 1 || cell.ColumnCount != 1
+                    || AreaOf(range) is not { } area
+                    || source(area.Sheet) is not { } sheet)
                 {
                     continue;
                 }
 
-                if (ValuesOf(range, sheetName, source, empty, hidden, ref budget) is not { } values) continue;
-                if (reversed) values.Reverse();
-                read.Add(((cell.FirstRow, cell.FirstColumn), values));
-            }
-
-            Scale minimum = ScaleOf(group, "min");
-            Scale maximum = ScaleOf(group, "max");
-            double lowest = read.SelectMany(one => one.Values).Min() ?? 0;
-            double highest = read.SelectMany(one => one.Values).Max() ?? 0;
-
-            foreach (((int Row, int Column) at, List<double?> values) in read)
-            {
-                sparklines[at] = new SheetSparkline(
-                    style, values,
-                    minimum.Stated ?? (minimum.IsGroup ? lowest : values.Min() ?? 0),
-                    maximum.Stated ?? (maximum.IsGroup ? highest : values.Max() ?? 0));
+                yield return new SheetSparklineCells(cell.FirstRow, cell.FirstColumn, sheet, area.Range);
             }
         }
 
-        return sparklines;
+        (string Sheet, SheetRange Range)? AreaOf(string formula)
+        {
+            (string sheet, string reference) = Split(FirstOf(formula), sheetName);
+
+            // A name of the workbook is written with its file in place of a sheet, `[0]!Name`, and a
+            // sheet's own with the sheet. Looked for first: a short name reads as a column too.
+            string scope = sheet.StartsWith('[') ? sheetName : sheet;
+            if (!string.Equals(scope, sheetName, StringComparison.OrdinalIgnoreCase) && source(scope) is null)
+                return null;
+            if (!names.TryGetValue(scope, out Dictionary<string, string>? known))
+                names[scope] = known = XlsxConditionalStyles.DefinedNames(workbook, scope);
+            if (known.TryGetValue(reference, out string? body)) (sheet, reference) = Split(FirstOf(body), scope);
+
+            return SheetAddress.TryParseRange(reference, out SheetRange range) ? (sheet, range) : null;
+        }
     }
 
-    private static List<double?>? ValuesOf(
-        string range, string sheetName, Func<string, Source?> source, string empty, bool hidden, ref int budget)
+    /// <summary>The first of a formula's areas, which is the only one a sparkline is drawn from.</summary>
+    /// <remarks><c>rRangeList[0]</c>, <c>sc/source/ui/inc/SparklineRenderer.hxx</c>.</remarks>
+    private static string FirstOf(string formula)
+        => SheetAddress.SplitList(formula, ' ').FirstOrDefault() is { } first
+            ? SheetAddress.SplitList(first, ',').FirstOrDefault() ?? string.Empty
+            : string.Empty;
+
+    private static (string Sheet, string Reference) Split(string text, string sheetName)
     {
-        int mark = range.LastIndexOf('!');
-        string name = mark < 0 ? sheetName : range[..mark].Trim();
+        int mark = text.LastIndexOf('!');
+        if (mark < 0) return (sheetName, text);
+
+        string name = text[..mark].Trim();
         if (name.Length > 1 && name[0] == '\'' && name[^1] == '\'')
             name = name[1..^1].Replace("''", "'", StringComparison.Ordinal);
-
-        // One row or one column of cells, which is all a sparkline can be over.
-        if (!SheetAddress.TryParseRange(range[(mark + 1)..].Trim(), out SheetRange area)
-            || (area.RowCount != 1 && area.ColumnCount != 1)
-            || source(name) is not { } sheet)
-        {
-            return null;
-        }
-
-        int count = Math.Max(area.RowCount, area.ColumnCount);
-        if (count > budget) return null;
-        budget -= count;
-
-        List<double?> values = new(count);
-        int previous = -1;
-        for (int at = 0; at < count; at++)
-        {
-            int row = area.RowCount == 1 ? area.FirstRow : area.FirstRow + at;
-            int column = area.RowCount == 1 ? area.FirstColumn + at : area.FirstColumn;
-            if (!hidden && sheet.IsHidden(row, column)) continue;
-
-            SheetConditions.Value value = sheet.Cells.At(row, column);
-            if (value.IsError)
-            {
-                values.Add(null);
-                continue;
-            }
-
-            if (value.IsBlank)
-            {
-                values.Add(empty == "zero" ? 0 : null);
-                if (empty == "zero") previous = values.Count - 1;
-                continue;
-            }
-
-            // Text counts as zero, as it does in a chart.
-            double number = value.Number is { } stated && double.IsFinite(stated) ? stated : 0;
-            values.Add(number);
-
-            if (empty == "span" && previous >= 0)
-            {
-                double from = values[previous] ?? 0;
-                int steps = values.Count - 1 - previous;
-                for (int step = 1; step < steps; step++)
-                    values[previous + step] = from + ((number - from) * step / steps);
-            }
-
-            previous = values.Count - 1;
-        }
-
-        return values;
+        return (name, text[(mark + 1)..].Trim());
     }
 
-    private readonly record struct Scale(double? Stated, bool IsGroup);
-
-    private static Scale ScaleOf(XElement group, string end)
+    private static SheetSparklineScale ScaleOf(XElement group, string end)
         => Xlsx.Attribute(group, end + "AxisType") switch
         {
-            "group" => new Scale(null, true),
-            "custom" => new Scale(
+            "group" => new SheetSparklineScale(null, true),
+            "custom" => new SheetSparklineScale(
                 Xlsx.Double(Xlsx.Attribute(group, end is "min" ? "manualMin" : "manualMax")), false),
-            _ => new Scale(null, false),
+            _ => default,
         };
 
     private static SheetSparklineStyle StyleOf(XElement group, XlsxPalette palette)
     {
-        Colour series = Stated("colorSeries") ?? DefaultSeries;
-        double weight = Xlsx.Double(Xlsx.Attribute(group, "lineWeight")) ?? 0.75;
+        Colour series = Stated("colorSeries") ?? SheetSparklineReader.DefaultSeries;
 
         return new SheetSparklineStyle
         {
@@ -217,8 +175,7 @@ internal static class XlsxSparklines
                 _ => SheetSparklineKind.Line,
             },
 
-            // [MS-XLSX] 2.6.33 bounds the weight to 1584 points.
-            LineWeight = Length.FromPoints(weight is > 0 and <= 1584 ? weight : 0.75),
+            LineWeight = SheetSparklineReader.LineWeight(Xlsx.Double(Xlsx.Attribute(group, "lineWeight"))),
             Series = series,
             Axis = When("displayXAxis", "colorAxis", Colour.Black),
             Markers = When("markers", "colorMarkers", series),
