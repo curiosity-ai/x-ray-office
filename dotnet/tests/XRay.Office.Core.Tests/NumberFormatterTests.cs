@@ -305,6 +305,15 @@ public class NumberFormatterTests
     public void GeneralIsTheValueAsShortAsItRoundTrips(double value, string expected)
         => Format("General", value).ShouldBe(expected);
 
+    [Theory]
+    [InlineData("@", 256.1, "256.1")]
+    [InlineData("@", -3, "-3")]
+    [InlineData("@", 0, "0")]
+    [InlineData("\"No. \"@", 12, "12")]
+    [InlineData("\"TRUE\"", 1, "TRUE")]
+    public void ANumberUnderATextFormatIsShownAsGeneralShowsIt(string code, double value, string shown)
+        => NumberFormatter.Format(NumberFormatCode.Parse(code), value).ShouldBe(shown);
+
     [Fact]
     public void AStringPassesThroughUnlessTheCodeHasATextSubformat()
     {

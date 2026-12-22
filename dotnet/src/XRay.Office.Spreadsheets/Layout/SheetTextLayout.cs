@@ -639,7 +639,8 @@ internal static class SheetTextLayout
             : Length.Zero;
 
         bool isValue = cell.Value is not null and not string;
-        SheetHorizontalAlignment horizontal = Resolve(format.Horizontal, isValue);
+        SheetHorizontalAlignment horizontal =
+            Resolve(format.Horizontal, isValue && !format.IsTextFormat);
 
         // A field cell wraps like any other; what it does *not* have is anywhere to wrap. The
         // comment beside `rWrapFields` — "Fields aren't wrapped, so clipping is enabled to prevent
@@ -943,7 +944,7 @@ internal static class SheetTextLayout
     /// </summary>
     /// <remarks>
     /// <c>getAlignmentFromContext</c> (<c>output2.cxx:1443</c>): a value goes right and everything
-    /// else left. The right-to-left branch, which turns both round when the text begins with a
+    /// else left, a value under the <em>Text</em> number format included. The right-to-left branch, which turns both round when the text begins with a
     /// right-to-left character, is not reproduced — nothing in the corpus reaches it and it needs
     /// the cell's writing direction, which no reader carries yet.
     /// </remarks>

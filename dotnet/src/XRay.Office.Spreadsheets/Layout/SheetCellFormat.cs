@@ -330,10 +330,19 @@ public sealed record SheetCellFormat
     /// </para>
     /// <para>
     /// Null when the reader states no code: ODF writes a structured <c>number:*-style</c>, and
-    /// a cell with no explicit format keeps <c>General</c>, which has no fill either way. Only
-    /// <see cref="Core.Numbers.NumberFormatCode.HasFillDirective"/> is ever asked of it, so a
-    /// null costs nothing.
+    /// a cell with no explicit format keeps <c>General</c>, which has no fill either way.
     /// </para>
     /// </remarks>
     public Core.Numbers.NumberFormatCode? NumberFormat { get; init; }
+
+    /// <summary>
+    /// Whether the format is <em>Text</em>, under which a number is shown and placed as a string is.
+    /// </summary>
+    /// <remarks>
+    /// <c>getAlignmentFromContext</c>'s <c>bNumberFormatIsText</c>. It asks for a <c>@</c>, which a
+    /// format of nothing but literals such as <c>"TRUE";"TRUE";"FALSE"</c> does not have.
+    /// </remarks>
+    public bool IsTextFormat
+        => NumberFormatKind == Core.Numbers.NumberFormatKind.Text
+           && NumberFormat is null or { IsText: true };
 }
