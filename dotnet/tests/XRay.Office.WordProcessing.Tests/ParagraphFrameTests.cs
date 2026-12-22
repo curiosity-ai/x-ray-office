@@ -133,6 +133,30 @@ public sealed class ParagraphFrameTests
         second.Baseline.ShouldBe(138.40, Tolerance);
     }
 
+    /// <summary>A framed paragraph that is the whole body leaves an empty one to hang on.</summary>
+    [Fact]
+    public void AFrameWithNothingBesideItIsDrawn()
+        => Words(P(Framed, $"<w:framePr {Frame}/>")).ShouldContain(word => word.Text == "FRAMEA");
+
+    /// <summary>
+    /// A frame before a table hangs on a paragraph of 2 pt characters put between the two, wherever the table
+    /// is: one that opened the body used to lose the frame, and one after a paragraph hung it on that.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 88.2)]
+    [InlineData(true, 102)]
+    public void AFrameBeforeATableHangsBetweenThem(bool follows, double expected)
+    {
+        const string frame = "w:w=\"2880\" w:hAnchor=\"margin\" w:vAnchor=\"text\" w:x=\"1\" w:y=\"100\"";
+        const string table = "<w:tbl><w:tblPr><w:tblW w:w=\"5000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid>"
+            + "<w:gridCol w:w=\"5000\"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>CELL</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
+
+        List<DrawnWord> words = Words(
+            (follows ? P("BEFORE") : "") + P(Framed, $"<w:framePr {frame}/>") + table + P("AFTER"));
+
+        words.First(word => word.Text == "FRAMEA").Baseline.ShouldBe(expected, Tolerance);
+    }
+
     /// <summary>
     /// A bordered frame keeps the paragraph's border, so its text moves in by the border and its
     /// spacing, and DOCX widens the frame by the side spacing (<c>lcl_MoveBorderPropertiesToFrame</c>,
