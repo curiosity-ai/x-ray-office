@@ -469,7 +469,7 @@ internal static class Ww8SectionTable
                 IsLandscape = landscape,
                 IsRightToLeft = rightToLeft,
                 Borders = Borders(borderSides, pageBorderProperties),
-            },
+            }.WithSignedMargins(),
 
             Break = sectionBreak,
             TextGrid = GridOf(gridType, linePitch, charSpace, documentFontSize),

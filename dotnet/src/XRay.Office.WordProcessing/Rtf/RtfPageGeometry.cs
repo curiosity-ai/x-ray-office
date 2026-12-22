@@ -465,7 +465,7 @@ internal sealed class RtfPageGeometry
                     IsLandscape = Landscape,
                     HasMirroredMargins = Mirrored,
                     Borders = Borders(colour),
-                },
+                }.WithSignedMargins(),
                 RestartPageNumberAt = RestartAt,
                 HasDifferentFirstPage = DifferentFirstPage,
                 Break = Break,

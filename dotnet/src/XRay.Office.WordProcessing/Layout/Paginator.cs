@@ -2969,7 +2969,9 @@ public sealed class Paginator
     {
         if (header is null || header.IsEmpty) return page;
 
-        Length needed = page.HeaderDistance + header.Advance + header.TrailingLineSpacing;
+        Length needed = page.HeaderDistance + (page.HasFixedHeaderHeight
+            ? PageGeometry.LeastHeadHeight
+            : header.Advance + header.TrailingLineSpacing);
         if (needed <= page.Margins.Top) return page;
 
         // A head that would leave no body at all is not honoured. Writer would let the frame keep growing,
@@ -3014,7 +3016,9 @@ public sealed class Paginator
     {
         if (footer is null || footer.IsEmpty) return body;
 
-        Length needed = stated.FooterDistance + footer.Advance + footer.TrailingLineSpacing;
+        Length needed = stated.FooterDistance + (stated.HasFixedFooterHeight
+            ? PageGeometry.LeastHeadHeight
+            : footer.Advance + footer.TrailingLineSpacing);
         if (needed <= stated.Margins.Bottom) return body;
 
         // As with a running head, a foot that would leave no body at all is not honoured: a body of no
