@@ -251,6 +251,24 @@ public class EmfSafetyTests
         VectorImages.Decode(file).ShouldNotBeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHugePolygonHiddenByANegativeOneIsNotAllocated(bool closed)
+    {
+        // The two counts add up to three points, which the record does hold.
+        byte[] file = new EmfBuilder()
+            .Bounded(
+                closed ? EmfFunction.PolyPolygon : EmfFunction.PolyPolyline,
+                2, 3, 400_000_000, -399_999_997, 0, 0, 10, 10, 20, 0)
+            .Rectangle(0, 0, 500, 500)
+            .Build();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        VectorImages.Decode(file).ShouldNotBeNull();
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(50_000_000);
+    }
+
     private static int IndexOfRecord(byte[] file, uint type)
     {
         int at = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(4));
