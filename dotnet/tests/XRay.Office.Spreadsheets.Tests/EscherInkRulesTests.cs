@@ -192,6 +192,23 @@ public sealed class EscherInkRulesTests
     /// <summary><c>fLine | 31</c>.</summary>
     private const ushort LineGroup = 511;
 
+    /// <summary>A line's dash and its two ends, each end with a size of its own.</summary>
+    [Fact]
+    public void ALinesDashAndEndsAreRead()
+    {
+        EscherInk.Ink ink = EscherInk.Read(
+            Table(
+                (EscherPropertyIds.LineColour, 0x000000FF), (EscherPropertyIds.LineDashing, 6),
+                (EscherPropertyIds.LineEndArrowhead, 1), (EscherPropertyIds.LineEndArrowWidth, 2),
+                (EscherPropertyIds.LineEndArrowLength, 0)),
+            20,
+            Excel);
+
+        ink.Dash.ShouldBe("dash");
+        ink.HeadEnd.ShouldBe(default);
+        ink.TailEnd.ShouldBe(new LineEnd("triangle", "lg", "sm"));
+    }
+
     private static EscherPropertyTable Table(params (ushort Id, uint Value)[] entries)
     {
         byte[] content = new byte[entries.Length * 6];

@@ -84,6 +84,15 @@ public static class EscherInk
         /// </remarks>
         public bool BitmapFill { get; init; }
 
+        /// <summary>The arrowhead at the line's start, in DrawingML's words.</summary>
+        public LineEnd HeadEnd { get; init; }
+
+        /// <summary>The arrowhead at its end.</summary>
+        public LineEnd TailEnd { get; init; }
+
+        /// <summary>The dash, as DrawingML's preset of that name, or null for a solid line.</summary>
+        public string? Dash { get; init; }
+
         /// <summary>True when there is something to paint.</summary>
         public bool HasInk => Fill is not null || Stroke is not null || BitmapFill;
     }
@@ -142,8 +151,54 @@ public static class EscherInk
             ? Length.Zero
             : Length.FromEmu(properties.Value(EscherPropertyIds.LineWidth, DefaultLineWidth));
 
-        return new Ink(fill, stroke, width) { BitmapFill = bitmap };
+        return new Ink(fill, stroke, width)
+        {
+            BitmapFill = bitmap,
+            HeadEnd = End(
+                properties, EscherPropertyIds.LineStartArrowhead,
+                EscherPropertyIds.LineStartArrowWidth, EscherPropertyIds.LineStartArrowLength),
+            TailEnd = End(
+                properties, EscherPropertyIds.LineEndArrowhead,
+                EscherPropertyIds.LineEndArrowWidth, EscherPropertyIds.LineEndArrowLength),
+            Dash = Dash(properties.Value(EscherPropertyIds.LineDashing)),
+        };
     }
+
+    /// <summary>One end of the line: <c>MSOLINEEND</c> and its two sizes, medium when unstated.</summary>
+    private static LineEnd End(EscherPropertyTable properties, ushort type, ushort width, ushort length)
+    {
+        string? marker = properties.Value(type) switch
+        {
+            1 => "triangle",
+            2 => "stealth",
+            3 => "diamond",
+            4 => "oval",
+            5 => "arrow",
+            _ => null,
+        };
+
+        return marker is null
+            ? default
+            : new LineEnd(marker, Size(properties.Value(width, 1)), Size(properties.Value(length, 1)));
+
+        static string Size(uint size) => size switch { 0 => "sm", 2 => "lg", _ => "med" };
+    }
+
+    /// <summary><c>MSOLINEDASHING</c> as the DrawingML preset it was renamed to.</summary>
+    private static string? Dash(uint dashing) => dashing switch
+    {
+        1 => "sysDash",
+        2 => "sysDot",
+        3 => "sysDashDot",
+        4 => "sysDashDotDot",
+        5 => "dot",
+        6 => "dash",
+        7 => "lgDash",
+        8 => "dashDot",
+        9 => "lgDashDot",
+        10 => "lgDashDotDot",
+        _ => null,
+    };
 
     /// <summary>The first <c>MSO_FILLTYPE</c> the reference paints as a bitmap.</summary>
     /// <remarks><c>mso_fillPattern</c>; the next two are texture and picture.</remarks>
