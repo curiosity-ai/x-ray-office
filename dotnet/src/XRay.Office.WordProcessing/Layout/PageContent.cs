@@ -1,3 +1,4 @@
+using System.Text;
 using XRay.Office.Core.Geometry;
 using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
@@ -547,6 +548,29 @@ public sealed record PageParagraph : PageBlock
     public IReadOnlyList<PageFieldSpan> Fields { get; init; } = [];
 
     /// <summary>
+    /// The paragraph's text with the formulas in it written out, for a use that cannot show their picture: an
+    /// outline entry, or a field that quotes the paragraph.
+    /// </summary>
+    public string ReadableText
+    {
+        get
+        {
+            StringBuilder? text = null;
+            foreach (PageFrame frame in Frames
+                         .Where(static frame => frame.AlternateText is not null)
+                         .OrderByDescending(static frame => frame.AnchorOffset))
+            {
+                if (frame.AnchorOffset >= Text.Length || Text[frame.AnchorOffset] != AnchorCharacter) continue;
+
+                text ??= new StringBuilder(Text);
+                text.Remove(frame.AnchorOffset, 1).Insert(frame.AnchorOffset, frame.AlternateText);
+            }
+
+            return text?.ToString() ?? Text;
+        }
+    }
+
+    /// <summary>
     /// The as-character frames among <see cref="Frames"/>: room <em>on</em> a line rather than beside it.
     /// </summary>
     /// <remarks>
@@ -569,7 +593,8 @@ public sealed record PageParagraph : PageBlock
                     frame.AnchorOffset,
                     frame.InlineExtent.Width,
                     frame.InlineExtent.Height + ShapeLineTwip(frame),
-                    frame.InlineAscent ?? frame.InlineExtent.Height))]
+                    frame.InlineAscent ?? frame.InlineExtent.Height,
+                    CentresOnText: frame.CentresOnText))]
             : [];
 
     /// <summary>

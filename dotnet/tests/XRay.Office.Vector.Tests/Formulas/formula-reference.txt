@@ -1,0 +1,656 @@
+#x	x
+SIZE 133 267
+T 15 215 x 240
+#abc	abc
+SIZE 362 267
+T 5 215 abc 240
+#num	123
+SIZE 364 267
+T 0 215 123 240
+#expr	a"+"b"="c
+SIZE 753 267
+T 5 215 a 240
+T 154 215 + 240
+T 319 215 b 240
+T 470 215 = 240
+T 636 215 c 240
+#neg	"-"4x
+SIZE 408 267
+T 4 215 - 240
+T 121 215 4 240
+T 290 215 x 240
+#gt	a≤b≥c≠d×e·f
+SIZE 1567 267
+T 5 215 a 240
+T 154 215 ≤ 240
+T 319 215 b 240
+T 470 215 ≥ 240
+T 636 215 c 240
+T 777 215 ≠ 240
+T 944 215 d 240
+T 1102 215 × 240
+T 1293 215 e·f 240
+#greek	αβΩπ
+SIZE 563 267
+T 5 215 αβΩπ 240
+#paren	f\(x\)
+SIZE 476 290
+T 10 220 f 240
+T 134 220 ( 240
+T 254 220 x 240
+T 394 220 ) 240
+#words	a" "b " "and" "
+SIZE 750 267
+T 5 215 a 240
+T 165 215   240
+T 253 215 b 240
+T 415 215   240
+T 481 215 ∧ 240
+T 690 215   240
+#nor	"if x>0"
+SIZE 593 267
+T 7 215 if x>0 240
+#styp	sin
+SIZE 293 267
+T 3 215 sin 240
+#styb	B
+SIZE 165 267
+T 10 215 B 240
+#styi	xy
+SIZE 242 267
+T 15 215 xy 240
+#ds	 setR x setN 
+SIZE 557 267
+T 1 215 ℝ 240
+T 226 215 x 240
+T 369 215 ℕ 240
+#frak	g
+SIZE 138 267
+T 12 215 g 240
+#col	zq
+SIZE 236 267
+T 15 215 zq 240
+#frac	{a} over {b}
+SIZE 178 569
+T 29 215 a 240
+R 12 279 166 291
+T 28 517 b 240
+#fracl	{a"+"b} over {c}
+SIZE 493 569
+T 29 215 a 240
+T 178 215 + 240
+T 343 215 b 240
+R 12 279 481 291
+T 191 517 c 240
+#nobar	binom {n} {k}
+SIZE 130 546
+T 5 216 n 240
+T 6 494 k 240
+#lin	{a} / {b}
+SIZE 363 267
+T 5 215 a 240
+T 147 215 / 240
+T 237 215 b 240
+#skw	{a} over {b}
+SIZE 178 569
+T 29 215 a 240
+R 12 279 166 291
+T 28 517 b 240
+#fracfrac	{{a} over {b}} over {c}
+SIZE 226 871
+T 53 215 a 240
+R 36 279 190 291
+T 52 517 b 240
+R 12 581 214 593
+T 57 819 c 240
+#fracexp	y"=" {1} over {2} x
+SIZE 666 569
+T 33 352 y 240
+T 178 352 = 240
+T 364 215 1 240
+R 351 279 497 291
+T 365 517 2 240
+T 548 352 x 240
+#sub	{x} rsub {1}
+SIZE 205 303
+T 15 215 x 240
+T 133 271 1 144
+#sup	{x} ^ {2}
+SIZE 207 301
+T 15 249 x 240
+T 134 129 2 144
+#subsup	{x} rsub {i} rsup {2}
+SIZE 207 337
+T 15 249 x 240
+T 133 305 i 144
+T 134 129 2 144
+#pre	{X} lsub {1} lsup {2}
+SIZE 262 337
+T 94 249 X 240
+T 2 305 1 144
+T 1 129 2 144
+#prime	{f} {'}
+SIZE 210 267
+T 10 215 f 240
+T 142 215 ' 240
+#supn	{e} ^ {"-"x}
+SIZE 267 301
+T 5 249 e 240
+T 122 129 - 144
+T 196 129 x 144
+#supsup	{x} ^ {{y} ^ {z}}
+SIZE 268 322
+T 15 270 x 240
+T 153 150 y 144
+T 230 78 z 86
+#subw	{V} rsub {max}
+SIZE 432 303
+T 0 215 V 240
+T 185 271 max 144
+#fracsub	{{a} over {b}} rsub {i}
+SIZE 222 597
+T 29 215 a 240
+R 12 279 166 291
+T 28 517 b 240
+T 178 565 i 144
+#sqrt	sqrt {x}
+SIZE 282 288
+T 4 249 √ 293
+R 132 13 277 21
+T 163 236 x 240
+#sqrtl	sqrt {a"+"b}
+SIZE 594 288
+T 5 249 √ 293
+R 133 13 590 21
+T 154 236 a 240
+T 303 236 + 240
+T 468 236 b 240
+#cbrt	nroot {3} {x}
+SIZE 282 312
+T 18 129 3 144
+T 4 273 √ 293
+R 132 37 277 45
+T 163 260 x 240
+#sqrtfrac	sqrt {{a} over {b}}
+SIZE 327 618
+T 5 579 √ 704
+R 133 13 323 21
+T 178 264 a 240
+R 161 328 315 340
+T 177 566 b 240
+#nroot	nroot {n} {{a} over {b}}
+SIZE 327 618
+T 19 276 n 144
+T 5 579 √ 704
+R 133 13 323 21
+T 178 264 a 240
+R 161 328 315 340
+T 177 566 b 240
+#sum	sum from {i"="1} to {n} {{x} rsub {i}}
+SIZE 501 651
+T 0 438 ∑ 350
+T 26 619 i 144
+T 84 619 = 144
+T 181 619 1 144
+T 103 129 n 144
+T 338 406 x 240
+T 456 462 i 144
+#sumss	sum from {i"="1} to {n} {i}
+SIZE 397 651
+T 0 438 ∑ 350
+T 26 619 i 144
+T 84 619 = 144
+T 181 619 1 144
+T 103 129 n 144
+T 323 406 i 240
+#sumhide	sum {i}
+SIZE 397 331
+T 0 278 ∑ 350
+T 323 246 i 240
+#int	int from {0} to {∞} {f}
+SIZE 349 684
+T 0 455 ∫ 350
+T 65 652 0 144
+T 50 129 ∞ 144
+T 241 423 f 240
+#intu	int from {a} to {b} {x}
+SIZE 365 684
+T 0 455 ∫ 350
+T 66 652 a 144
+T 65 129 b 144
+T 246 423 x 240
+#iint	iint from {D} {x}
+SIZE 461 524
+T 0 295 ∬ 350
+T 99 492 D 144
+T 343 263 x 240
+#iiint	iiint {x}
+SIZE 559 364
+T 0 295 ∭ 350
+T 440 263 x 240
+#oint	lint from {C} {x}
+SIZE 377 524
+T 0 295 ∮ 350
+T 55 492 C 144
+T 259 263 x 240
+#prod	prod from {i} to {n} {i}
+SIZE 429 651
+T 0 441 ∏ 350
+T 132 619 i 144
+T 117 129 n 144
+T 356 409 i 240
+#coprod	coprod from {i} to {n} {i}
+SIZE 433 651
+T 0 438 ∐ 350
+T 136 619 i 144
+T 121 129 n 144
+T 360 406 i 240
+#union	 from {i} to {n} {i}
+SIZE 594 267
+T 2 215 ¿ 240
+T 136 215 i 240
+T 235 215 ¿ 240
+T 373 215 n 240
+T 521 215 i 240
+#sumfrac	sum from {k} to {n} {{a} over {b}}
+SIZE 501 651
+T 0 438 ∑ 350
+T 104 619 k 144
+T 103 129 n 144
+T 352 269 a 240
+R 335 333 489 345
+T 351 571 b 240
+#intfrac	int from {0} to {1} {{a} over {b}}
+SIZE 409 684
+T 0 455 ∫ 350
+T 65 652 0 144
+T 66 129 1 144
+T 260 286 a 240
+R 243 350 397 362
+T 259 588 b 240
+#par	left (x right )
+SIZE 256 296
+T 3 225 ( 245
+T 77 230 x 240
+T 212 225 ) 245
+#parfrac	left ({a} over {b} right )
+SIZE 365 628
+T 0 485 ( 547
+T 123 245 a 240
+R 106 309 260 321
+T 122 547 b 240
+T 282 485 ) 547
+#brk	left [x right ]
+SIZE 250 295
+T 4 228 [ 271
+T 74 229 x 240
+T 212 228 ] 271
+#brace	left lbrace {a} over {b} right rbrace
+SIZE 371 627
+T 1 485 { 582
+T 115 244 a 240
+R 98 308 252 320
+T 114 546 b 240
+T 277 485 } 582
+#cases	left lbrace stack { a," "x">"0 # b } right none
+SIZE 882 603
+T 2 466 { 558
+T 92 244 a 240
+T 245 244 , 240
+T 341 244   240
+T 440 244 x 240
+T 582 244 > 240
+T 746 244 0 240
+T 418 522 b 240
+#absd	left lline x right rline
+SIZE 290 294
+T 0 224 | 266
+T 94 229 x 240
+T 195 224 | 266
+#norm	left ldline {a} over {b} right rdline
+SIZE 427 627
+T 0 487 ‖ 599
+T 154 244 a 240
+R 137 308 291 320
+T 153 546 b 240
+T 288 487 ‖ 599
+#sep	left (a mline {b} over {c} right )
+SIZE 556 628
+T 0 485 ( 547
+T 99 382 a 240
+T 206 486 | 596
+T 313 245 b 240
+R 297 309 451 321
+T 318 547 c 240
+T 473 485 ) 547
+#sepc	left (a,b right )
+SIZE 495 296
+T 3 225 ( 245
+T 67 230 a 240
+T 220 230 , 240
+T 308 230 b 240
+T 451 225 ) 245
+#dbrk	left ldbracket x right rdbracket
+SIZE 267 295
+T 4 228 ⟦ 271
+T 82 229 x 240
+T 216 228 ⟧ 271
+#nonec	left none x right rline
+SIZE 223 294
+T 27 229 x 240
+T 128 224 | 266
+#mat	left (matrix {a # b ## c # d} right )
+SIZE 671 612
+T 0 473 ( 532
+T 99 244 a 240
+T 448 244 b 240
+T 103 531 c 240
+T 444 531 d 240
+T 588 473 ) 532
+#mat3	matrix {1 # 0 # 0 ## 0 # 10 # {a} over {b} ## 0 # 0 # 1}
+SIZE 982 1143
+T 4 215 1 240
+T 405 215 0 240
+T 832 215 0 240
+T 3 639 0 240
+T 344 639 10 240
+T 833 502 a 240
+R 816 566 970 578
+T 832 804 b 240
+T 3 1091 0 240
+T 405 1091 0 240
+T 833 1091 1 240
+#eqarr	stack { x"="1 # y"+"z"="2 }
+SIZE 766 546
+T 178 216 x 240
+T 321 216 = 240
+T 482 216 1 240
+T 33 494 y 240
+T 178 494 + 240
+T 354 494 z 240
+T 483 494 = 240
+T 646 494 2 240
+#eqamp	stack { x"&""="1 # y"+"z"&""="2 }
+SIZE 989 546
+T 179 216 x 240
+T 324 216 & 240
+T 545 216 = 240
+T 706 216 1 240
+T 33 494 y 240
+T 178 494 + 240
+T 354 494 z 240
+T 485 494 & 240
+T 706 494 = 240
+T 869 494 2 240
+#hat	widehat {x}
+SIZE 133 267
+T 21 207 ^ 240
+T 15 215 x 240
+#bara	overline {x}
+SIZE 133 267
+R 12 72 121 80
+T 15 215 x 240
+#tilde	widetilde {x}
+SIZE 136 267
+T 0 137 ~ 240
+T 17 215 x 240
+#vec	widevec {x}
+SIZE 133 267
+T 10 214 ⃗ 240
+T 15 215 x 240
+#vecl	widevec {AB}
+SIZE 333 299
+T 0 198 ⃗ 240
+T 32 247 AB 240
+#dot	dot {x}
+SIZE 133 267
+T 34 226 ˙ 240
+T 15 215 x 240
+#ddot	ddot {x}
+SIZE 133 267
+T 34 228 ¨ 240
+T 15 215 x 240
+#check	check {x}
+SIZE 133 267
+T 25 207 ˇ 240
+T 15 215 x 240
+#hatl	widehat {abc}
+SIZE 362 304
+T 18 188 ^ 240
+T 5 252 abc 240
+#breve	breve {x}
+SIZE 133 267
+T 11 208 ˘ 240
+T 15 215 x 240
+#macron	bar {x}
+SIZE 133 267
+T 5 234 ¯ 240
+T 15 215 x 240
+#dddot	dddot {x}
+SIZE 133 267
+T 17 228 ⃛ 240
+T 15 215 x 240
+#acute	acute {x}
+SIZE 133 267
+T 19 208 ´ 240
+T 15 215 x 240
+#grave	grave {x}
+SIZE 133 267
+T 33 211 ` 240
+T 15 215 x 240
+#hatfrac	widehat {{a} over {b}}
+SIZE 178 569
+T 21 204 ^ 240
+T 29 215 a 240
+R 12 279 166 291
+T 28 517 b 240
+#harp	wideharpoon {x}
+SIZE 133 267
+T 10 232 ⃑ 240
+T 15 215 x 240
+#bart	overline {xyz}
+SIZE 333 267
+R 12 72 320 80
+T 16 215 xyz 240
+#barb	underline {xyz}
+SIZE 333 267
+R 12 227 320 235
+T 16 215 xyz 240
+#grpb	{a"+"b} underbrace {}
+SIZE 449 536
+T 7 215 a 240
+T 156 215 + 240
+T 321 215 b 240
+T 13 274 ⏟ 360
+#grpt	{a"+"b} overbrace {}
+SIZE 449 536
+T 7 484 a 240
+T 156 484 + 240
+T 321 484 b 240
+T 10 486 ⏞ 360
+#grpbl	{a"+"b} underbrace {n}
+SIZE 449 536
+T 7 215 a 240
+T 156 215 + 240
+T 321 215 b 240
+T 13 274 ⏟ 360
+T 188 504 n 144
+#grptl	{a"+"b} overbrace {n}
+SIZE 449 536
+T 7 484 a 240
+T 156 484 + 240
+T 321 484 b 240
+T 10 486 ⏞ 360
+T 188 129 n 144
+#arrow	{abc} csup {→}
+SIZE 362 427
+T 5 375 abc 240
+T 109 129 → 144
+#limf	lim from {x→0} {f}
+SIZE 504 427
+T 7 215 lim 240
+T 12 395 x 144
+T 97 395 → 144
+T 257 395 0 144
+T 395 215 f 240
+#limup	A csup {b}
+SIZE 187 427
+T 26 375 A 240
+T 57 129 b 144
+#limlow	max csub {x}
+SIZE 416 427
+T 4 215 max 240
+T 177 395 x 144
+#sin	sin {x}
+SIZE 450 267
+T 3 215 sin 240
+T 332 215 x 240
+#sinsq	{sin} ^ {2} {x}
+SIZE 524 301
+T 3 249 sin 240
+T 294 129 2 144
+T 406 249 x 240
+#log	{log} rsub {2} {x}
+SIZE 555 303
+T 8 215 log 240
+T 325 271 2 144
+T 437 215 x 240
+#sint	sin" "x
+SIZE 546 267
+T 3 215 sin 240
+T 329 215   240
+T 428 215 x 240
+#max	max {x}
+SIZE 573 267
+T 4 215 max 240
+T 455 215 x 240
+#box	x"+"y
+SIZE 472 267
+T 15 215 x 240
+T 158 215 + 240
+T 352 215 y 240
+#bbox	x"+"y
+SIZE 472 267
+T 15 215 x 240
+T 158 215 + 240
+T 352 215 y 240
+#strike	overstrike {x"+"y}
+SIZE 473 267
+R 12 140 460 148
+T 16 215 x 240
+T 159 215 + 240
+T 353 215 y 240
+#phant	z
+SIZE 119 267
+T 15 215 z 240
+#empty	<?> over {b}
+SIZE 247 503
+T 16 187 ❑ 240
+R 12 213 235 225
+T 63 451 b 240
+#emptysup	{x} ^ <?>
+SIZE 256 285
+T 15 233 x 240
+T 128 113 ❑ 144
+#euler	{e} ^ {iπ} "+"1"="0
+SIZE 863 301
+T 5 249 e 240
+T 120 129 iπ 144
+T 269 249 + 240
+T 430 249 1 240
+T 575 249 = 240
+T 739 249 0 240
+#quad	x"=" {"-"b± sqrt {{b} ^ {2} "-"4ac}} over {2a}
+SIZE 1689 626
+T 15 409 x 240
+T 158 409 = 240
+T 323 272 - 240
+T 436 272 b 240
+T 587 272 ± 240
+T 752 286 √ 339
+R 880 13 1637 21
+T 900 272 b 240
+T 1027 152 2 144
+T 1128 272 - 240
+T 1245 272 4 240
+T 1404 272 ac 240
+R 331 336 1677 348
+T 868 574 2 240
+T 1017 574 a 240
+#dint	int from {0} to {1} {int from {0} to {x} {f\(x,y\)dxdy}}
+SIZE 1673 684
+T 0 455 ∫ 350
+T 65 652 0 144
+T 66 129 1 144
+T 211 455 ∫ 350
+T 276 652 0 144
+T 282 129 x 144
+T 452 423 f 240
+T 576 423 ( 240
+T 696 423 x 240
+T 843 423 , 240
+T 960 423 y 240
+T 1102 423 ) 240
+T 1206 423 dxdy 240
+#quote	"\""q"\""
+SIZE 377 267
+T 0 215 " 240
+T 127 215 q 240
+T 279 215 " 240
+#uscore	a"_"b
+SIZE 456 267
+T 5 215 a 240
+T 167 215 _ 240
+T 330 215 b 240
+#pct	5"%"
+SIZE 357 267
+T 0 215 5 240
+T 152 215 % 240
+#ident2	x2y
+SIZE 456 267
+T 15 215 x 240
+T 159 215 2 240
+T 336 215 y 240
+#comma	1,234.5
+SIZE 724 267
+T 0 215 1,234.5 240
+#prim2	f′\(x\)
+SIZE 569 290
+T 10 220 f 240
+T 142 220 ′ 240
+T 227 220 ( 240
+T 347 220 x 240
+T 487 220 ) 240
+#dots	1,…,n
+SIZE 692 267
+T 0 215 1 240
+T 149 215 , 240
+T 238 215 … 240
+T 480 215 , 240
+T 568 215 n 240
+#colon	a:b
+SIZE 374 267
+T 5 215 a 240
+T 153 215 : 240
+T 248 215 b 240
+#excl	n!
+SIZE 235 267
+T 4 215 n 240
+T 152 215 ! 240
+#at	a@b
+SIZE 530 267
+T 5 215 a 240
+T 153 215 @ 240
+T 404 215 b 240
+#arrowr	a→b
+SIZE 547 267
+T 5 215 a 240
+T 153 215 → 240
+T 421 215 b 240
+#partial	{∂f} over {∂x}
+SIZE 332 569
+T 36 215 ∂ 240
+T 192 215 f 240
+R 12 279 320 291
+T 29 517 ∂ 240
+T 190 517 x 240

@@ -1365,7 +1365,7 @@ public static class PageDrawing
 
         if (line.StartsParagraph && paragraph.OutlineLevel > 0)
         {
-            string title = string.Join(' ', paragraph.Text
+            string title = string.Join(' ', paragraph.ReadableText
                 .Split([' ', '\t', '\n', '\r', '\u2028', '\u00A0'], StringSplitOptions.RemoveEmptyEntries));
             if (title.Length > 0) sink.AddOutlineEntry(paragraph.OutlineLevel, title, at);
         }
@@ -2693,11 +2693,23 @@ public static class PageDrawing
         int end = Math.Min(line.Box.Line.End, paragraph.Text.Length);
         int position = Math.Clamp(at, start, end);
 
-        foreach (TabbedSegment segment in Stretches(paragraph, start, end, line.StartsParagraph))
+        List<TabbedSegment> stretches = [.. Stretches(paragraph, start, end, line.StartsParagraph)];
+        foreach (TabbedSegment segment in stretches)
         {
             if (position > segment.End) continue;
 
-            return segment.Left + WidthBetween(paragraph, segment.Start, position);
+            Length offset = segment.Left + WidthBetween(paragraph, segment.Start, position);
+
+            // A justified line stretches the blanks after its last tab, and what follows them moves along.
+            if (line.Box.SpaceAdd != Length.Zero && segment == stretches[^1])
+            {
+                for (int i = segment.Start; i < position; i++)
+                {
+                    if (paragraph.Text[i] == ' ') offset += line.Box.SpaceAdd;
+                }
+            }
+
+            return offset;
         }
 
         return Length.Zero;

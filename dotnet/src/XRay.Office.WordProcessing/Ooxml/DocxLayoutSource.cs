@@ -9,6 +9,8 @@ using XRay.Office.Ooxml.DrawingML;
 using XRay.Office.Text.Fonts;
 using XRay.Office.Text.Layout;
 using XRay.Office.Text.Shaping;
+using XRay.Office.Vector;
+using XRay.Office.Vector.Formulas;
 using XRay.Office.WordProcessing.Layout;
 using XRay.Office.WordProcessing.Model;
 using XRay.Office.Core.Threading;
@@ -1179,7 +1181,8 @@ public sealed partial class DocxLayoutSource
             CitationOf, Symbol, _constants, _footnoteNumber, _endnoteNumber, StyleReferenceText,
             _indexFieldDepth,
             linkTarget: LinksResolvable && citation is null ? LinkTarget : null,
-            breaksColumns: mayBreak);
+            breaksColumns: mayBreak,
+            layOutFormula: LayOutFormula);
         walker.Walk(element, citation);
 
         // Carried to the paragraph after this one, exactly as the note counters are: a `TOC` field's
@@ -1202,6 +1205,8 @@ public sealed partial class DocxLayoutSource
             WordParagraphFormats.Resolve(
                 _styles, properties, _defaultTabInterval, _autoSpacing, _tableStyle,
                 _compatibilityMode >= 15, _hyphenation, _statedHyphenation);
+
+        if (walker.FormulaAlignment is { } aligned) format = format with { Alignment = aligned };
 
         // After the walk, because reading a note body or a text box re-enters this method and a list
         // counter advanced from inside a nested flow would number the paragraph after it wrongly.
@@ -1331,7 +1336,7 @@ public sealed partial class DocxLayoutSource
         // would quote does not arise.
         if (mapped.Length > 0 && Word.Value(properties, "pStyle") is { Length: > 0 } styled)
         {
-            _styleText[styled] = mapped;
+            _styleText[styled] = cuts.Count == 0 ? read.ReadableText : mapped;
         }
 
         if (cuts.Count == 0) return read;
@@ -1863,7 +1868,10 @@ public sealed partial class DocxLayoutSource
     private readonly record struct NoteAnchor(int Offset, string? Id, bool IsEndnote, string Citation);
 
     /// <summary>One floating frame in a paragraph, with the character offset it is anchored at.</summary>
-    private readonly record struct FrameAnchor(int Offset, XElement Element);
+    /// <param name="Offset">The character offset.</param>
+    /// <param name="Element">The drawing, or the formula.</param>
+    /// <param name="Formula">The formula laid out, for an <c>m:oMath</c> that could be.</param>
+    private readonly record struct FrameAnchor(int Offset, XElement Element, FormulaPicture? Formula = null);
 
     /// <summary>
     /// How deeply a frame's own text may hold further frames before the innermost is dropped.
@@ -1998,10 +2006,21 @@ public sealed partial class DocxLayoutSource
     /// <param name="IsChecked">Whether it is ticked, so that it is crossed as well as bordered.</param>
     private sealed record CheckBoxAnchor(int Offset, XElement? RunProperties, bool IsChecked);
 
+    /// <summary>A formula laid out as LibreOffice Math does it, or null when it cannot be.</summary>
+    private FormulaPicture? LayOutFormula(XElement formula)
+        => OfficeMathFormula.Read(formula) is { } text ? FormulaRenderer.Draw(text, format: null, _fonts) : null;
+
     /// <summary>
-    /// The room a formula takes on the line it sits on — nothing drawn, and no width.
+    /// The frame a formula stands in: the picture of it, or for one that cannot be laid out only the room
+    /// it takes, with no width.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The picture is one object of the line, centred on the line's text as the frame style
+    /// <c>Formula</c> has it (<c>sw/source/core/doc/DocumentStylePoolManager.cxx</c>,
+    /// <c>RES_POOLFRM_FORMEL</c>). The rest is about a formula that is nested too deeply or is too long to be
+    /// laid out, which is drawn as a line of text.
+    /// </para>
     /// <para>
     /// 26.2.4.2 does not lay an OMML formula out as text. Its importer builds a StarMath document
     /// from the subtree and embeds it as an OLE object anchored as-character, so the line takes the
@@ -2026,6 +2045,27 @@ public sealed partial class DocxLayoutSource
     /// </remarks>
     private static PageFrame? MathFrame(FrameAnchor anchor)
     {
+        if (anchor.Formula is { } formula)
+        {
+            StringBuilder text = new();
+            OfficeMathLine.Write(
+                anchor.Element,
+                part => text.Append(part),
+                (_, content) => content(),
+                (_, content) => content());
+
+            return new PageFrame
+            {
+                Size = formula.Image.IntrinsicSize,
+                Vector = new Lazy<VectorImage>(formula.Image),
+                Anchor = Layout.FrameAnchor.AsCharacter,
+                AnchorOffset = anchor.Offset,
+                CentresOnText = true,
+                IsTextPortion = true,
+                AlternateText = text.ToString(),
+            };
+        }
+
         if (OfficeMathBox.Measure(anchor.Element) is not { } extent) return null;
 
         return new PageFrame
@@ -2154,6 +2194,7 @@ public sealed partial class DocxLayoutSource
         /// Whether a column break is recorded in <see cref="Breaks"/>; elsewhere than in the body it is read
         /// as a line break.
         /// </param>
+        /// <param name="layOutFormula">Lays an <c>m:oMath</c> out, or answers null when it cannot be.</param>
         internal RunWalker(
             Func<bool, int, string> citation,
             Func<string?, char, (string Text, OpenTypeFace Face, FontReference? Font)?> symbol,
@@ -2163,8 +2204,10 @@ public sealed partial class DocxLayoutSource
             Func<string, string?>? styleReference = null,
             int indexFieldDepth = 0,
             Func<string, string?>? linkTarget = null,
-            bool breaksColumns = false)
+            bool breaksColumns = false,
+            Func<XElement, FormulaPicture?>? layOutFormula = null)
         {
+            _layOutFormula = layOutFormula;
             _linkTarget = linkTarget;
             _breaksColumns = breaksColumns;
             _citationOf = citation;
@@ -2221,6 +2264,17 @@ public sealed partial class DocxLayoutSource
         private readonly List<StyledRange> _ranges = [];
         private readonly List<NoteAnchor> _notes = [];
         private readonly List<FrameAnchor> _frames = [];
+
+        private readonly Func<XElement, FormulaPicture?>? _layOutFormula;
+
+        /// <summary>
+        /// How the paragraph's display formulas align it, or null when it has none.
+        /// </summary>
+        /// <remarks>
+        /// An <c>m:oMathPara</c> sets the adjustment of the paragraph it ends up in, over <c>w:jc</c>, and
+        /// is centred when it says nothing: <c>DomainMapper_Impl::appendStarMath</c>.
+        /// </remarks>
+        internal TextAlignment? FormulaAlignment { get; private set; }
         private int _footnote;
         private int _endnote;
         private XElement? _runProperties;
@@ -2605,16 +2659,7 @@ public sealed partial class DocxLayoutSource
                 // namespace is tested first. See `AppendMath`.
                 if (child.Name.NamespaceName == OoxmlNamespaces.OfficeMath)
                 {
-                    // The reference imports the formula into a StarMath object anchored
-                    // as-character, so the line takes the object's height rather than the text's.
-                    // The anchor is registered here and sized in `MathFrame`; the marks themselves
-                    // are still emitted as text, so the formula stays searchable and extractable.
-                    if (child.Name.LocalName is "oMath" or "oMathPara")
-                    {
-                        _frames.Add(new FrameAnchor(_builder.Length, child));
-                    }
-
-                    AppendMath(child);
+                    AppendFormula(child);
                     continue;
                 }
 
@@ -3085,15 +3130,55 @@ public sealed partial class DocxLayoutSource
         }
 
         /// <summary>
+        /// Puts a formula in the line as one object, each formula of a display paragraph on its own.
+        /// </summary>
+        private void AppendFormula(XElement formula)
+        {
+            if (formula.Name.LocalName == "oMathPara")
+            {
+                bool any = false;
+                foreach (XElement child in formula.Elements())
+                {
+                    if (child.Name.LocalName is "oMathParaPr") continue;
+                    if (child.Name.NamespaceName == OoxmlNamespaces.OfficeMath) AppendFormula(child);
+                    any |= child.Name.LocalName == "oMath";
+                }
+
+                if (!any || Suppressed) return;
+
+                XElement? justification = formula
+                    .Element(XName.Get("oMathParaPr", OoxmlNamespaces.OfficeMath))
+                    ?.Element(XName.Get("jc", OoxmlNamespaces.OfficeMath));
+                FormulaAlignment = justification?.Attribute(XName.Get("val", OoxmlNamespaces.OfficeMath))?.Value switch
+                {
+                    "left" => TextAlignment.Start,
+                    "right" => TextAlignment.End,
+                    _ => TextAlignment.Centre,
+                };
+                return;
+            }
+
+            if (formula.Name.LocalName == "oMath" && !Suppressed)
+            {
+                FormulaPicture? picture = _layOutFormula?.Invoke(formula);
+                _frames.Add(new FrameAnchor(_builder.Length, formula, picture));
+                if (picture is not null)
+                {
+                    Emit(AnchorCharacter.ToString());
+                    return;
+                }
+            }
+
+            AppendMath(formula);
+        }
+
+        /// <summary>
         /// Emits a formula's characters in reading order — see <see cref="OfficeMathLine"/>.
         /// </summary>
         /// <remarks>
         /// <para>
-        /// <strong>This is the one-dimensional half.</strong> The reference builds a StarMath object per
-        /// <c>m:oMath</c> and lays it out in two dimensions; drawing that needs a box model with its own
-        /// baseline, which this does not have. The vertical half is the height reservation in
-        /// <see cref="MathFrame"/>, which gives the line the reference's own height even though the content
-        /// is drawn flat.
+        /// Only for a formula <see cref="FormulaRenderer"/> declines, or for a part of one that stands outside
+        /// an <c>m:oMath</c>. <see cref="MathFrame"/> then reserves the height the formula would have had.
         /// </para>
         /// <para>
         /// A script is drawn as an ordinary subscript or superscript, through <see cref="ScriptProperties"/>.

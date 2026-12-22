@@ -50,6 +50,28 @@ public static class GlyphInkExtents
         => Box(face, glyphId) is { } box ? (Math.Max(0, box.Top), Math.Max(0, -box.Bottom)) : null;
 
     /// <summary>
+    /// The box of one glyph's ink on all four sides, signed, in the face's design units.
+    /// </summary>
+    /// <param name="face">The face to read.</param>
+    /// <param name="glyphId">The glyph index within that face.</param>
+    /// <returns>Null for a glyph with no contours and where the box cannot be read.</returns>
+    public static (int Left, int Bottom, int Right, int Top)? Rectangle(OpenTypeFace? face, ushort glyphId)
+    {
+        if (!CanMeasure(face) || face is null) return null;
+        if (!Locate(face, glyphId, out int offset, out int length)) return null;
+
+        ReadOnlySpan<byte> glyf = face.File.Table("glyf");
+        if (length < 10 || offset + length > glyf.Length) return null;
+
+        ReadOnlySpan<byte> glyph = glyf.Slice(offset, length);
+        return (
+            BinaryPrimitives.ReadInt16BigEndian(glyph[2..]),
+            BinaryPrimitives.ReadInt16BigEndian(glyph[4..]),
+            BinaryPrimitives.ReadInt16BigEndian(glyph[6..]),
+            BinaryPrimitives.ReadInt16BigEndian(glyph[8..]));
+    }
+
+    /// <summary>
     /// The vertical extent of one glyph's box, signed, in the face's design units, or null when it cannot
     /// be read.
     /// </summary>

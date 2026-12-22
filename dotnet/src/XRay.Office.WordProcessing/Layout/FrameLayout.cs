@@ -1109,6 +1109,8 @@ internal sealed class FrameResolution
         void HangInline(
             PageParagraph paragraph, int pageIndex, DocRect area, PlacedLine line)
         {
+            MeasuredParagraph? measured = null;
+
             foreach (PageFrame stated in paragraph.Frames)
             {
                 if (stated.Anchor != FrameAnchor.AsCharacter) continue;
@@ -1173,10 +1175,14 @@ internal sealed class FrameResolution
                         group.Height + frame.EffectExtent.Top + frame.EffectExtent.Bottom)
                     : frame.InlineExtent;
 
+                Length above = frame.CentresOnText
+                    ? (measured ??= paragraph.Measure()).AscentOnLine(outer.Height, line.Box.Line.Start, line.Box.Line.End)
+                    : frame.InlineAscent ?? outer.Height;
+
                 DocRect placedAt = new(
                     area.X + line.Box.Left + PageDrawing.OffsetOnLine(paragraph, line, frame.AnchorOffset)
                         + inside.X + frame.GroupOffset.X,
-                    area.Y + line.Baseline - (frame.InlineAscent ?? outer.Height) + inside.Y
+                    area.Y + line.Baseline - above + inside.Y
                         + frame.GroupOffset.Y,
                     frame.Size.Width,
                     frame.Size.Height);

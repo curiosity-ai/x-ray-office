@@ -17,4 +17,8 @@
     <ProjectReference Include="..\..\src\XRay.Office.WordProcessing\XRay.Office.WordProcessing.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Formulas\*.txt" CopyToOutputDirectory="PreserveNewest" LinkBase="Formulas" />
+  </ItemGroup>
+
 </Project>
