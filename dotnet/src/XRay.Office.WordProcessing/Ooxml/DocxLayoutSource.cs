@@ -1092,7 +1092,11 @@ public sealed partial class DocxLayoutSource
                 // behind for the paragraph after it, and that bookkeeping lives in `Paragraph`.
                 if (Paragraph(child) is { } paragraph)
                 {
-                    if (endsSection && _blocksInSection > 0 && IsSectionMarkOnly(paragraph))
+                    List<PageParagraph> brokenOff = _brokenOff;
+                    _brokenOff = [];
+
+                    if (endsSection && _blocksInSection > 0 && brokenOff.Count == 0
+                        && IsSectionMarkOnly(paragraph))
                     {
                         // Dropped — but its space-after is not dropped with it. See BelowSpacing.
                         _pendingBelowSpacing = paragraph.DeclaredFormat.SpaceAfter;
@@ -1102,6 +1106,7 @@ public sealed partial class DocxLayoutSource
                     {
                         HandOnBelowSpacing(into, paragraph.Format.StartsNewPage);
                         into.Add(block);
+                        into.AddRange(brokenOff.OfType<T>());
                     }
                 }
 
@@ -1198,6 +1203,12 @@ public sealed partial class DocxLayoutSource
         bool breaksPage = _pageBreakPending;
         _pageBreakPending = false;
 
+        // Writer ignores a page break in a note, a text box or a table
+        // (`DomainMapper_Impl::deferBreak`).
+        bool mayBreak = citation is null && _inBody && !InHeaderFooter
+            && _frameDepth == 0 && _noteDepth == 0 && _tableDepth == 0;
+        bool opensSection = _blocksInSection == 0;
+
         RunWalker walker = new(
             CitationOf, Symbol, _constants, _footnoteNumber, _endnoteNumber, StyleReferenceText,
             _indexFieldDepth,
@@ -1230,6 +1241,7 @@ public sealed partial class DocxLayoutSource
         //
         // The mark's style rather than the body's, because a list label takes the formatting of the
         // paragraph mark — which is what `w:pPr/w:rPr` is for, and the one place it is visible.
+        ParagraphFormat unlisted = format;
         (PageLabel? label, format) = ListFormatting(properties, format, mark, markFace ?? face);
 
         // The runs first, then the text they map: `Apply` rewrites both together, and the offsets it
@@ -1243,7 +1255,25 @@ public sealed partial class DocxLayoutSource
         // text — see the `case "drawing"` in the walk below — so this is the same test.
         bool empty = walker.Text.Length == 0;
         WordTextStyle text = empty ? mark : body;
+        OpenTypeFace textFace = face;
         if (empty) face = markFace ?? face;
+
+        // What the breaks do: one behind everything carries a page break on to the next paragraph, one in
+        // front of everything is this paragraph's own, and the rest cut it. A section's first paragraph is cut
+        // even by a leading break, which leaves an empty line in front of it.
+        List<RunWalker.Break> cuts = mayBreak ? [.. walker.Breaks] : [];
+        bool carriesPageBreak = cuts.Count > 0 && cuts[^1].At == mapped.Length;
+        if (carriesPageBreak) cuts.RemoveAt(cuts.Count - 1);
+
+        bool startsPage = breaksPage;
+        if (cuts.Count > 0 && cuts[0].At == 0 && !opensSection)
+        {
+            startsPage = true;
+            cuts.RemoveAt(0);
+        }
+
+        int headEnd = cuts.Count > 0 ? cuts[0].At : mapped.Length;
+        int headFrames = cuts.Count > 0 ? cuts[0].FramesBefore : walker.Frames.Count;
 
         PageParagraph read = new()
         {
@@ -1254,7 +1284,7 @@ public sealed partial class DocxLayoutSource
             Colour = text.Colour ?? Colour.Transparent,
             Shading = ShadeColour(WordParagraphFormats.ShadingOf(_styles, properties)),
             Borders = ParagraphBorders(properties),
-            Format = (breaksPage || walker.BreaksPageHere
+            Format = (startsPage
                 ? format with { StartsNewPage = true }
                 : format) with { TextGrid = TextGridOf(properties) },
             Label = label,
@@ -1293,7 +1323,10 @@ public sealed partial class DocxLayoutSource
             Runs = runs,
             Fields = walker.Fields,
             Notes = NotesOf(walker.Notes),
-            Frames = FramesOf(walker.Frames, walker.CheckBoxes, properties),
+            Frames = FramesOf(
+                walker.Frames[..headFrames],
+                cuts.Count == 0 ? walker.CheckBoxes : [.. walker.CheckBoxes.Where(box => box.Offset < headEnd)],
+                properties),
             Anchors = walker.Anchors,
             OutlineLevel = OutlineLevelOf(properties),
             Source = element,
@@ -1304,7 +1337,7 @@ public sealed partial class DocxLayoutSource
         // one only when it is not in a footnote, a shape or a comment — and overwriting here is what
         // makes that true here too: whatever a nested flow left behind is replaced by this paragraph's
         // own answer, so a break inside a caption cannot push the paragraph after the caption's frame.
-        _pageBreakPending = walker.BreaksPage;
+        _pageBreakPending = carriesPageBreak;
 
         // After the walk, so a STYLEREF in *this* paragraph still quotes the one before it. Word's own
         // search runs backwards from the field, and a heading whose own text is what a caption inside it
@@ -1314,8 +1347,103 @@ public sealed partial class DocxLayoutSource
             _styleText[styled] = mapped;
         }
 
-        return read;
+        if (cuts.Count == 0) return read;
+
+        // Writer finishes the paragraph at the break and starts another with the same properties, less the
+        // ones that belong to a paragraph's beginning: its label and list, its space above and its first
+        // line's indent (`DomainMapper_Impl::PushProperties`). A section's leading break has nothing in front
+        // of it, so both halves keep them.
+        List<PageParagraph> pieces = [];
+        for (int piece = 0; piece < cuts.Count; piece++)
+        {
+            RunWalker.Break cut = cuts[piece];
+            bool isLast = piece == cuts.Count - 1;
+            int end = isLast ? mapped.Length : cuts[piece + 1].At;
+            int endFrame = isLast ? walker.Frames.Count : cuts[piece + 1].FramesBefore;
+
+            (PageLabel? ownLabel, ParagraphFormat ownFormat) = cut.At == 0
+                ? ListFormatting(properties, unlisted, mark, markFace ?? textFace)
+                : (null, unlisted with { SpaceBefore = Length.Zero, FirstLineIndent = Length.Zero });
+
+            PageParagraph part = Cut(read, cut.At, end, isLast) with
+            {
+                Label = ownLabel,
+                Format = ownFormat with
+                {
+                    StartsNewPage = true,
+                    TextGrid = read.Format.TextGrid,
+                },
+                Frames =
+                [
+                    .. FramesOf(
+                        walker.Frames[cut.FramesBefore..endFrame],
+                        [.. walker.CheckBoxes.Where(box => box.Offset >= cut.At && (isLast || box.Offset < end))],
+                        properties)
+                    .Select(frame => frame with { AnchorOffset = Math.Max(0, frame.AnchorOffset - cut.At) }),
+                ],
+            };
+
+            pieces.Add(part.Text.Length == 0 ? AsMark(part) : part);
+        }
+
+        PageParagraph head = Cut(read, 0, headEnd, isLast: false);
+        _brokenOff = pieces;
+        return head.Text.Length == 0 ? AsMark(head) : head;
+
+        PageParagraph AsMark(PageParagraph part) => part with
+        {
+            Face = markFace ?? textFace,
+            Font = _references.GetValueOrDefault(mark.FaceKey),
+            Colour = mark.Colour ?? Colour.Transparent,
+            Item = mark.FontItem,
+            EmSize = mark.Size,
+            Language = mark.Language,
+            Shaping = new ShapingOptions(Language: mark.Language, DisableKerning: !mark.AutoKerning),
+            Tracking = mark.Tracking,
+            WidthPerCent = mark.WidthPerCent,
+        };
     }
+
+    /// <summary>What a paragraph's breaks cut off it, waiting for <see cref="Walk{T}"/> to add after it.</summary>
+    private List<PageParagraph> _brokenOff = [];
+
+    /// <summary>The part of a paragraph between two breaks, with everything its text carries but its frames.</summary>
+    private static PageParagraph Cut(PageParagraph whole, int start, int end, bool isLast) => whole with
+    {
+        Text = whole.Text[start..end],
+        Runs =
+        [
+            .. whole.Runs
+                .Where(run => run.Start < end && run.Start + run.Length > start)
+                .Select(run => run with
+                {
+                    Start = Math.Max(run.Start, start) - start,
+                    Length = Math.Min(run.Start + run.Length, end) - Math.Max(run.Start, start),
+                }),
+        ],
+        Fields =
+        [
+            .. whole.Fields
+                .Where(field => field.Start >= start && field.Start < end)
+                .Select(field => field with
+                {
+                    Start = field.Start - start,
+                    Length = Math.Min(field.End, end) - field.Start,
+                }),
+        ],
+        Notes =
+        [
+            .. whole.Notes
+                .Where(note => note.Offset >= start && note.Offset < end)
+                .Select(note => note with { Offset = note.Offset - start }),
+        ],
+        Anchors =
+        [
+            .. whole.Anchors
+                .Where(anchor => anchor.Offset >= start && (isLast || anchor.Offset < end))
+                .Select(anchor => anchor with { Offset = anchor.Offset - start }),
+        ],
+    };
 
     /// <summary>
     /// The text last read in each paragraph style, which is what a <c>STYLEREF</c> quotes.
@@ -2055,26 +2183,26 @@ public sealed partial class DocxLayoutSource
         /// <summary>How many endnotes it cited.</summary>
         internal int EndnotesSeen { get; private set; }
 
-        /// <summary>Where in the text the last <c>w:br w:type="page"</c> fell, or −1 for none.</summary>
-        private int _pageBreakAt = -1;
+        /// <summary>A page break, which contributes no character.</summary>
+        /// <param name="At">Where in the text it fell.</param>
+        /// <param name="FramesBefore">How many of <see cref="Frames"/> came before it.</param>
+        internal readonly record struct Break(int At, int FramesBefore);
 
-        /// <summary>
-        /// True when a <c>w:br w:type="page"</c> ended the paragraph, so the <em>next</em> one starts a page.
-        /// </summary>
+        private readonly List<Break> _breaks = [];
+
+        /// <summary>The page breaks, in order and at most one to a place.</summary>
         /// <remarks>
-        /// A page break is written at the point in the text where the page ends, and the layout model says
-        /// "this paragraph starts a page" — the same shape Writer's <c>BreakType_PAGE_BEFORE</c> has, and
-        /// the same shape the DOC and RTF forms state directly. Which paragraph it lands on is decided by
-        /// what follows the break rather than by the paragraph boundary: LibreOffice defers the break and
-        /// applies it at the next run of text (<c>DomainMapper::lcl_utext</c>, which calls
-        /// <c>deferBreak(PAGE_BREAK)</c> for U+000C and inserts <c>BreakType_PAGE_BEFORE</c> into the
-        /// <em>current</em> paragraph context on the next text it sees). So a break with text after it in
-        /// the same paragraph breaks before that paragraph, and only one with nothing after it carries over.
+        /// LibreOffice defers a break and applies it at the next text (<c>DomainMapper::lcl_utext</c>), so
+        /// several with nothing between them are one.
         /// </remarks>
-        internal bool BreaksPage => _pageBreakAt >= 0 && _pageBreakAt >= _builder.Length;
+        internal IReadOnlyList<Break> Breaks => _breaks;
 
-        /// <summary>True when the break fell before this paragraph's own text, so this one starts a page.</summary>
-        internal bool BreaksPageHere => _pageBreakAt >= 0 && _pageBreakAt < _builder.Length;
+        private void AddBreak()
+        {
+            if (_breaks.Count > 0 && _breaks[^1].At == _builder.Length) return;
+
+            _breaks.Add(new Break(_builder.Length, _frames.Count));
+        }
 
         private bool _inInstruction;
 
@@ -2677,8 +2805,12 @@ public sealed partial class DocxLayoutSource
                     // and then *defers* it, applying it to the paragraph that follows as
                     // `BreakType_PAGE_BEFORE` (`dmapper/DomainMapper.cxx:4379`).
                     case "br" when !Suppressed:
-                        if (Word.Attribute(child, "type") == "page") _pageBreakAt = _builder.Length;
-                        else Emit(LineSeparator.ToString());
+                        switch (Word.Attribute(child, "type"))
+                        {
+                            case "page": AddBreak(); break;
+                            default: Emit(LineSeparator.ToString()); break;
+                        }
+
                         break;
 
                     case "footnoteReference" or "endnoteReference":
