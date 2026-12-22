@@ -93,4 +93,13 @@ public sealed class XlsDrawingTests
     [Fact]
     public void AWorkbookWithoutDrawingsHasNone()
         => Sheet("sheet-cell-text.xls").Drawings.IsEmpty.ShouldBeTrue();
+
+    /// <summary>Either byte order of a TIFF is a picture the decoder reads.</summary>
+    [Fact]
+    public void ATiffIsAPicture()
+    {
+        MsBinary.XlsDrawingCollector.RasterMediaType("II*\0\b\0\0\0"u8).ShouldBe("image/tiff");
+        MsBinary.XlsDrawingCollector.RasterMediaType("MM\0*\0\0\0\b"u8).ShouldBe("image/tiff");
+        MsBinary.XlsDrawingCollector.RasterMediaType("II"u8).ShouldBeNull();
+    }
 }
