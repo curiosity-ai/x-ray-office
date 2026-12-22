@@ -160,7 +160,7 @@ internal sealed partial class PptxSlideLayout
             {
                 if (Rewritten(shape, bounds) is not { } rewritten) continue;
                 if (Shape(rewritten, slide, theme, placement) is { } placed)
-                    Add(placed, shapes);
+                    SlideLineEnds.Add(placed, shapes);
             }
         }
 

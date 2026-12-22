@@ -152,6 +152,28 @@ public sealed record BitmapPaint(
     /// transparencies still share one decoded buffer.
     /// </remarks>
     public double Opacity { get; init; } = 1;
+
+    /// <summary>
+    /// Where a <see cref="Stretch"/>ed image lies in the filled region: whole region when default.
+    /// </summary>
+    /// <remarks>
+    /// A negative inset puts that edge of the image outside the region, which is how a cropped
+    /// picture fill is stated (DrawingML <c>a:stretch/a:fillRect l="-86367"</c>); a positive one
+    /// leaves a band of the region unfilled. Relative to the region rather than absolute, because
+    /// the region is the outline the backend is given.
+    /// </remarks>
+    public BitmapInsets Insets { get; init; }
+}
+
+/// <summary>How far each edge of an image lies inside a region, as fractions of the region's size.</summary>
+/// <param name="Left">Inset from the left edge; negative when the image reaches past it.</param>
+/// <param name="Top">Inset from the top edge.</param>
+/// <param name="Right">Inset from the right edge.</param>
+/// <param name="Bottom">Inset from the bottom edge.</param>
+public readonly record struct BitmapInsets(double Left, double Top, double Right, double Bottom)
+{
+    /// <summary>True when the image covers exactly the region.</summary>
+    public bool IsWhole => this == default;
 }
 
 /// <summary>

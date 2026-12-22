@@ -136,6 +136,31 @@ public sealed class PaintTests
             .ShouldBe(1, "sixteen tiles, one bitmap -- writing it per tile is the whole cost");
     }
 
+    /// <summary>
+    /// A texture finer than a point covers the whole shape, in tiles large enough to be counted.
+    /// </summary>
+    [Theory]
+    [InlineData(0.3)]
+    [InlineData(0.7)]
+    public void ATileSmallerThanAPointStillCoversTheShape(double size)
+    {
+        string content = Write(sink => sink.FillPath(
+            Rectangle(0, 0, 40, 40),
+            new BitmapPaint(Chequer(), new DocSize(Pt(size), Pt(size)), new DocPoint(Pt(0.1), Pt(0.1)), Stretch: false)))
+            .ContentStreams().ShouldHaveSingleItem();
+
+        double[][] tiles = [.. Regex.Matches(content, @"q ([\d.]+) 0 0 ([\d.]+) (-?[\d.]+) (-?[\d.]+) cm\n/Im\d+ Do")
+            .Select(match => match.Groups.Values.Skip(1).Select(v => double.Parse(v.Value, CultureInfo.InvariantCulture)).ToArray())];
+
+        tiles.Length.ShouldBeLessThanOrEqualTo(41 * 41);
+
+        // Top left at (0, 40) in the PDF's own space and bottom right at (40, 0) of a shape at the
+        // top of the page.
+        double top = tiles.Max(tile => tile[3] + tile[1]);
+        (top - tiles.Min(tile => tile[3])).ShouldBeGreaterThanOrEqualTo(40);
+        (tiles.Max(tile => tile[2] + tile[0]) - tiles.Min(tile => tile[2])).ShouldBeGreaterThanOrEqualTo(40);
+    }
+
     [Fact]
     public void AStretchedBitmapIsDrawnOnceAcrossTheWholeShape()
     {

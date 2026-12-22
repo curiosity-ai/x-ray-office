@@ -410,7 +410,79 @@ internal static class OdfTextBody
             LineSpacing(file, cascade),
             Spacing(file, cascade, "margin-left"),
             Spacing(file, cascade, "text-indent"),
-            Language: null);
+            Language: null)
+        {
+            TabStops = TabStops(file, cascade),
+            DefaultTabInterval = TabInterval(file, cascade),
+        };
+    }
+
+    /// <summary>
+    /// The stops of the most specific style to have a <c>style:tab-stops</c>, taken whole: a style
+    /// that states one stop has one, not its parent's and one more.
+    /// </summary>
+    private static IReadOnlyList<TabStop> TabStops(
+        OdfFile file, IReadOnlyList<OdfStyleReference> cascade)
+    {
+        for (int i = cascade.Count - 1; i >= 0; i--)
+        {
+            OdfStyle? style = file.Styles.Find(cascade[i].Name, cascade[i].Family);
+
+            // Bounded, because nothing stops a file from naming a style its own ancestor.
+            for (int depth = 0; style is not null && depth < OdfStyles.MaxParentChainDepth; depth++)
+            {
+                if (style.Properties(OdfPropertyKind.Paragraph)?.Child(OdfNamespaces.Style, "tab-stops")
+                    is { } declared)
+                {
+                    return ReadStops(declared);
+                }
+
+                style = file.Styles.Find(style.ParentStyleName, cascade[i].Family);
+            }
+        }
+
+        return [];
+    }
+
+    private static IReadOnlyList<TabStop> ReadStops(XElement declared)
+    {
+        List<TabStop> stops = [];
+
+        foreach (XElement stop in declared.Elements(XName.Get("tab-stop", OdfNamespaces.Style)))
+        {
+            string? Stated(string name) => stop.Attribute(XName.Get(name, OdfNamespaces.Style))?.Value;
+
+            if (OdfValue.ParseLength(Stated("position")) is not { } position) continue;
+
+            stops.Add(new TabStop(position, Stated("type") switch
+            {
+                "center" => TabAlignment.Centre,
+                "right" => TabAlignment.Right,
+                "char" => TabAlignment.DecimalSeparator,
+                _ => TabAlignment.Left,
+            }));
+        }
+
+        return [.. stops.OrderBy(stop => stop.Position.Emu)];
+    }
+
+    /// <summary>
+    /// How far apart the default stops are, which LibreOffice writes on the paragraph in its own
+    /// namespace and ODF has only on a default style.
+    /// </summary>
+    private static Length TabInterval(OdfFile file, IReadOnlyList<OdfStyleReference> cascade)
+    {
+        foreach (string space in (string[])[OdfNamespaces.LoExt, OdfNamespaces.Style])
+        {
+            if (file.Styles.ResolveProperty(
+                    cascade, OdfPropertyKind.Paragraph, space, "tab-stop-distance").AsLength()
+                is { } stated && stated > Length.Zero)
+            {
+                return stated;
+            }
+        }
+
+        return SlideParagraph.DefaultTabDistance;
     }
 
     /// <summary>
@@ -629,7 +701,12 @@ internal static class OdfTextBody
             // implicit "a hyperlink is underlined" rule here as there is in DrawingML.
             IsUnderlined: format.IsUnderlined,
             IsStruckThrough: format.IsStruckThrough,
-            Escapement: Escaped(format.Position));
+            Escapement: Escaped(format.Position))
+        {
+            // "transparent", which LibreOffice states on every run without one, is no colour.
+            Highlight = file.Styles.ResolveProperty(
+                cascade, OdfPropertyKind.Text, OdfNamespaces.FoCompatible, "background-color").AsColour(),
+        };
     }
 
     /// <summary>

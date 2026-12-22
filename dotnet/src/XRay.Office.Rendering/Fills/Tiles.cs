@@ -35,13 +35,26 @@ internal static class Tiles
     /// but it has to come from the geometry rather than from a number: a tile smaller than a point
     /// cannot be told from its neighbour at the resolution a PDF's own coordinates are written in,
     /// so the ceiling is one tile per square point of the region being filled. The theme texture
-    /// above is 37 550 of a possible 388 800, and every legitimate fill is far below it.
+    /// above is 37 550 of a possible 390 061, and no fill reaches it: <see cref="Grid"/> makes
+    /// tiles smaller than that a point across. The extra row and column are the ones a grid whose
+    /// phase is not the region's has.
     /// </para>
     /// </remarks>
     /// <param name="region">The region being filled.</param>
     public static long Maximum(DocRect region)
-        => (long)Math.Max(1, Math.Ceiling(region.Width.Points))
-           * (long)Math.Max(1, Math.Ceiling(region.Height.Points));
+        => (long)(Math.Max(1, Math.Ceiling(region.Width.Points)) + 1)
+           * (long)(Math.Max(1, Math.Ceiling(region.Height.Points)) + 1);
+
+    /// <summary>
+    /// A step no smaller than a point, as a whole number of the stated one.
+    /// </summary>
+    /// <remarks>
+    /// Slides do state such tiles: <c>3492.pptx</c> page 15 has a texture at 15 % of its size, under
+    /// half a point. Its cells run together at any resolution, so a larger one is the same colour, and
+    /// drawing them all would be a picture for every one.
+    /// </remarks>
+    private static long Coarse(long step)
+        => step <= 0 || step >= Length.EmuPerPoint ? step : step * (((Length.EmuPerPoint - 1) / step) + 1);
 
     /// <summary>
     /// The origin and step of the tile grid covering a region.
@@ -56,8 +69,8 @@ internal static class Tiles
     {
         ArgumentNullException.ThrowIfNull(bitmap);
 
-        long stepX = bitmap.TileSize.Width.Emu;
-        long stepY = bitmap.TileSize.Height.Emu;
+        long stepX = Coarse(bitmap.TileSize.Width.Emu);
+        long stepY = Coarse(bitmap.TileSize.Height.Emu);
         if (stepX <= 0 || stepY <= 0 || region.Width.Emu <= 0 || region.Height.Emu <= 0) return null;
 
         return (new DocPoint(
@@ -87,7 +100,13 @@ internal static class Tiles
 
         if (bitmap.Stretch)
         {
-            if (!region.IsEmpty) yield return region;
+            if (region.IsEmpty) yield break;
+
+            BitmapInsets insets = bitmap.Insets;
+            DocRect placed = insets.IsWhole
+                ? region
+                : PictureCrop.Inset(region, insets.Left, insets.Top, insets.Right, insets.Bottom);
+            if (placed.Width.Emu > 0 && placed.Height.Emu > 0) yield return placed;
             yield break;
         }
 

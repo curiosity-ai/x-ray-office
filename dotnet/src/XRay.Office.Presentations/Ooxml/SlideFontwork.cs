@@ -40,7 +40,8 @@ internal static class SlideFontwork
     /// <summary>What a warped body draws: its curves and the paint they take.</summary>
     /// <param name="Outline">The curves in the shape's own coordinates, or null when it is not warped.</param>
     /// <param name="Fill">What fills them.</param>
-    internal readonly record struct Drawing(GraphicsPath? Outline, Paint? Fill);
+    /// <param name="Line">What strokes them, or null: the run's pen, and never the shape's.</param>
+    internal readonly record struct Drawing(GraphicsPath? Outline, Paint? Fill, Stroke? Line);
 
     /// <summary>The warped outlines of a body, or nothing when it is ordinary text.</summary>
     /// <param name="body">The shape's text body.</param>
@@ -103,7 +104,7 @@ internal static class SlideFontwork
             Alignment = Alignment(owner.Alignment),
         });
 
-        return outline is null ? default : new Drawing(outline, Paint.Solid(stated.Colour));
+        return outline is null ? default : new Drawing(outline, Paint.Solid(stated.Colour), stated.Outline);
     }
 
     /// <summary>The soft break <c>a:br</c> is read as.</summary>
@@ -113,8 +114,8 @@ internal static class SlideFontwork
     /// Whether a run is one the reference skips when it looks for the shape's character style.
     /// </summary>
     /// <remarks>
-    /// Empty, a single space and a single no-break space are all passed over
-    /// (<c>shape.cxx:748-756</c>), because a body often opens with a spacer run whose colour is
+    /// Empty, a single space, a single no-break space and a line break are all passed over
+    /// (<c>shape.cxx:748-756</c>; a break's run has no text there), because a body often opens with a spacer run whose colour is
     /// not the colour anyone sees.
     /// </remarks>
     private static bool IsBlank(string text, SlideTextRun run)
@@ -123,7 +124,7 @@ internal static class SlideFontwork
         if (run.Length > 1) return false;
 
         char only = text[run.Start];
-        return only is ' ' or '\u00A0';
+        return only is ' ' or '\u00A0' or LineSeparator;
     }
 
     /// <summary>The paragraph's alignment, as the shape's text anchor.</summary>

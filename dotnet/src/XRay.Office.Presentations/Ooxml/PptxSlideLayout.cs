@@ -612,7 +612,7 @@ internal sealed partial class PptxSlideLayout
             }
 
             if (bounds is { } covered && IsOpaqueRectangle(element, slide, placed)) opaque.Add(covered);
-            Add(placed, shapes);
+            SlideLineEnds.Add(placed, shapes);
         }
 
         SlideShadow? ShadowOver(DocRect area)
@@ -724,53 +724,6 @@ internal sealed partial class PptxSlideLayout
     }
 
     /// <summary>
-    /// Adds a shape, and the arrowheads its line carries.
-    /// </summary>
-    /// <remarks>
-    /// After the shape rather than before, because a marker is filled over the end of the shaft
-    /// and the overlap between them is deliberate — a fifteenth of the marker's width, so that a
-    /// notched arrowhead has no gap behind it. Drawing the markers first would put the shaft's
-    /// own cap on top of that overlap.
-    /// </remarks>
-    private static void Add(PlacedShape shape, List<PlacedShape> shapes)
-    {
-        if (shape.Line is not { } stroke
-            || (shape.HeadEnd.Type is null && shape.TailEnd.Type is null))
-        {
-            shapes.Add(shape);
-            return;
-        }
-
-        (GraphicsPath shaft, List<GraphicsPath> markers) =
-            LineEnds.Apply(shape.Outline, stroke, shape.HeadEnd, shape.TailEnd);
-
-        // Whichever of the two painted paths *was* the whole outline follows it onto the shaft; a
-        // subpath split that made one of them a proper part of the outline is left alone, because
-        // shortening a shaft says nothing about which of a preset's subpaths are painted.
-        shapes.Add(shape with
-        {
-            Outline = shaft,
-            FillOutline =
-                ReferenceEquals(shape.FillOutline, shape.Outline) ? shaft : shape.FillOutline,
-            StrokeOutline =
-                ReferenceEquals(shape.StrokeOutline, shape.Outline) ? shaft : shape.StrokeOutline,
-        });
-
-        // A marker is a filled polygon beside the shaft, so it becomes a shape of its own — with
-        // the line's name, the line's paint, and no line of its own.
-        foreach (GraphicsPath marker in markers)
-        {
-            shapes.Add(new PlacedShape
-            {
-                Name = shape.Name,
-                Outline = marker,
-                Bounds = DocRect.Empty,
-                Fill = stroke.Paint,
-            });
-        }
-    }
-
-    /// <summary>
     /// The fill a <c>p:grpSp</c> offers the children that ask for it with <c>a:grpFill</c>.
     /// </summary>
     /// <remarks>
@@ -869,14 +822,17 @@ internal sealed partial class PptxSlideLayout
 
         return SlideTable.Place(
             DrawingTableGeometry.Read(table, theme.Colours, style, theme.Styles),
-            local.Size,
+            // No width: a table is as wide as its grid whatever the frame around it says.
+            // Google Slides writes a constant cx="3000000", and the reference draws the grid at
+            // its own size for a frame narrower and for one wider.
+            new DocSize(Length.Zero, local.Size.Height),
             placement,
             cell => CellBody(cell, theme),
             _fonts,
             Name(frame));
     }
 
-    private static SlideTextBody? CellBody(DrawingTableCellBox cell, SlideTheme theme)
+    private SlideTextBody? CellBody(DrawingTableCellBox cell, SlideTheme theme)
     {
         if (cell.TextBody is not { } body || DrawingTextBody.IsEmpty(body)) return null;
 
@@ -917,7 +873,7 @@ internal sealed partial class PptxSlideLayout
         // The ODF side of the same claim, OdpSlideLayout.cs:302, was NOT covered by this probe.]
         return PptxTextBody.Read(
             body, theme.Colours, theme.MinorLatin,
-            themed.Count == 0 ? null : _ => themed) with
+            level => [.. themed, .. _styles?.TableTextProperties(level) ?? []]) with
         {
             Insets = cell.Margins,
             Anchor = cell.Anchor switch
@@ -995,10 +951,17 @@ internal sealed partial class PptxSlideLayout
         AffineTransform placement =
             ShapeTransform.Place(local, turn, flipHorizontal, flipVertical, space);
 
-        // The same placement without the mirror, which is what the shape's *text* travels with.
-        // See Text() for why the two differ.
-        AffineTransform upright = flipHorizontal || flipVertical
-            ? ShapeTransform.Place(local, turn, flipHorizontal: false, flipVertical: false, space)
+        // The same placement without the mirror, which is what the shape's *text* travels with:
+        // a mirrored shape's words still read. One mirrored left to right keeps its text as it
+        // was and one mirrored top to bottom turns it by half a turn, and those are one rule: the
+        // placement with a left-to-right mirror taken off, which leaves the half turn of the
+        // other behind. Undone whenever the whole placement mirrors, so a flipped group's
+        // children follow it. Measured against 26.8.4.1 over the flips, five angles and the same
+        // flips stated on a group.
+        bool mirrored = (placement.A * placement.D) - (placement.B * placement.C) < 0;
+        AffineTransform upright = mirrored
+            ? AffineTransform.Concat(
+                new AffineTransform(-1, 0, 0, 1, local.Width.Emu, 0), placement)
             : placement;
 
         // What a parent group's child coordinate space multiplies this shape's own units by;
@@ -1062,7 +1025,8 @@ internal sealed partial class PptxSlideLayout
                     ShapeTransform.WithoutScale(placement, scaleX, scaleY), warped),
                 Bounds = bounds,
                 Fill = warp.Fill,
-                Picture = Picture(shape, slide, bounds),
+                Line = warp.Line,
+                Picture = Picture(shape, slide, bounds, ShapeTransform.TurnOf(placement, bounds)),
             };
         }
 
@@ -1076,7 +1040,7 @@ internal sealed partial class PptxSlideLayout
             ShadedParts = painted.ShadedParts,
             Bounds = bounds,
             Fill = ShapeFill(shape, properties, inherited, themedFill, fills, groupFill),
-            Picture = Picture(shape, slide, bounds),
+            Picture = Picture(shape, slide, bounds, ShapeTransform.TurnOf(placement, bounds)),
             Line = Line(properties, inherited, theme.Colours, themedLine),
             HeadEnd = LineEnd(properties, inherited, "headEnd"),
             TailEnd = LineEnd(properties, inherited, "tailEnd"),
@@ -1092,7 +1056,7 @@ internal sealed partial class PptxSlideLayout
                 ShapeTransform.Scaled(
                     Mirrored(
                         TextRectangle(shape, local, own, preset, adjustment),
-                        local.Size, flipHorizontal, flipVertical),
+                        local.Size, mirrored),
                     scaleX,
                     scaleY),
                 ShapeTransform.WithoutScale(upright, scaleX, scaleY),
@@ -1287,23 +1251,19 @@ internal sealed partial class PptxSlideLayout
     }
 
     /// <summary>
-    /// A text rectangle reflected about its shape's centre, for each axis the shape mirrors.
+    /// A text rectangle reflected left to right about its shape's centre when the shape mirrors.
     /// </summary>
     /// <remarks>
     /// The geometry a mirrored shape draws is the mirrored geometry, and the text area belongs
     /// to the geometry — so an asymmetric preset's text moves with it. What does <em>not</em>
-    /// move is the writing: see <see cref="Text"/>.
+    /// move is the writing: see <see cref="Text"/>. Left to right only, because the matrix that
+    /// carries the text has had exactly that mirror taken off it; a top-to-bottom one is that and
+    /// half a turn, and the half turn is still in the matrix.
     /// </remarks>
-    private static DocRect Mirrored(DocRect rectangle, DocSize box, bool horizontal, bool vertical)
-    {
-        if (!horizontal && !vertical) return rectangle;
-
-        return new DocRect(
-            horizontal ? box.Width - rectangle.X - rectangle.Width : rectangle.X,
-            vertical ? box.Height - rectangle.Y - rectangle.Height : rectangle.Y,
-            rectangle.Width,
-            rectangle.Height);
-    }
+    private static DocRect Mirrored(DocRect rectangle, DocSize box, bool mirrored)
+        => mirrored
+            ? rectangle with { X = box.Width - rectangle.X - rectangle.Width }
+            : rectangle;
 
     /// <summary>
     /// The rectangle a shape's text is laid out in, in the shape's own coordinates.
@@ -1696,12 +1656,13 @@ internal sealed partial class PptxSlideLayout
     /// free.
     /// </para>
     /// <para>
-    /// The destination is the shape's placed rectangle, which is right for every picture that is
-    /// not rotated. <c>DrawImage</c> takes a rectangle and not a matrix, so a rotated picture is
-    /// drawn upright inside its rotated clip; recorded in the TODO rather than approximated.
+    /// The destination is the rectangle the shape has before its own turn and mirror, and
+    /// <see cref="PlacedPicture.Turn"/> carries those: the picture turns with its shape and is
+    /// mirrored with it, a crop included.
     /// </para>
     /// </remarks>
-    private PlacedPicture? Picture(XElement shape, PptxSlide slide, DocRect bounds)
+    private PlacedPicture? Picture(
+        XElement shape, PptxSlide slide, DocRect bounds, AffineTransform turn)
     {
         if (!Ppt.Is(shape, "pic")) return null;
 
@@ -1747,9 +1708,13 @@ internal sealed partial class PptxSlideLayout
                       : null,
                   placed,
                   Math.Clamp(blip.Opacity, 0, 1))
-              { Vector = picture.Vector }
+              { Vector = blip.IsGreyscale ? Grey(picture.Vector) : picture.Vector, Turn = turn }
             : null;
     }
+
+    /// <summary>A vector picture in grey, decoded when it is drawn as before.</summary>
+    private static Lazy<VectorImage>? Grey(Lazy<VectorImage>? vector)
+        => vector is null ? null : new Lazy<VectorImage>(() => vector.Value.ToGreyscale());
 
     /// <summary>
     /// The picture with its <c>a:duotone</c> attached, resolved against the theme.
@@ -1777,7 +1742,14 @@ internal sealed partial class PptxSlideLayout
         image = Adjusted(image, blip);
         if (knockout) image = KnockedOut(image, blip, theme);
 
-        if (blip.Duotone is not { } pair) return image;
+        // Grey is the ramp from black to white. A blip stating both effects is not known to exist.
+        if (blip.Duotone is not { } pair)
+        {
+            return blip.IsGreyscale
+                ? image with { Duotone = new DuotoneRecolour(Colour.Black, Colour.White) }
+                : image;
+        }
+
         if (pair.Dark.Resolve(theme, placeholder: null) is not { } dark) return image;
         if (pair.Light.Resolve(theme, placeholder: null) is not { } light) return image;
 
@@ -1901,7 +1873,10 @@ internal sealed partial class PptxSlideLayout
         if (!blip.Tile)
         {
             return new BitmapPaint(image, box.Size, box.Origin, Stretch: true)
-                { Opacity = opacity };
+            {
+                Opacity = opacity,
+                Insets = StretchInsets(blip.FillRect, blip.SourceRect),
+            };
         }
 
         DocSize natural = SlideImages.NaturalSize(image.EncodedBytes.Span) ?? box.Size;
@@ -1919,6 +1894,29 @@ internal sealed partial class PptxSlideLayout
                 origin.Y + Length.FromEmu(blip.TileOffsetY)),
             Stretch: false)
             { Opacity = opacity };
+    }
+
+    /// <summary>
+    /// Where a stretched fill's whole image lies in the shape: <c>a:fillRect</c> grown by whatever
+    /// <c>a:srcRect</c> throws away.
+    /// </summary>
+    /// <remarks>
+    /// ECMA-376 Part 1, 20.1.8.30 and 20.1.8.55: the fill rectangle is where the image goes, a
+    /// negative edge putting it past the shape, and the source rectangle is the part of the image
+    /// that goes there. LibreOffice crops the image by the first
+    /// (<c>oox/source/drawingml/fillproperties.cxx</c>:652-740) and ignores the second on a shape.
+    /// </remarks>
+    private static BitmapInsets StretchInsets(DrawingRelativeRect fill, DrawingRelativeRect source)
+    {
+        double width = 1 - source.Left - source.Right;
+        double height = 1 - source.Top - source.Bottom;
+        if (width <= 0 || height <= 0) return new BitmapInsets(fill.Left, fill.Top, fill.Right, fill.Bottom);
+
+        double x = (1 - fill.Left - fill.Right) / width;
+        double y = (1 - fill.Top - fill.Bottom) / height;
+        return new BitmapInsets(
+            fill.Left - (source.Left * x), fill.Top - (source.Top * y),
+            fill.Right - (source.Right * x), fill.Bottom - (source.Bottom * y));
     }
 
     /// <summary>
@@ -2082,7 +2080,7 @@ internal sealed partial class PptxSlideLayout
     /// <c>lineproperties.cxx</c> leaves the width unset and the draw layer draws the thinnest line
     /// the device can.
     /// </remarks>
-    private static Stroke? Pen(XElement line, DrawingTheme? theme)
+    internal static Stroke? Pen(XElement line, DrawingTheme? theme)
     {
         if (BestSolidLinePaint(line, theme) is not { } paint) return null;
 
@@ -2235,12 +2233,44 @@ internal sealed partial class PptxSlideLayout
         Length.FromEmu(Emu(Drawing.Child(transform, "ext"), "cx")),
         Length.FromEmu(Emu(Drawing.Child(transform, "ext"), "cy")));
 
+    /// <summary>
+    /// How far a shape is turned, in sixty-thousandths of a degree: by its own rotation and by the
+    /// camera its 3-D scene is seen through.
+    /// </summary>
     private static int Rotation(XElement? transform)
-        => int.TryParse(
-            Drawing.Attribute(transform, "rot"), NumberStyles.Integer,
-            CultureInfo.InvariantCulture, out int rotation)
-            ? rotation
-            : 0;
+        => (int.TryParse(
+                Drawing.Attribute(transform, "rot"), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int rotation)
+                ? rotation % FullTurn
+                : 0)
+           - CameraRevolution(transform);
+
+    private const int FullTurn = 360 * 60000;
+
+    /// <summary>
+    /// How far a scene's camera is turned about the line it looks along, which turns the picture of
+    /// the shape the other way.
+    /// </summary>
+    /// <remarks>
+    /// <c>Scene3DHelper::getAPIAnglesFrom3DProperties</c> (<c>oox/source/drawingml/scene3dhelper.cxx</c>:216)
+    /// takes the shape's rotation from the camera's. Only a camera looking straight at the shape is
+    /// followed: one tilted by <c>lat</c> or <c>lon</c> makes a projection of the shape, which is
+    /// not drawn here, and turning the untilted shape by the third angle alone would not be a step
+    /// towards it. A legacy perspective states a revolution Office itself ignores.
+    /// </remarks>
+    private static int CameraRevolution(XElement? transform)
+    {
+        XElement? camera = Drawing.Child(Drawing.Child(transform?.Parent, "scene3d"), "camera");
+        if (Drawing.Child(camera, "rot") is not { } turned
+            || Drawing.Number(turned, "lat") is not (null or 0)
+            || Drawing.Number(turned, "lon") is not (null or 0)
+            || Drawing.Attribute(camera, "prst")?.StartsWith("legacyPerspective", StringComparison.Ordinal) == true)
+        {
+            return 0;
+        }
+
+        return (Drawing.Number(turned, "rev") ?? 0) % FullTurn;
+    }
 
     /// <summary>
     /// The adjustment values a shape states, by name.

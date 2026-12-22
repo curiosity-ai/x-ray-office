@@ -53,11 +53,12 @@ public sealed class SlidePages : IPageSequence
 
         long maxImagePixels = OfficeOperation.MaxImagePixels;
         OversizedImagePolicy oversized = OfficeOperation.OversizedImages;
+        bool enforceTimeLimits = OfficeOperation.EnforceTimeLimits;
 
         foreach (LaidOutSlide slide in _slides)
         {
             if (slide.IsHidden) continue;
-            _pages.Add(new SlideView(slide, _pages.Count, maxImagePixels, oversized));
+            _pages.Add(new SlideView(slide, _pages.Count, maxImagePixels, oversized, enforceTimeLimits));
         }
     }
 
@@ -77,7 +78,7 @@ public sealed class SlidePages : IPageSequence
     public IReadOnlyList<LaidOutSlide> Slides => _slides;
 
     private sealed class SlideView(
-        LaidOutSlide slide, int index, long maxImagePixels, OversizedImagePolicy oversized)
+        LaidOutSlide slide, int index, long maxImagePixels, OversizedImagePolicy oversized, bool enforceTimeLimits)
         : IPage, IPageRenderLimits
     {
         /// <inheritdoc/>
@@ -109,6 +110,7 @@ public sealed class SlidePages : IPageSequence
         public string? Label => Slide.Name;
 
         /// <inheritdoc/>
-        public void Draw(IDrawingSink sink) => SlideDrawing.Draw(Slide, sink);
+        public void Draw(IDrawingSink sink)
+            => OfficeOperation.DrawPage(enforceTimeLimits, () => SlideDrawing.Draw(Slide, sink));
     }
 }

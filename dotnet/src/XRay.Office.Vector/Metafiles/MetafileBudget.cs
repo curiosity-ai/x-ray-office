@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using XRay.Office.Core.Diagnostics;
+using XRay.Office.Core.Threading;
 
 namespace XRay.Office.Vector.Metafiles;
 
@@ -37,6 +38,7 @@ public sealed class MetafileBudget
 {
     private readonly VectorLimits _limits;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly TimeSpan? _timeLimit;
     private int _records;
     private int _commands;
     private long _segments;
@@ -44,7 +46,11 @@ public sealed class MetafileBudget
 
     /// <summary>Creates a budget from a set of limits.</summary>
     /// <param name="limits">The caps; null uses <see cref="VectorLimits.Default"/>.</param>
-    public MetafileBudget(VectorLimits? limits = null) => _limits = limits ?? VectorLimits.Default;
+    public MetafileBudget(VectorLimits? limits = null)
+    {
+        _limits = limits ?? VectorLimits.Default;
+        _timeLimit = _limits.EffectiveTimeLimit;
+    }
 
     /// <summary>
     /// The caps a picture carried <em>inside</em> this one decodes under, or null when no
@@ -94,9 +100,9 @@ public sealed class MetafileBudget
         // The clock is consulted every 256 records rather than every one: a Stopwatch read is
         // cheap but not free, and 256 records of the worst legitimate record type is far below
         // the granularity anyone cares about in a ten-second budget.
-        if ((++_sinceClockCheck & 0xFF) == 0 && _clock.Elapsed > _limits.TimeLimit)
+        if ((++_sinceClockCheck & 0xFF) == 0 && _timeLimit is { } limit && _clock.Elapsed > limit)
         {
-            return Stop($"longer than {_limits.TimeLimit.TotalSeconds:0.#} s");
+            return Stop($"longer than {limit.TotalSeconds:0.#} s");
         }
 
         return true;
@@ -112,9 +118,11 @@ public sealed class MetafileBudget
             return Stop($"more than {_limits.MaxCommands} drawing commands");
         }
 
-        if (_clock.Elapsed > _limits.TimeLimit)
+        // One record can record a great many commands, so the caller's token is checked here too.
+        OfficeOperation.Poll();
+        if (_timeLimit is { } limit && _clock.Elapsed > limit)
         {
-            return Stop($"longer than {_limits.TimeLimit.TotalSeconds:0.#} s");
+            return Stop($"longer than {limit.TotalSeconds:0.#} s");
         }
 
         return true;

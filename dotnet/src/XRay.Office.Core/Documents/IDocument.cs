@@ -165,6 +165,19 @@ public sealed record LayoutOptions
     public TimeSpan? Timeout { get; init; }
 
     /// <summary>
+    /// Whether the built-in time limits apply: today, the ten seconds an embedded SVG, EMF or WMF
+    /// drawing may take to decode before it is cut short. On by default.
+    /// </summary>
+    /// <remarks>
+    /// Turn it off when a <see cref="CancellationToken"/> already bounds the work: the output then does
+    /// not depend on how fast the machine is, and only the token stops a slow drawing. The limits on
+    /// how much a drawing may contain (records, commands, path segments) stay in force. The choice
+    /// travels with the laid-out pages, so rendering follows it without being told. It does not affect
+    /// <see cref="Timeout"/>, which is off unless set.
+    /// </remarks>
+    public bool EnforceTimeLimits { get; init; } = true;
+
+    /// <summary>
     /// The largest embedded picture, in pixels (width times height), that is decoded when the pages
     /// are rendered. Zero means unlimited.
     /// </summary>

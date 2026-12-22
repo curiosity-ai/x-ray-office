@@ -222,10 +222,9 @@ internal static class EmbeddedPicture
     /// The media type of a raster the backends can decode, or null for anything else.
     /// </summary>
     /// <remarks>
-    /// Only what Skia carries, since that is what will be asked to decode it. A TIFF or an EPS is a real
-    /// picture that LibreOffice reads through a codec Skia does not have, and claiming a media type for
-    /// one would produce a PDF image object that no reader can render — worse than the empty frame it
-    /// gets instead.
+    /// Only what <c>RasterImageDecoder</c> reads: Skia's formats and TIFF. An EPS is a real picture that
+    /// LibreOffice reads and nothing here does, and claiming a media type for one would produce a PDF
+    /// image object that no reader can render — worse than the empty frame it gets instead.
     /// </remarks>
     public static string? Raster(ReadOnlySpan<byte> bytes)
     {
@@ -248,6 +247,11 @@ internal static class EmbeddedPicture
         if (bytes.Length >= 12 && bytes[..4].SequenceEqual("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8))
         {
             return "image/webp";
+        }
+
+        if (bytes.Length >= 4 && (bytes[..4].SequenceEqual("II*\0"u8) || bytes[..4].SequenceEqual("MM\0*"u8)))
+        {
+            return "image/tiff";
         }
 
         // Last of the raster signatures because it is the weakest — two ASCII letters — and would claim

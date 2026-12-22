@@ -122,6 +122,93 @@ public class PptPresetShapeTypeTests
         PptShapeGeometry.Adjustment(38, 8826, square).ShouldBeNull();
     }
 
+    /// <summary>
+    /// A block arrow's head and shaft are where the binary definition puts them, whatever the
+    /// proportions of its box, and whether it states them or leaves them out.
+    /// </summary>
+    /// <remarks>
+    /// The expected fractions are the 21600ths of the definitions themselves
+    /// (<c>EnhancedCustomShapeGeometry.cxx</c>), so 16200 is 0.75 and 5400 is 0.25.
+    /// </remarks>
+    [Theory]
+    [InlineData((ushort)13, null, null, 0.75, 0.25)]
+    [InlineData((ushort)13, 10800, 2160, 0.5, 0.1)]
+    [InlineData((ushort)66, null, null, 0.25, 0.25)]
+    [InlineData((ushort)66, 10800, 2160, 0.5, 0.1)]
+    [InlineData((ushort)67, null, null, 0.25, 0.75)]
+    [InlineData((ushort)67, 10800, 2160, 0.1, 0.5)]
+    [InlineData((ushort)68, null, null, 0.25, 0.25)]
+    [InlineData((ushort)69, 5400, 2160, 0.25, 0.1)]
+    [InlineData((ushort)70, 2160, 5400, 0.1, 0.25)]
+    [InlineData((ushort)93, 10800, 2160, 0.5, 0.1)]
+    [InlineData((ushort)94, 10800, 2160, 0.5, 0.1)]
+    public void ABlockArrowsNeckIsWhereTheBinaryDefinitionPutsIt(
+        ushort type, int? first, int? second, double x, double y)
+    {
+        foreach ((int width, int height) in new[] { (9000, 1500), (3000, 3000), (1500, 9000) })
+        {
+            DocSize size = new(Length.FromMm100(width), Length.FromMm100(height));
+
+            // The corner between the head and the shaft.
+            Corners(type, first, second, null, size).ShouldContain(corner =>
+                Math.Abs(corner.X - x) < 0.001 && Math.Abs(corner.Y - y) < 0.001);
+        }
+    }
+
+    [Theory]
+    [InlineData((ushort)15)]
+    [InlineData((ushort)55)]
+    public void AnUnstatedPentagonOrChevronPointIsAQuarterOfItsLength(ushort type)
+        => Corners(type, null, null, null, new DocSize(Length.FromMm100(9000), Length.FromMm100(1500)))
+            .ShouldContain(corner => Math.Abs(corner.X - 0.75) < 0.001 && corner.Y < 0.001);
+
+    /// <summary>
+    /// The corners of a curved arrow's head: 2700 to 21600 across it, and at 17000 along it for one
+    /// that points at the far edge.
+    /// </summary>
+    [Theory]
+    [InlineData((ushort)102, 17000, 17000 / 21600.0, 1)]
+    [InlineData((ushort)103, 4600, 4600 / 21600.0, 1)]
+    [InlineData((ushort)104, 4600, 1, 4600 / 21600.0)]
+    [InlineData((ushort)105, 17000, 1, 17000 / 21600.0)]
+    public void ACurvedArrowsHeadIsWhereTheBinaryDefinitionPutsIt(
+        ushort type, int length, double x, double y)
+    {
+        DocSize size = new(Length.FromMm100(3000), Length.FromMm100(2000));
+        Dictionary<string, double> guides =
+            PptShapeGeometry.BlockArrow(type, 15000, 20000, length, size).ShouldNotBeNull();
+
+        // The shaft is 2 x 20000 - 15000 - 21600 units thick and the head 6600 wide, both across
+        // the arrow; the three are stated as parts of the shorter side.
+        double across = type is 102 or 103 ? 1 : 1.5;
+        double along = type is 102 or 103 ? 1.5 : 1;
+        guides["adj1"].ShouldBe(3400 / 21600.0 * across * 100000, 0.01);
+        guides["adj2"].ShouldBe(6600 / 21600.0 * across * 100000, 0.01);
+        guides["adj3"].ShouldBe(4600 / 21600.0 * along * 100000, 0.01);
+
+        double tip = 1 - (3300 / 21600.0);
+        Corners(type, 15000, 20000, length, size).ShouldContain(corner =>
+            type == 102 || type == 103
+                ? Math.Abs(corner.X - (type == 102 ? 1 : 0)) < 0.001 && Math.Abs(corner.Y - tip) < 0.001
+                : Math.Abs(corner.Y - (type == 105 ? 1 : 0)) < 0.001 && Math.Abs(corner.X - tip) < 0.001);
+        Corners(type, 15000, 20000, length, size).ShouldContain(corner =>
+            (x < 1 ? Math.Abs(corner.X - x) : Math.Abs(corner.Y - y)) < 0.001);
+    }
+
+    [Fact]
+    public void AShapeThatIsNoBlockArrowHasNoArrowGuides()
+        => PptShapeGeometry.BlockArrow(2, 1, 2, 3, new DocSize(Length.FromMm100(9), Length.FromMm100(9)))
+            .ShouldBeNull();
+
+    /// <summary>An outline's points, as fractions of its box.</summary>
+    private static List<(double X, double Y)> Corners(
+        ushort type, int? first, int? second, int? third, DocSize size)
+        => [.. SlidePresetGeometry.Of(
+                PptShapeGeometry.PresetOf(type), size,
+                PptShapeGeometry.BlockArrow(type, first, second, third, size))
+            .Outline.Commands.Select(command =>
+                (command.Point.X.Points / size.Width.Points, command.Point.Y.Points / size.Height.Points))];
+
     [Fact]
     public void ATrapezoidsAdjustmentCrossesTheWidthAndTheDrawingMlPresetsCrossesTheShortSide()
     {
