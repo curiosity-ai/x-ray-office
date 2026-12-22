@@ -582,9 +582,20 @@ public sealed class LineFiller
                        is { } cut
                 && cut > lineStart)
             {
-                chosen = cut;
-                chosenVisibleEnd = cut;
-                chosenWidth = Measure(text, lineStart, cut, widthBetween, tabs, lines.Count == 0, limit);
+                // The anchors of floating objects take no room, so an object wider than the line that only
+                // they stand in front of is still the first thing on it and is not sent to the next.
+                bool isWriter = tabs is { ClampsTabsAtLineEdge: true };
+                while (isWriter && cut < chosenVisibleEnd && text[cut] == ObjectAnchor && text[cut - 1] == ObjectAnchor
+                       && Measure(text, lineStart, cut, widthBetween, tabs, lines.Count == 0, limit) == Length.Zero)
+                {
+                    cut++;
+                }
+
+                // Nothing is left over when all that shows is on the line: the blanks behind it hang there.
+                if (!isWriter || forceChop || cut < chosenVisibleEnd) chosen = cut;
+                chosenVisibleEnd = Math.Min(cut, chosenVisibleEnd);
+                chosenWidth = Measure(
+                    text, lineStart, chosenVisibleEnd, widthBetween, tabs, lines.Count == 0, limit);
 
                 // A chop lands inside a word, so the line it leaves holds no blank between two words
                 // and there is nothing left to squeeze.
@@ -763,6 +774,9 @@ public sealed class LineFiller
         lines.Add(new TextLine(
             text.Length, text.Length, text.Length, Length.Zero, EndsParagraph: true));
     }
+
+    /// <summary>The character a word-processing reader puts where a frame, a picture or a comment mark is.</summary>
+    private const char ObjectAnchor = '\u0001';
 
     /// <summary>
     /// True for a character that can only be a manual line break, never the end of a paragraph.
