@@ -424,6 +424,18 @@ public sealed record SlideParagraph(
     /// </para>
     /// </remarks>
     public bool EmptyKeepsMarkerLevel { get; init; }
+
+    /// <summary>
+    /// Whether the paragraph's marker is drawn, or null for the rule both PowerPoint formats share:
+    /// drawn exactly when the paragraph has text.
+    /// </summary>
+    /// <remarks>
+    /// ODF states it by structure instead. The first paragraph of a <c>text:list-item</c> has the
+    /// label, with text or without; a later paragraph of the same item and one in a
+    /// <c>text:list-header</c> have none. The marker stays on the paragraph either way, because its
+    /// box floors an empty line whether it is drawn or not.
+    /// </remarks>
+    public bool? DrawsMarker { get; init; }
 }
 
 /// <summary>

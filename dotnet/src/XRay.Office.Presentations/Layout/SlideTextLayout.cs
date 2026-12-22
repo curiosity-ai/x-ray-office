@@ -453,13 +453,16 @@ public static partial class SlideTextLayout
         SlideFonts fonts,
         MetricGrid device)
     {
+        bool draws = block.Paragraph.DrawsMarker ?? block.Paragraph.Text.Length > 0;
+        if (!draws) return;
+
         if (MarkerPicture(block.Paragraph) is { } bitmap)
         {
             EmitMarkerPicture(markerPictures, block, line, areaLeft, top, bitmap);
             return;
         }
 
-        if (Shaped(block.Paragraph, block.Scaling, fonts) is not
+        if (Shaped(block.Paragraph, block.Scaling, fonts, requireText: false) is not
             { Face: { } face, Shaped: { } shaped } marked)
         {
             return;
@@ -577,7 +580,8 @@ public static partial class SlideTextLayout
     /// <c>filter/source/msfilter/svdfppt.cxx:2363-2366</c> — "in PPT empty paragraphs never gets
     /// a bullet" — puts <c>EE_PARA_BULLETSTATE</c> false on the same condition. Both fire on the
     /// paragraph's own character count and neither looks at what the level says, so an author's
-    /// blank line between two bullets is a blank line rather than a bare bullet.
+    /// blank line between two bullets is a blank line rather than a bare bullet. ODF differs, and says
+    /// so through <see cref="SlideParagraph.DrawsMarker"/>.
     /// </para>
     /// <para>
     /// Measured across the slides track by counting extracted lines holding nothing but a bullet
