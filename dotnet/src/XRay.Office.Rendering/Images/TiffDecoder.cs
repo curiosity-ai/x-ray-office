@@ -191,6 +191,9 @@ internal static class TiffDecoder
         long count = index < header.Counts.Length && header.Counts[index] > 0
             ? header.Counts[index]
             : data.Length - offset;
+        // No compression here makes its data twice as long. Without this, every tile of a file whose
+        // tiles all claim the whole of it, and hold codes that write nothing, would read all of it.
+        count = Math.Min(count, (into.Length * 2L) + 1024);
         ReadOnlyMemory<byte> stored = data.Slice((int)offset, (int)Math.Min(count, data.Length - offset));
 
         switch (header.Compression)
