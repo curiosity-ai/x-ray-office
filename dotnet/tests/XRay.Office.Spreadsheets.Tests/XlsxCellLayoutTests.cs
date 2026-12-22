@@ -105,4 +105,16 @@ public class XlsxCellLayoutTests
         Run(page, "2").Origin.Y.ShouldBeLessThan(Run(page, "m").Origin.Y);
         Run(page, "2").Run.FontSize.Points.ShouldBe(11.6, 0.1);
     }
+
+    [Fact]
+    public void WhatOnlyHiddenColumnsHoldAddsNoPages()
+    {
+        // The repeated row prints on every page there is, so an extra page would not be empty.
+        const string Rows =
+            "<sheetData><row r=\"1\"><c r=\"A1\" t=\"str\"><v>a</v></c></row>"
+            + "<row r=\"200\"><c r=\"C200\" t=\"str\"><v>list</v></c></row></sheetData>";
+
+        Read("<cols><col min=\"3\" max=\"3\" width=\"9\" hidden=\"1\"/></cols>" + Rows).Pages.Count.ShouldBe(1);
+        Read(Rows).Pages.Count.ShouldBeGreaterThan(1);
+    }
 }

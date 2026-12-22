@@ -345,6 +345,53 @@ public sealed class SheetLayout
     private SheetRange? _usedRange;
 
     /// <summary>
+    /// <see cref="UsedRange"/> without what only hidden columns hold.
+    /// </summary>
+    /// <remarks>
+    /// <c>ScDocument::GetPrintArea</c> asks for the area with <c>bCalcHiddens</c> false, and
+    /// <c>ScTable::GetPrintArea</c> then passes over a hidden column in the search for data and in the
+    /// one for formatting (<c>sc/source/core/data/table1.cxx:666-725</c>). A lookup list kept in hidden
+    /// columns under a sheet's last visible row would otherwise add pages with nothing on them.
+    /// </remarks>
+    private SheetRange ShownRange
+    {
+        get
+        {
+            SheetRange used = UsedRange;
+
+            // A sparkline widens the area as a value does (`table1.cxx:693-706`), and its cell holds none.
+            foreach ((int row, int column) in Sparklines.Keys)
+            {
+                if (Grid.Columns.IsHidden(column)) continue;
+                used = used with
+                {
+                    LastRow = Math.Max(used.LastRow, row), LastColumn = Math.Max(used.LastColumn, column),
+                };
+            }
+
+            if (!used.IsValid) return used;
+
+            bool hides = false;
+            for (int column = 0; column <= used.LastColumn && !hides; column++)
+                hides = Grid.Columns.IsHidden(column);
+            if (!hides) return used;
+
+            int lastColumn = -1;
+            int lastRow = -1;
+            foreach ((int column, int row) in LastDataRowByColumn
+                         .Select(one => (one.Key, one.Value))
+                         .Concat(Sparklines.Keys.Select(at => (at.Column, at.Row))))
+            {
+                if (Grid.Columns.IsHidden(column)) continue;
+                lastColumn = Math.Max(lastColumn, column);
+                lastRow = Math.Max(lastRow, row);
+            }
+
+            return new SheetRange(0, 0, lastColumn, lastRow);
+        }
+    }
+
+    /// <summary>
     /// The last row holding data in each column that holds any, keyed by zero-based column.
     /// </summary>
     /// <remarks>
@@ -432,10 +479,11 @@ public sealed class SheetLayout
             // (`// Test attribute`, table1.cxx:710) — see SheetDecorationArea.
             SheetRange used = SheetDrawingArea.Extend(
                 SheetDecorationArea.Extend(
-                    UsedRange,
+                    ShownRange,
                     Formatting,
                     LastDataRowByColumn,
-                    SheetDecorationArea.AllocatedLastColumn(Grid.ColumnDigits?.Runs)),
+                    SheetDecorationArea.AllocatedLastColumn(Grid.ColumnDigits?.Runs),
+                    Grid.Columns.IsHidden),
                 Drawings,
                 Grid);
             SheetRange printed = used.IsValid && Setup.PrintAreas.Count == 0
