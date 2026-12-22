@@ -289,7 +289,8 @@ internal static class PptFills
     }
 
     /// <summary>
-    /// The alpha a non-shaded fill's <c>fillOpacity</c> asks for; opaque when it states none.
+    /// The alpha a non-shaded fill's <c>fillOpacity</c> asks for, or a line's own opacity property;
+    /// opaque when the shape states none.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -306,11 +307,11 @@ internal static class PptFills
     /// deck invisible.
     /// </para>
     /// </remarks>
-    private static byte SolidAlpha(EscherPropertyTable properties)
+    public static byte SolidAlpha(EscherPropertyTable properties, ushort opacity = FillOpacity)
     {
-        if (!properties.Has(FillOpacity)) return 255;
+        if (!properties.Has(opacity)) return 255;
 
-        int percent = (int)Math.Round(properties.Value(FillOpacity) / 65536.0 * 100.0,
+        int percent = (int)Math.Round(properties.Value(opacity) / 65536.0 * 100.0,
                                       MidpointRounding.AwayFromZero);
         percent = Math.Clamp(percent, 0, 100);
         return (byte)Math.Round(percent * 255.0 / 100.0, MidpointRounding.AwayFromZero);

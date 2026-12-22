@@ -864,7 +864,7 @@ internal sealed class PptSlideLayout
             return;
         }
 
-        if (Place(shape, context, space) is { } placed) shapes.Add(placed);
+        if (Place(shape, context, space) is { } placed) SlideLineEnds.Add(placed, shapes);
     }
 
     /// <summary>
@@ -1047,6 +1047,8 @@ internal sealed class PptSlideLayout
             Bounds = bounds,
             Fill = Fill(shape, context.Scheme, local, placement),
             Line = Line(shape, context.Scheme, context.InTable),
+            HeadEnd = LineEnd(shape, PptShapeGeometry.LineStartArrowhead),
+            TailEnd = LineEnd(shape, PptShapeGeometry.LineEndArrowhead),
             Picture = Picture(shape, bounds, ShapeTransform.TurnOf(placement, bounds)),
             Text = Text(text, local, shape, preset, adjustment, placement),
             Shadow = Shadow(shape, context.Scheme),
@@ -1309,14 +1311,78 @@ internal sealed class PptSlideLayout
         }
 
         uint stated = shape.Properties.Value(EscherPropertyIds.LineWidth, 9525);
+        Length width = inTable && IsTableRule(shape) ? TableBorderWidth(stated) : Length.FromEmu(stated);
 
         return new Stroke(
-            Paint.Solid(colour),
-            inTable && IsTableRule(shape)
-                ? TableBorderWidth(stated)
-                : Length.FromEmu(stated),
-            Cap(shape.Properties.Value(PptShapeGeometry.LineEndCap, 0)),
-            Join(shape.Properties.Value(PptShapeGeometry.LineJoin, PptShapeGeometry.MiterJoin)));
+            Paint.Solid(colour.WithAlpha(PptFills.SolidAlpha(shape.Properties, PptShapeGeometry.LineOpacity))),
+            width,
+            Cap(shape.Properties.Value(PptShapeGeometry.LineEndCap, PptShapeGeometry.FlatCap)),
+            Join(shape.Properties.Value(PptShapeGeometry.LineJoin, PptShapeGeometry.MiterJoin)))
+        {
+            DashPattern = DashPresets.Pattern(Dash(shape.Properties.Value(PptShapeGeometry.LineDashing, 0)), width),
+        };
+    }
+
+    /// <summary>
+    /// The DrawingML name of an <c>MSO_LINEDASHING</c>, or null for a solid line.
+    /// </summary>
+    /// <remarks>
+    /// The two formats have the same ten patterns, to the percentage:
+    /// <c>DffPropertyReader::ApplyLineAttributes</c>
+    /// (<c>filter/source/msfilter/msdffimp.cxx</c>:930-1035), which answers a number it does not
+    /// know with the system dots. Unlike the DrawingML importer it does not shorten the ink of a
+    /// line with a round or square cap.
+    /// </remarks>
+    private static string? Dash(uint dashing) => dashing switch
+    {
+        0 => null,
+        1 => "sysDash",
+        3 => "sysDashDot",
+        4 => "sysDashDotDot",
+        5 => "dot",
+        6 => "dash",
+        7 => "lgDash",
+        8 => "dashDot",
+        9 => "lgDashDot",
+        10 => "lgDashDotDot",
+        _ => "sysDot",
+    };
+
+    /// <summary>
+    /// The arrowhead at one end of a shape's line, or nothing when it has none.
+    /// </summary>
+    /// <remarks>
+    /// The width and the length of an end are the two properties numbered from it: 466 and 467 for
+    /// the start's 464, 468 and 469 for the end's 465. A shape may state arrowheads and then say it
+    /// may not have any, which is the bit that decides.
+    /// </remarks>
+    private static LineEnd LineEnd(EscherShape shape, ushort end)
+    {
+        if (!shape.Properties.Boolean(PptShapeGeometry.ArrowheadsAllowed)) return default;
+
+        string? type = shape.Properties.Value(end, 0) switch
+        {
+            1 => "triangle",
+            2 => "stealth",
+            3 => "diamond",
+            4 => "oval",
+            5 => Core.Graphics.LineEnd.BinaryOpenArrow,
+            _ => null,
+        };
+        if (type is null) return default;
+
+        ushort width = end == PptShapeGeometry.LineStartArrowhead
+            ? PptShapeGeometry.LineStartArrowWidth
+            : PptShapeGeometry.LineEndArrowWidth;
+
+        return new LineEnd(type, Size(width), Size((ushort)(width + 1)));
+
+        string Size(ushort property) => shape.Properties.Value(property, 1) switch
+        {
+            0 => "sm",
+            2 => "lg",
+            _ => "med",
+        };
     }
 
     /// <summary>
@@ -1390,8 +1456,8 @@ internal sealed class PptSlideLayout
 
     private static LineCap Cap(uint cap) => cap switch
     {
+        0 => LineCap.Round,
         1 => LineCap.Square,
-        2 => LineCap.Round,
         _ => LineCap.Butt,
     };
 

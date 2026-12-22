@@ -111,8 +111,32 @@ internal static class PptShapeGeometry
     /// <summary>How lines are joined; the property's own default is a mitre.</summary>
     public const ushort LineJoin = 470;
 
-    /// <summary>How lines are ended.</summary>
+    /// <summary>How opaque the line is, 16.16 fixed point.</summary>
+    public const ushort LineOpacity = 449;
+
+    /// <summary>How lines are ended: round, square or flat, as nought to two.</summary>
     public const ushort LineEndCap = 471;
+
+    /// <summary>The cap of a line that states none.</summary>
+    public const uint FlatCap = 2;
+
+    /// <summary>Which of ten dash patterns a line has, nought being solid.</summary>
+    public const ushort LineDashing = 462;
+
+    /// <summary>The marker at a line's start; its width and its length are 466 and 467.</summary>
+    public const ushort LineStartArrowhead = 464;
+
+    /// <summary>The marker at a line's end; its width and its length are 468 and 469.</summary>
+    public const ushort LineEndArrowhead = 465;
+
+    /// <summary>How wide the marker at a line's start is.</summary>
+    public const ushort LineStartArrowWidth = 466;
+
+    /// <summary>How wide the marker at a line's end is.</summary>
+    public const ushort LineEndArrowWidth = 468;
+
+    /// <summary>Whether the shape's line may have arrowheads at all: a bit of the line's flags.</summary>
+    public const ushort ArrowheadsAllowed = 507;
 
     /// <summary>A solid fill, which is the only kind resolved.</summary>
     public const uint SolidFill = 0;
