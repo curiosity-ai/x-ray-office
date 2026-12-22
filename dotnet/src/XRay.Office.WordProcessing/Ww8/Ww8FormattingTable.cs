@@ -40,8 +40,12 @@ public sealed class Ww8FormattingTable
     /// </param>
     /// <param name="wordDocument">The whole <c>WordDocument</c> stream, which holds the pages.</param>
     /// <param name="paragraphs">True to read paragraph exceptions, false for character ones.</param>
+    /// <param name="data">
+    /// The <c>Data</c> stream, or <paramref name="wordDocument"/> when the document has none, where a
+    /// paragraph's properties are when they do not fit in a page. See <see cref="ResolveHuge"/>.
+    /// </param>
     public static Ww8FormattingTable Parse(
-        ReadOnlySpan<byte> index, byte[] wordDocument, bool paragraphs)
+        ReadOnlySpan<byte> index, byte[] wordDocument, bool paragraphs, byte[]? data = null)
     {
         ArgumentNullException.ThrowIfNull(wordDocument);
 
@@ -54,7 +58,7 @@ public sealed class Ww8FormattingTable
             long pageStart = (long)pageNumber * PageSize;
             if (pageStart < 0 || pageStart + PageSize > wordDocument.Length) continue;
 
-            table.ReadPage(wordDocument.AsMemory((int)pageStart, PageSize));
+            table.ReadPage(wordDocument.AsMemory((int)pageStart, PageSize), data);
         }
 
         table._entries.Sort((left, right) => left.Start.CompareTo(right.Start));
@@ -94,7 +98,7 @@ public sealed class Ww8FormattingTable
         return (default, 0, 0);
     }
 
-    private void ReadPage(ReadOnlyMemory<byte> page)
+    private void ReadPage(ReadOnlyMemory<byte> page, byte[]? data)
     {
         ReadOnlySpan<byte> span = page.Span;
 
@@ -116,7 +120,7 @@ public sealed class Ww8FormattingTable
             if (wordOffset == 0) continue;
 
             ReadOnlyMemory<byte> properties = IsParagraphs
-                ? ReadParagraphProperties(page, wordOffset * 2)
+                ? ResolveHuge(ReadParagraphProperties(page, wordOffset * 2), data)
                 : ReadCharacterProperties(page, wordOffset * 2);
 
             if (!properties.IsEmpty) _entries.Add(new Entry(start, end, properties));
@@ -166,6 +170,40 @@ public sealed class Ww8FormattingTable
         // The first two bytes are the istd, which the caller reads separately: it is not a sprm and
         // walking it as one would desynchronise the grpprl.
         return page.Slice(start, length);
+    }
+
+    /// <summary>
+    /// Replaces a PAPX that only says where its properties are by the properties themselves.
+    /// </summary>
+    /// <remarks>
+    /// A page is 512 bytes, and the definition of a wide table row does not fit in one. Word then writes a
+    /// PAPX whose first sprm is <c>sprmPHugePapx</c>: its operand is an offset into the <c>Data</c>
+    /// stream, where a two-byte length and the real grpprl are. The style index stays the page's. Left
+    /// unresolved, the row keeps its text and loses its row end mark and its cells. LibreOffice resolves
+    /// it at the same place, <c>WW8Fkp</c>'s constructor (<c>sw/source/filter/ww8/ww8scan.cxx</c>):
+    /// <c>sprmPHugePapx</c> replaces the PAPX, and <c>sprmPTableProps</c> (0x646B) is put in front of it.
+    /// </remarks>
+    private static ReadOnlyMemory<byte> ResolveHuge(ReadOnlyMemory<byte> papx, byte[]? data)
+    {
+        // The istd, the sprm's id and its four-byte operand.
+        if (data is null || papx.Length < 8) return papx;
+
+        ReadOnlySpan<byte> span = papx.Span;
+        ushort sprm = BinaryPrimitives.ReadUInt16LittleEndian(span[2..]);
+        bool isPrefix = sprm == Ww8SprmReader.Ids.TableProperties;
+        if (!isPrefix && sprm is not (Ww8SprmReader.Ids.HugeProperties or Ww8SprmReader.Ids.HugeProperties80)) return papx;
+
+        long at = BinaryPrimitives.ReadUInt32LittleEndian(span[4..]);
+        if (at + 2 > data.Length) return papx;
+        int length = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan((int)at));
+        if (at + 2 + length > data.Length) return papx;
+
+        ReadOnlySpan<byte> own = isPrefix ? span[2..] : default;
+        byte[] resolved = new byte[2 + length + own.Length];
+        span[..2].CopyTo(resolved);
+        data.AsSpan((int)at + 2, length).CopyTo(resolved.AsSpan(2));
+        own.CopyTo(resolved.AsSpan(2 + length));
+        return resolved;
     }
 
     /// <summary>Reads a CHPX, whose length prefix is a plain byte count.</summary>
