@@ -693,6 +693,9 @@ public sealed record Ww8LayoutFrame(
     /// <summary>The picture the shape's <c>pib</c> names, or nothing when it names none.</summary>
     public FramePicture Picture { get; init; }
 
+    /// <summary>How high the shape is stacked; see <see cref="Ww8Drawings.StackingOrder"/>.</summary>
+    public int StackingOrder { get; init; }
+
     /// <summary>
     /// The leaf shapes inside <see cref="Shape"/> when it is a group, empty when it is not.
     /// </summary>

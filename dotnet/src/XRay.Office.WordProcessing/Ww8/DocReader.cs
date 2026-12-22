@@ -1175,6 +1175,7 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
 
             PageFrame envelope = built with
             {
+                ZOrder = frame.StackingOrder,
                 Image = frame.Picture.Raster,
                 Vector = frame.Picture.Vector,
                 Crop = frame.Picture.Crop,
