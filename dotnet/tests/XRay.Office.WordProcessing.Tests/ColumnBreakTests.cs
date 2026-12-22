@@ -95,6 +95,23 @@ public sealed class ColumnBreakTests
         beta.Top.Points.ShouldBe(expected, 0.1);
     }
 
+    /// <summary>
+    /// A second section in columns on the same page has columns of its own: its break reaches the second of
+    /// them although the section above already put text there.
+    /// </summary>
+    [Fact]
+    public void ABreakInALaterSectionOfThePageStaysOnIt()
+    {
+        const string continuous = """<w:type w:val="continuous"/>""";
+        const string end = "<w:sectPr>" + continuous + TwoColumns + "</w:sectPr>";
+
+        Places(
+                P("one") + P(Break + R("two")) + P("three", end)
+                + P("four") + P(Break + R("five")) + P("six", end) + P("seven"),
+                continuous + Sheet)
+            .ShouldBe(["0.0 one", "0.1 two", "0.1 three", "0.0 four", "0.1 five", "0.1 six", "0.0 seven"]);
+    }
+
     private static List<string> Places(string body, string section)
     {
         WordProcessingPages pages = MiniDocx.Layout(body, sectionProperties: section);

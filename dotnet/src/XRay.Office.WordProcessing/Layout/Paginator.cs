@@ -1695,9 +1695,11 @@ public sealed class Paginator
             }
 
             // The same for a column break, which moves on from whatever the column already holds. `EmitPage`
-            // ends the page instead when the column is the last.
+            // ends the page instead when the column is the last. What an earlier section on the page left in
+            // a column of the same number does not count: this section's own columns start below it.
             bool startsColumn = lineIndex == 0 && paragraph.Format.StartsNewColumn;
-            if (startsColumn && !columnIsEmpty)
+            bool columnIsUnused = columnIsEmpty || (column > 0 && used <= columnTop);
+            if (startsColumn && !columnIsUnused)
             {
                 int broke = pages.Count;
                 EmitPage();
