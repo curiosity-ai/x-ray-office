@@ -1071,6 +1071,7 @@ internal sealed partial class PptxSlideLayout
             Name = Name(shape),
             Outline = outline,
             FillOutline = painted.Fill,
+            FillRule = painted.Rule,
             StrokeOutline = painted.Stroke,
             ShadedParts = painted.ShadedParts,
             Bounds = bounds,

@@ -838,3 +838,6 @@ own, in a nested group), beside a group whose shadow is scaled and a shape in no
 
 `slide-table-diagonals.pptx` is a hand-written table with diagonal cell borders: both stated on a cell, one
 from the table style, that one removed with `a:noFill`, and one across a merged row.
+
+`slide-even-odd-path.pptx` is three hand-written custom geometries: one path of two nested contours, two
+overlapping paths, and a path with a hole under a second one inside it.

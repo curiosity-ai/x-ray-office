@@ -618,6 +618,7 @@ internal sealed partial class OdpSlideLayout
             Name = Attribute(element, OdfNamespaces.Draw, "name"),
             Outline = ShapeTransform.Apply(placement, local),
             FillOutline = ShapeTransform.Apply(placement, localFill),
+            FillRule = painted.Rule,
             StrokeOutline = ShapeTransform.Apply(placement, localStroke),
             ShadedParts = shaded,
             Bounds = bounds,

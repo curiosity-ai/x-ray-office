@@ -113,6 +113,9 @@ public sealed record PlacedShape
         init => _fillOutline = value;
     }
 
+    /// <summary>How the contours of <see cref="FillOutline"/> combine.</summary>
+    public FillRule FillRule { get; init; }
+
     /// <summary>The part of <see cref="Outline"/> that <see cref="Line"/> is drawn along.</summary>
     /// <remarks>
     /// The shading faces of the presets that fake a third dimension — <c>cube</c>, <c>can</c>,
