@@ -97,6 +97,17 @@ public static class PptRecordTypes
     public const ushort ExtendedParagraphAtom = 4012;
 
     /// <summary>
+    /// Says which text the <see cref="ExtendedParagraphAtom"/> right after it belongs to.
+    /// </summary>
+    /// <remarks>
+    /// <c>PPT_PST_ExtendedParagraphHeaderAtom</c>, <c>svdfppt.hxx:1341</c>. The document's
+    /// <see cref="List"/> record's <c>___PPT9</c> tag holds one pair per placeholder whose text is
+    /// in the slide list: the slide's id is the first word of the content and the record instance is
+    /// the number an <see cref="OutlineTextRefAtom"/> refers to the text by.
+    /// </remarks>
+    public const ushort ExtendedParagraphHeaderAtom = 4015;
+
+    /// <summary>
     /// A main master's PowerPoint 97+ paragraph extensions, one atom per text kind.
     /// </summary>
     /// <remarks>

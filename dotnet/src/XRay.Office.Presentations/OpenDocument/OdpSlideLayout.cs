@@ -609,7 +609,7 @@ internal sealed partial class OdpSlideLayout
                 Outline = ShapeTransform.Apply(placement, warped),
                 Bounds = bounds,
                 Fill = fill,
-                Picture = Picture(element, bounds),
+                Picture = Picture(element, bounds, ShapeTransform.TurnOf(placement, bounds)),
             };
         }
 
@@ -623,7 +623,7 @@ internal sealed partial class OdpSlideLayout
             ShadedParts = shaded,
             Bounds = bounds,
             Fill = fill,
-            Picture = Picture(element, bounds),
+            Picture = Picture(element, bounds, ShapeTransform.TurnOf(placement, bounds)),
             Line = Line(cascade),
             Text = Text(element, geometry, outline.TextRectangle, placement, cascade, fields),
             Shadow = Shadow(cascade),
@@ -1142,7 +1142,7 @@ internal sealed partial class OdpSlideLayout
     /// <c>draw:image</c> case draws one. The destination is the frame itself; a
     /// <c>fo:clip</c> crop is not applied, and says so in the TODO.
     /// </remarks>
-    private PlacedPicture? Picture(XElement element, DocRect bounds)
+    private PlacedPicture? Picture(XElement element, DocRect bounds, AffineTransform turn)
     {
         if (element.Name.LocalName != "frame") return null;
 
@@ -1151,7 +1151,7 @@ internal sealed partial class OdpSlideLayout
 
         return raster is null && vector is null
             ? null
-            : new PlacedPicture(raster, bounds) { Vector = vector, IsInline = isInline };
+            : new PlacedPicture(raster, bounds) { Vector = vector, IsInline = isInline, Turn = turn };
     }
 
     /// <summary>

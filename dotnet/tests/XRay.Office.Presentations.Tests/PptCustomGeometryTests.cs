@@ -92,6 +92,54 @@ public class PptCustomGeometryTests
             table, new DocSize(Length.FromPoints(144), Length.FromPoints(72))).ShouldBeNull();
     }
 
+    /// <summary>
+    /// A subpath the program does not close is open: the last edge of one is a line that is not in
+    /// the file. One that ends where it began is closed, so its corner is joined.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 0, 21600, 0, 0, 21600, 21600 }, false)]
+    [InlineData(new[] { 0, 21600, 0, 0, 21600, 21600, 0, 21600 }, true)]
+    public void ASubpathIsClosedByTheProgramOrByItsOwnVertices(int[] vertices, bool closed)
+    {
+        int points = vertices.Length / 2;
+        EscherPropertyTable table = Build(
+            (Vertices, Array(points, 8, vertices)),
+            (Segments, Array(3, 2, [0x4000, points - 1, 0x8000])));
+
+        GraphicsPath path = PptCustomGeometry.Outline(
+            table, new DocSize(Length.FromPoints(100), Length.FromPoints(100))).ShouldNotBeNull();
+
+        (path.Commands[^1].Verb == PathVerb.Close).ShouldBe(closed);
+    }
+
+    /// <summary>
+    /// PowerPoint writes an escape between the segments of a curve to say how its vertex behaves
+    /// when dragged. It draws nothing and takes no point.
+    /// </summary>
+    [Fact]
+    public void AnEditingEscapeTakesNoVertex()
+    {
+        EscherPropertyTable table = Build(
+            (Vertices, Array(7, 8, [0, 0, 1, 1, 2, 2, 21600, 0, 3, 3, 4, 4, 21600, 21600])),
+            (Segments, Array(5, 2, [0x4000, 0xAC00, 0x2001, 0xB000, 0x2001])));
+
+        GraphicsPath path = PptCustomGeometry.Outline(
+            table, new DocSize(Length.FromPoints(100), Length.FromPoints(100))).ShouldNotBeNull();
+
+        path.Commands.Select(command => command.Verb)
+            .ShouldBe([PathVerb.MoveTo, PathVerb.CubicTo, PathVerb.CubicTo]);
+        Corners(path).ShouldBe([(0, 0), (100, 0), (100, 100)]);
+    }
+
+    /// <summary>An escape that draws an arc is one this cannot run, and says so.</summary>
+    [Fact]
+    public void AnArcIsDeclined()
+        => PptCustomGeometry.Outline(
+            Build(
+                (Vertices, Array(4, 8, [0, 0, 1, 1, 2, 2, 3, 3])),
+                (Segments, Array(3, 2, [0x4000, 0xA303, 0x8000]))),
+            new DocSize(Length.FromPoints(100), Length.FromPoints(100))).ShouldBeNull();
+
     private static List<(double X, double Y)> Corners(GraphicsPath path)
         => [.. path.Commands
             .Where(command => command.Verb != PathVerb.Close)

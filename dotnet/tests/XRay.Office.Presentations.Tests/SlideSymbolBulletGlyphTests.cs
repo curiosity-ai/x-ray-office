@@ -37,14 +37,14 @@ public class SlideSymbolBulletGlyphTests
     /// A one-paragraph body whose bullet is <paramref name="character"/> in
     /// <paramref name="face"/>.
     /// </summary>
-    private static SlideTextBody Body(string face, string character) =>
+    private static SlideTextBody Body(string face, string character, int charset = 2) =>
         PptxTextBody.Read(XElement.Parse(
             $"""
              <a:txBody xmlns:a="{A}">
                <a:bodyPr/>
                <a:p>
                  <a:pPr marL="342900" indent="-342900">
-                   <a:buFont typeface="{face}" charset="2"/>
+                   <a:buFont typeface="{face}" charset="{charset}"/>
                    <a:buChar char="{character}"/>
                  </a:pPr>
                  <a:r><a:rPr lang="en-GB" sz="2400"/><a:t>Bulleted</a:t></a:r>
@@ -108,6 +108,17 @@ public class SlideSymbolBulletGlyphTests
 
         marker.Text.ShouldBe("\u2022");
     }
+
+    /// <summary>
+    /// <c>Symbol</c> is answered by OpenSymbol whatever its charset, so its arrow is an arrow. The
+    /// implication arrows of <c>wopanets-innovationdays-06-16.pptx</c> page 11 are stated this way.
+    /// </summary>
+    [Theory]
+    [InlineData("\uF0DE", "\uE14C")]
+    [InlineData("\u00DE", "\uE14C")]
+    [InlineData("\u2022", "\u2022")]
+    public void SymbolIsRecodedWithoutTheSymbolCharsetToo(string stated, string drawn)
+        => Marker(Body("Symbol", stated, charset: 0)).Text.ShouldBe(drawn);
 
     /// <summary>
     /// The digits of a generated number are not symbol positions, whatever face the level names

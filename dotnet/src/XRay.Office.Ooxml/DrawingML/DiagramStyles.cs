@@ -35,8 +35,11 @@ namespace XRay.Office.Ooxml.DrawingML;
 /// </remarks>
 internal sealed class DiagramStyles
 {
-    /// <summary>One <c>dgm:styleLbl</c> of the quick style: four indices into the theme.</summary>
-    private readonly record struct StyleReference(int Line, int Fill, string FontIndex);
+    /// <summary>
+    /// One <c>dgm:styleLbl</c> of the quick style: its indices into the theme, and the colour its
+    /// font reference carries.
+    /// </summary>
+    private readonly record struct StyleReference(int Line, int Fill, string FontIndex, Colour? TextColour);
 
     /// <summary>One <c>dgm:styleLbl</c> of the colour transform: the lists it cycles over.</summary>
     private sealed record ColourLists
@@ -73,10 +76,13 @@ internal sealed class DiagramStyles
             XElement? style = label.Element(XName.Get("style", DiagramParts.Uri));
             if (style is null) continue;
 
+            XElement? font = Drawing.Child(style, "fontRef");
             styles._styles[name] = new StyleReference(
                 Index(Drawing.Child(style, "lnRef")),
                 Index(Drawing.Child(style, "fillRef")),
-                Drawing.Attribute(Drawing.Child(style, "fontRef"), "idx") ?? "minor");
+                Drawing.Attribute(font, "idx") ?? "minor",
+                font?.Elements().Select(colour => DrawingColour.Read(colour)?.Resolve(resolved))
+                    .FirstOrDefault(colour => colour is not null));
         }
 
         foreach (XElement label in Labels(colours))
@@ -124,6 +130,11 @@ internal sealed class DiagramStyles
     /// that does not takes this. LibreOffice does the same thing from the other end at
     /// <c>oox/source/drawingml/shape.cxx:2248</c>, where <c>maPhClr</c> becomes the character
     /// fill.
+    /// <para>
+    /// The colour transform's list comes first and is empty more often than not: PowerPoint's own
+    /// colour parts leave <c>txFillClrLst</c> bare for every solid node, whose white text is stated
+    /// by the quick style's font reference alone.
+    /// </para>
     /// </remarks>
     public XElement? FontReference(string label, int index)
     {
@@ -132,7 +143,10 @@ internal sealed class DiagramStyles
         XElement font = new(
             Drawing.Name("fontRef"), new XAttribute("idx", reference.FontIndex));
 
-        if (Placeholder(label, index, l => l.TextFill) is { } colour) font.Add(Literal(colour));
+        if ((Placeholder(label, index, l => l.TextFill) ?? reference.TextColour) is { } colour)
+        {
+            font.Add(Literal(colour));
+        }
 
         return new XElement(DiagramParts.ShapeTreeName("style"), font);
     }

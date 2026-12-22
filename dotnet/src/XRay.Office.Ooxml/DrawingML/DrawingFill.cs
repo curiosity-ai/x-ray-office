@@ -102,6 +102,7 @@ public static class DrawingFill
             ColourChange = ColourChange(Drawing.Child(blip, "clrChange")),
             Brightness = WholePercent(Drawing.Child(blip, "lum"), "bright"),
             Contrast = WholePercent(Drawing.Child(blip, "lum"), "contrast"),
+            IsGreyscale = Drawing.Child(blip, "grayscl") is not null,
         };
     }
 
@@ -439,6 +440,9 @@ public sealed record DrawingBlipFill
     /// pixel becomes.
     /// </remarks>
     public (DrawingColour Dark, DrawingColour Light)? Duotone { get; init; }
+
+    /// <summary>Whether <c>a:grayscl</c> asks for the picture in grey.</summary>
+    public bool IsGreyscale { get; init; }
 
     /// <summary>
     /// <c>a:blip/a:clrChange</c>: one colour of the stored picture replaced by another, still
