@@ -956,6 +956,11 @@ public sealed partial class DocxLayoutSource
     public IReadOnlyList<SectionBreak> SectionBreaks { get; init; } = [];
 
     /// <summary>
+    /// The styles whose paragraphs keep their space above after a break — see <see cref="DocxClonedStyles"/>.
+    /// </summary>
+    internal IReadOnlySet<string> ClonedStyles { get; init; } = new HashSet<string>();
+
+    /// <summary>
     /// The space-after of a dropped section mark, waiting for the section after it to claim it.
     /// </summary>
     /// <remarks>
@@ -1268,8 +1273,11 @@ public sealed partial class DocxLayoutSource
 
         bool startsPage = breaksPage;
 
-        // The paragraph after a trailing page break has no space above whatever the compatibility mode.
-        if (breaksPage) format = format with { SpaceBefore = Length.Zero };
+        // The paragraph after a trailing page break has no space above whatever the compatibility mode, unless
+        // its style is one a field had copied.
+        bool cloned = ClonedStyles.Contains(
+            Word.Value(properties, "pStyle") ?? _styles.DefaultStyleId(WordStyleType.Paragraph) ?? string.Empty);
+        if (breaksPage && !cloned) format = format with { SpaceBefore = Length.Zero };
 
         bool startsColumn = false;
         if (cuts.Count > 0 && cuts[0].At == 0 && !opensSection)
@@ -1278,7 +1286,7 @@ public sealed partial class DocxLayoutSource
             startsColumn = cuts[0].IsColumn;
             cuts.RemoveAt(0);
 
-            if (startsColumn && _compatibilityMode >= 15) format = format with { SpaceBefore = Length.Zero };
+            if (startsColumn && _compatibilityMode >= 15 && !cloned) format = format with { SpaceBefore = Length.Zero };
         }
 
         int headEnd = cuts.Count > 0 ? cuts[0].At : mapped.Length;
@@ -1376,13 +1384,19 @@ public sealed partial class DocxLayoutSource
 
             (PageLabel? ownLabel, ParagraphFormat ownFormat) = cut.At == 0
                 ? ListFormatting(properties, unlisted, mark, markFace ?? textFace)
-                : (null, unlisted with { SpaceBefore = Length.Zero, FirstLineIndent = Length.Zero });
+                : (null, unlisted with
+                {
+                    SpaceBefore = cloned ? unlisted.SpaceBefore : Length.Zero,
+                    FirstLineIndent = Length.Zero,
+                });
 
             if (cut.At == 0)
             {
                 ownFormat = ownFormat with
                 {
-                    SpaceBefore = cut.IsColumn ? AboveLeadingColumnBreak(ownFormat) : Length.Zero,
+                    SpaceBefore = cut.IsColumn ? AboveLeadingColumnBreak(ownFormat, cloned)
+                        : cloned ? ownFormat.SpaceBefore
+                        : Length.Zero,
                 };
             }
 
@@ -1437,13 +1451,14 @@ public sealed partial class DocxLayoutSource
     /// <para>
     /// The empty line's space after is added because the paginator takes it off again.
     /// </para>
+    /// <para>A style a field had copied gets the addition in both modes.</para>
     /// </remarks>
-    private Length AboveLeadingColumnBreak(ParagraphFormat format)
+    private Length AboveLeadingColumnBreak(ParagraphFormat format, bool cloned)
     {
         bool inColumns = _sectionIndex < _sectionsInColumns.Count && _sectionsInColumns[_sectionIndex];
         if (!inColumns) return format.SpaceBefore;
 
-        Length excess = _compatibilityMode < 15 && format.SpaceBefore > format.SpaceAfter
+        Length excess = (_compatibilityMode < 15 || cloned) && format.SpaceBefore > format.SpaceAfter
             ? format.SpaceBefore - format.SpaceAfter
             : Length.Zero;
 

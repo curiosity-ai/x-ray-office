@@ -256,6 +256,30 @@ public sealed class DocxFile : IDisposable
         return root;
     }
 
+    /// <summary>
+    /// Every header and footer a body's sections name, once each, for a caller looking something up in them.
+    /// </summary>
+    /// <remarks>A part that will not parse is left out silently: reading the document has reported it.</remarks>
+    /// <param name="body">The <c>w:body</c> element.</param>
+    internal IEnumerable<XElement> HeadersAndFooters(XElement body)
+    {
+        HashSet<string> seen = new(StringComparer.Ordinal);
+
+        foreach (XElement section in body.Descendants(Word.Name("sectPr")))
+        {
+            foreach (XElement reference in section.Elements())
+            {
+                if (!Word.Is(reference, "headerReference") && !Word.Is(reference, "footerReference")) continue;
+                if (Relationship(Word.RelationshipId(reference)) is not { IsExternal: false } relationship) continue;
+                if (!seen.Add(relationship.Target)) continue;
+                if (_package.GetPart(relationship.Target) is not { } part) continue;
+
+                using Stream content = part.Open();
+                if (OoxmlXml.TryLoad(content, out _) is { } root) yield return root;
+            }
+        }
+    }
+
     /// <inheritdoc/>
     public void Dispose() => _package.Dispose();
 
