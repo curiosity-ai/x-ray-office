@@ -203,7 +203,7 @@ public class XlsbSparklineTests
 
         ContentTable table = document.Content.Children.OfType<ContentSection>().Single()
             .Children.OfType<ContentTable>().Single();
-        table.Children.Cast<ContentTableRow>().Last().Index.ShouldBe(1);
+        table.Children.Cast<ContentTableRow>().Max(row => row.Index).ShouldBe(1);
     }
 
     // ---- The writing side -----------------------------------------------------------------------
