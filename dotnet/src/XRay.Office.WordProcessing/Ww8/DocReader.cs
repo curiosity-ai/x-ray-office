@@ -1180,6 +1180,7 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                 Vector = frame.Picture.Vector,
                 Crop = frame.Picture.Crop,
             };
+            envelope = Ww8Fontwork.Apply(envelope, frame.Shape, fonts);
             frames.Add(envelope);
 
             // A group is flattened into its envelope and one sibling frame per leaf shape. The
@@ -1191,7 +1192,7 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                     (member.Left, member.Top, member.Width, member.Height),
                     BlocksOf(fonts, member.Blocks), member.Picture);
 
-                if (placed is not null) frames.Add(placed);
+                if (placed is not null) frames.Add(Ww8Fontwork.Apply(placed, member.Shape, fonts));
             }
         }
 
