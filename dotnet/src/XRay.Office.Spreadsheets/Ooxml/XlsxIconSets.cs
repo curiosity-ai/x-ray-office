@@ -443,8 +443,26 @@ internal static class XlsxIconSets
             index = customIndex;
         }
 
+        // Upstream's 4e02a432caf, in 26.8.4.1: an index past the set's own icons — a `cfIcon` that
+        // states one, or a rule with more thresholds than its set has icons — is no icon, so the
+        // cell keeps its text whatever `showValue` says.
+        if (index < 0 || index >= IconCount(set)) return null;
+
         return new SheetIcon { Glyph = GlyphFor(set, index), ShowValue = rule.ShowValue };
     }
+
+    /// <summary>How many icons a set holds, <c>ScIconSetFormat::getIconSetElements</c>.</summary>
+    /// <remarks>
+    /// <c>g_IconSetMap</c>, <c>colorscale.cxx</c>:1365-1389. A name it does not hold has become
+    /// <see cref="DefaultSet"/> by then, which has three.
+    /// </remarks>
+    private static int IconCount(string set)
+        => set switch
+        {
+            "4Arrows" or "4ArrowsGray" or "4RedToBlack" or "4Rating" or "4TrafficLights" => 4,
+            "5Arrows" or "5ArrowsGray" or "5Rating" or "5Quarters" or "5Boxes" => 5,
+            _ => 3,
+        };
 
     /// <summary>
     /// Which asset a (set, index) pair names, for the sets this tree draws.

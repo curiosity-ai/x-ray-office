@@ -87,6 +87,26 @@ public sealed class XlsxIconSetTests
     }
 
     [Fact]
+    public void AnIndexPastTheSetsOwnIconsIsNoIconAndKeepsTheText()
+    {
+        // `sheet-cf-icon-set-index-range.xlsx` is the fixture above with its first `cfIcon` asking
+        // for icon 3 of `3Flags` and its second for icon 7 of `3Signs`; both sets hold three.
+        // 26.8.4.1's PDF holds the text `-1`, `0` and `0.5` and two `flags-red`; 26.8.3.1 writes
+        // no PDF for it at all.
+        SheetFormatting formatting = Read("sheet-cf-icon-set-index-range.xlsx");
+
+        for (int row = 0; row < 3; row++)
+        {
+            formatting.IconAt(row, 0).ShouldBeNull();
+            formatting.HidesValue(row, 0).ShouldBeFalse();
+        }
+
+        Glyph(formatting, 3).ShouldBe(SheetIconGlyph.FlagRed);
+        Glyph(formatting, 4).ShouldBe(SheetIconGlyph.FlagRed);
+        formatting.HidesValue(3, 0).ShouldBeTrue();
+    }
+
+    [Fact]
     public void ReverseReflectsTheBucketAndGteMakesTheComparisonStrict()
     {
         // `sheet-cf-icon-set-reverse.xlsx`: `3Flags reverse="1"` over 0, 5, 7, 10, 12 with stops
