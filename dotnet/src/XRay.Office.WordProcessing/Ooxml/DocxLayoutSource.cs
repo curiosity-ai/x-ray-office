@@ -2567,7 +2567,7 @@ public sealed partial class DocxLayoutSource
                         _frames.Add(new FrameAnchor(_builder.Length, child));
                     }
 
-                    AppendMath(child, depth + 1);
+                    AppendMath(child);
                     continue;
                 }
 
@@ -3034,264 +3034,37 @@ public sealed partial class DocxLayoutSource
         }
 
         /// <summary>
-        /// Walks a formula, emitting the characters it states and the characters it generates.
+        /// Emits a formula's characters in reading order — see <see cref="OfficeMathLine"/>.
         /// </summary>
         /// <remarks>
-        /// <para>
-        /// OMML states a formula structurally: a fraction is a <c>m:f</c> holding a numerator and a
-        /// denominator and nothing says "draw a rule between them", a radical is a <c>m:rad</c> and
-        /// nothing says <c>U+221A</c>, a delimiter pair is a <c>m:d</c> whose brackets live in
-        /// <em>attributes</em>. So a reader that emits only the <c>m:t</c> leaves draws
-        /// <c>a1b2</c> for a fraction of two subscripted terms and <c>i=1nxi</c> for a sum. Measured
-        /// against 26.2.4.2 on a fifteen-construct ladder
-        /// (<c>tests/corpus/features/words-formula-complexity.docx</c>): fifteen of fifteen wrong, and
-        /// the page's alphanumeric count identical on both sides throughout, so no gate column could
-        /// see it.
-        /// </para>
         /// <para>
         /// <strong>This is the one-dimensional half.</strong> The reference builds a StarMath object per
-        /// <c>m:oMath</c> and lays it out in two dimensions — a stacked fraction, limits above and below
-        /// an n-ary, a vinculum over a radicand. Reproducing that needs a box model with its own
-        /// baseline, which this does not have; what it does is put every generated mark on the line in
-        /// reading order, so the formula is legible, searchable and roughly the right width. The
-        /// vertical half is the height reservation, which gives the line the reference's own height for
-        /// the line even though we draw the content flat.
+        /// <c>m:oMath</c> and lays it out in two dimensions; drawing that needs a box model with its own
+        /// baseline, which this does not have. The vertical half is the height reservation in
+        /// <see cref="MathFrame"/>, which gives the line the reference's own height even though the content
+        /// is drawn flat.
         /// </para>
         /// <para>
-        /// The defaults are the specification's and each costs a formula when it is missed: a
-        /// <c>m:d</c> with no <c>m:begChr</c> is a parenthesis rather than nothing, an <c>m:nary</c>
-        /// with no <c>m:chr</c> is an integral rather than nothing.
+        /// A script is drawn as an ordinary subscript or superscript, through <see cref="ScriptProperties"/>.
+        /// The reference sets one at 60 % (<c>SIZ_INDEX</c>) and drops it by
+        /// <c>max(0.20·em, ascent·0.60·em − 0.30·em)</c>, where <c>w:vertAlign</c> is 58 % and a fixed
+        /// fraction of the font's height: a fraction of a point apart at body size.
         /// </para>
         /// </remarks>
-        /// <param name="element">A node of the formula's subtree.</param>
-        /// <param name="depth">Recursion depth, against the same bound the ordinary walk uses.</param>
-        private void AppendMath(XElement element, int depth)
+        /// <param name="formula">The formula.</param>
+        private void AppendMath(XElement formula)
+            => OfficeMathLine.Write(
+                formula,
+                text => { if (!Suppressed) Emit(text); },
+                (run, content) => Under(Word.Child(run, "rPr") ?? _runProperties, content),
+                (isSubscript, content) => Under(ScriptProperties(_runProperties, isSubscript), content));
+
+        /// <summary>Does something with other run properties in force.</summary>
+        private void Under(XElement? properties, Action content)
         {
-            if (depth > MaxDepth) return;
-
-            switch (element.Name.LocalName)
-            {
-                // Properties and the control run that carries a construct's own formatting. Neither is
-                // drawn, and `m:ctrlPr` holds a `w:rPr` that would otherwise be read as a run's.
-                case "argPr" or "ctrlPr" or "accPr" or "barPr" or "boxPr" or "dPr" or "eqArrPr"
-                    or "fPr" or "funcPr" or "groupChrPr" or "limLowPr" or "limUppPr" or "mPr"
-                    or "mcPr" or "mcs" or "mc" or "naryPr" or "phantPr" or "radPr" or "sPrePr"
-                    or "sSubPr" or "sSubSupPr" or "sSupPr" or "oMathParaPr":
-                    return;
-
-                case "t":
-                    if (!Suppressed) Emit(element.Value);
-                    return;
-
-                case "r":
-                {
-                    // `m:r` carries a `w:rPr` exactly as `w:r` does — that half really is
-                    // WordprocessingML — so the run formatting in force is saved and restored the same
-                    // way. Its `m:t` children are reached by the recursion below.
-                    XElement? outer = _runProperties;
-                    if (Word.Child(element, "rPr") is { } properties) _runProperties = properties;
-                    AppendMathChildren(element, depth);
-                    _runProperties = outer;
-                    return;
-                }
-
-                case "sSub":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "sub", subscript: true, depth);
-                    return;
-
-                case "sSup":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "sup", subscript: false, depth);
-                    return;
-
-                case "sSubSup":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "sub", subscript: true, depth);
-                    AppendScript(element, "sup", subscript: false, depth);
-                    return;
-
-                case "sPre":
-                    // A pre-script states its scripts before the base and draws them to its left.
-                    AppendScript(element, "sub", subscript: true, depth);
-                    AppendScript(element, "sup", subscript: false, depth);
-                    AppendMathChild(element, "e", depth);
-                    return;
-
-                case "f":
-                    // Until there is a box model to stack them in, a fraction reads as a solidus. The
-                    // *height* the reference gives it is reserved regardless — see `DocxMathHeight`.
-                    AppendMathChild(element, "num", depth);
-                    Emit("/");
-                    AppendMathChild(element, "den", depth);
-                    return;
-
-                case "rad":
-                {
-                    if (!MathFlag(MathChild(element, "radPr"), "degHide"))
-                    {
-                        AppendScript(element, "deg", subscript: false, depth);
-                    }
-
-                    Emit("√");
-                    AppendMathChild(element, "e", depth);
-                    return;
-                }
-
-                case "nary":
-                {
-                    XElement? properties = MathChild(element, "naryPr");
-                    Emit(MathValue(properties, "chr") is { Length: > 0 } sign ? sign : "\u222B");
-                    if (!MathFlag(properties, "subHide"))
-                    {
-                        AppendScript(element, "sub", subscript: true, depth);
-                    }
-
-                    if (!MathFlag(properties, "supHide"))
-                    {
-                        AppendScript(element, "sup", subscript: false, depth);
-                    }
-
-                    AppendMathChild(element, "e", depth);
-                    return;
-                }
-
-                case "d":
-                {
-                    // The brackets are attributes rather than elements, and their defaults are real: a
-                    // `m:d` stating nothing is a parenthesised group, not a bare one.
-                    XElement? properties = MathChild(element, "dPr");
-                    Emit(Delimiter(properties, "begChr", "("));
-
-                    bool first = true;
-                    foreach (XElement argument in element.Elements())
-                    {
-                        if (argument.Name.LocalName != "e") continue;
-                        if (!first) Emit(Delimiter(properties, "sepChr", "|"));
-                        AppendMath(argument, depth + 1);
-                        first = false;
-                    }
-
-                    Emit(Delimiter(properties, "endChr", ")"));
-                    return;
-                }
-
-                case "func":
-                    AppendMathChild(element, "fName", depth);
-                    AppendMathChild(element, "e", depth);
-                    return;
-
-                case "acc":
-                    // The accent follows its base as a combining mark, which is where Unicode puts it.
-                    AppendMathChild(element, "e", depth);
-                    Emit(MathValue(MathChild(element, "accPr"), "chr") is { Length: > 0 } accent
-                        ? accent
-                        : "̂");
-                    return;
-
-                case "limLow":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "lim", subscript: true, depth);
-                    return;
-
-                case "limUpp":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "lim", subscript: false, depth);
-                    return;
-
-                case "m":
-                    // A matrix reads row by row: cells separated by a space, rows by a line break, which
-                    // is what a one-dimensional rendering of a grid can honestly offer.
-                    foreach (XElement row in element.Elements())
-                    {
-                        if (row.Name.LocalName != "mr") continue;
-
-                        bool opening = true;
-                        foreach (XElement cell in row.Elements())
-                        {
-                            if (cell.Name.LocalName != "e") continue;
-                            if (!opening) Emit(" ");
-                            AppendMath(cell, depth + 1);
-                            opening = false;
-                        }
-
-                        Emit("\n");
-                    }
-
-                    return;
-
-                default:
-                    AppendMathChildren(element, depth);
-                    return;
-            }
-        }
-
-        /// <summary>Walks a math element's children, staying inside the math walk.</summary>
-        private void AppendMathChildren(XElement element, int depth)
-        {
-            foreach (XElement child in element.Elements())
-            {
-                // A `w:` element inside a formula — the `w:rPr` of an `m:r` is the common one — belongs
-                // to the ordinary walk, which is what reads run formatting.
-                if (child.Name.NamespaceName == OoxmlNamespaces.OfficeMath) AppendMath(child, depth + 1);
-            }
-        }
-
-        /// <summary>Walks one named child of a math element, if it has one.</summary>
-        private void AppendMathChild(XElement element, string name, int depth)
-        {
-            foreach (XElement child in element.Elements())
-            {
-                if (child.Name.LocalName == name
-                    && child.Name.NamespaceName == OoxmlNamespaces.OfficeMath)
-                {
-                    AppendMath(child, depth + 1);
-                    return;
-                }
-            }
-        }
-
-        /// <summary>
-        /// Walks a script — a subscript, a superscript, a radical's degree or an n-ary's limit — with the
-        /// run properties a raised or lowered run would carry.
-        /// </summary>
-        /// <remarks>
-        /// A synthesised <c>w:rPr</c> is the carrier because it is what the rest of this reader already
-        /// understands: <see cref="WordCharacterFormat"/> turns <c>w:vertAlign</c> into the same
-        /// escapement an ordinary superscript gets, so the script is drawn smaller and off the baseline
-        /// without a second formatting path existing to disagree with the first.
-        /// <para>
-        /// It is not StarMath's own arithmetic, and the residual is measured rather than guessed. The
-        /// reference sets a script at 60 % (<c>SIZ_INDEX</c>) and drops it by
-        /// <c>max(0.20·em, ascent·0.60·em − 0.30·em)</c> — the second arm, a clamp to the delimiter line
-        /// in <c>SmSubSupNode::Arrange</c>, winning for every Latin face — where an ordinary
-        /// <c>w:vertAlign</c> subscript is 58 % and a fixed fraction of the font's height. The gap is a
-        /// fraction of a point at body size and the structure is right; closing it needs the script's
-        /// own escapement computed from the face, which this does not yet do.
-        /// </para>
-        /// </remarks>
-        /// <param name="element">The construct holding the script.</param>
-        /// <param name="name">Which child of it is the script.</param>
-        /// <param name="subscript">True to lower it, false to raise it.</param>
-        /// <param name="depth">Recursion depth.</param>
-        private void AppendScript(XElement element, string name, bool subscript, int depth)
-        {
-            XElement? script = null;
-            foreach (XElement child in element.Elements())
-            {
-                if (child.Name.LocalName == name
-                    && child.Name.NamespaceName == OoxmlNamespaces.OfficeMath)
-                {
-                    script = child;
-                    break;
-                }
-            }
-
-            if (script is null) return;
-
             XElement? outer = _runProperties;
-            _runProperties = ScriptProperties(outer, subscript);
-            AppendMath(script, depth + 1);
+            _runProperties = properties;
+            content();
             _runProperties = outer;
         }
 
@@ -3328,49 +3101,6 @@ public sealed partial class DocxLayoutSource
 
         /// <summary>One synthesised script `w:rPr` per (outer properties, direction) pair.</summary>
         private readonly Dictionary<(XElement?, bool), XElement> _scriptProperties = [];
-
-        /// <summary>A delimiter character stated on <c>m:dPr</c>, or the specification's default.</summary>
-        private static string Delimiter(XElement? properties, string name, string fallback)
-            => MathValue(properties, name) is { Length: > 0 } stated ? stated : fallback;
-
-        /// <summary>
-        /// The <c>m:val</c> of a formula property's named child, or null.
-        /// </summary>
-        /// <remarks>
-        /// <strong>Not <see cref="Word.Value"/>.</strong> That resolves the child and the attribute in
-        /// the WordprocessingML namespace, and a formula states both in its own: <c>&lt;m:chr
-        /// m:val="∑"/&gt;</c>. Asking the `w:` question of an `m:` element does not fail — it answers
-        /// null, which every caller here reads as "not stated" and replaces with a default. Measured:
-        /// the ladder fixture's summation drew <c>∫</c>, because `m:naryPr/m:chr` was invisible and the
-        /// n-ary default is the integral.
-        /// </remarks>
-        private static string? MathValue(XElement? element, string name)
-        {
-            if (element is null) return null;
-
-            XElement? child = element.Element(XName.Get(name, OoxmlNamespaces.OfficeMath));
-            return child?.Attribute(XName.Get("val", OoxmlNamespaces.OfficeMath))?.Value;
-        }
-
-        /// <summary>A formula element's named child, in the math namespace.</summary>
-        private static XElement? MathChild(XElement? element, string name)
-            => element?.Element(XName.Get(name, OoxmlNamespaces.OfficeMath));
-
-        /// <summary>True when a formula property's named flag is on.</summary>
-        /// <remarks>
-        /// An OMML boolean is on when it is present and its <c>m:val</c> is not a false token — the
-        /// same three-valued shape <c>w:val</c> has, so a bare <c>&lt;m:degHide/&gt;</c> means hidden.
-        /// </remarks>
-        private static bool MathFlag(XElement? element, string name)
-        {
-            if (element is null) return false;
-
-            XElement? child = element.Element(XName.Get(name, OoxmlNamespaces.OfficeMath));
-            if (child is null) return false;
-
-            string? value = child.Attribute(XName.Get("val", OoxmlNamespaces.OfficeMath))?.Value;
-            return value is not ("0" or "false" or "off");
-        }
 
         /// <summary>Appends text under the run properties currently in force.</summary>
         private void Emit(string text)
