@@ -64,6 +64,16 @@ internal sealed class PdfFontCatalogue(IPdfFontProvider provider, bool embed, Pd
             return (existing.Subset.Resource, existing.Code);
         }
 
+        // The missing-glyph box is glyph 0 of every subset already, so it is drawn by code 0: the
+        // subsetter leaves it there and a second code for it would show nothing. A colour face is
+        // written as char procs, one per code from 1, and keeps an ordinary code.
+        if (glyphId == 0 && !ColourBitmaps.Has(face.OpenType))
+        {
+            face.Placed[0] = (face.Current, 0);
+            RecordText(face.Current, 0, text);
+            return (face.Current.Resource, 0);
+        }
+
         if (face.Current.GlyphsByCode.Count > CodesPerSubset) face.Current = NewSubset(face);
 
         byte code = (byte)face.Current.GlyphsByCode.Count;

@@ -41,6 +41,9 @@ internal static partial class FontSubsetter
     /// <summary><c>HB_SUBSET_SETS_DROP_TABLE_TAG</c>.</summary>
     private const int DropTableTagSet = 3;
 
+    /// <summary><c>HB_SUBSET_FLAGS_NOTDEF_OUTLINE</c>.</summary>
+    private const uint KeepNotdefOutline = 0x40;
+
     /// <summary>
     /// The tables an embedded PDF font program keeps; everything else is dropped.
     /// </summary>
@@ -107,6 +110,10 @@ internal static partial class FontSubsetter
                 hb_set_add(glyphs, glyphsByCode[code]);
                 hb_map_set(mapping, glyphsByCode[code], (uint)code);
             }
+
+            // The box .notdef draws is what a character no font covers shows (fe2b90ec4bb,
+            // tdf#173918); without the flag the subset keeps the glyph and empties it.
+            hb_subset_input_set_flags(input, KeepNotdefOutline);
 
             // Everything but the tables a PDF font program needs is dropped, by inverting the
             // drop set and deleting the keepers from it — which is what LibreOffice does, tag
@@ -235,6 +242,9 @@ internal static partial class FontSubsetter
 
     [LibraryImport(Library)]
     private static partial void hb_subset_input_destroy(nint input);
+
+    [LibraryImport(Library)]
+    private static partial void hb_subset_input_set_flags(nint input, uint flags);
 
     [LibraryImport(Library)]
     private static partial nint hb_subset_input_glyph_set(nint input);

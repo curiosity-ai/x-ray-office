@@ -78,6 +78,27 @@ public sealed class PdfSubsetTableTests
         tags.ShouldNotContain("hdmx");
     }
 
+    /// <summary>
+    /// A character no font covers shows the face's own missing-glyph box, drawn by code 0.
+    /// </summary>
+    /// <remarks>
+    /// LibreOffice 26.8.4 keeps the outline of <c>.notdef</c> in its subsets (fe2b90ec4bb,
+    /// tdf#173918): 26.8.4.1 draws the box where 26.8.3.1 left a gap.
+    /// </remarks>
+    [Fact]
+    public void AMissingCharacterDrawsTheFacesOwnBox()
+    {
+        // Liberation Sans, because Liberation Serif's own .notdef is empty.
+        FontReference reference = SystemFontResolver.Build().Resolve(new FontRequest("Liberation Sans"));
+        Assert.SkipUnless(reference.FamilyName == "Liberation Sans", "Liberation Sans is not installed");
+
+        // Private use, so shaping has nothing to map it to.
+        PdfFile pdf = PdfFile.Parse(RenderWith(reference.FaceKey, "A\uEFF0B"));
+
+        pdf.ContentStreams().ShouldHaveSingleItem().ShouldContain("<010002>");
+        GlyphLength(pdf.FontPrograms().ShouldHaveSingleItem(), 0).ShouldBeGreaterThan(0);
+    }
+
     // ------------------------------------------------------------------------------ fixtures
 
     /// <summary>An installed face with a zero-length <c>hdmx</c> spliced into its directory.</summary>
@@ -170,6 +191,33 @@ public sealed class PdfSubsetTableTests
         }
     }
 
+    /// <summary>How many bytes of outline a glyph of an sfnt has.</summary>
+    private static int GlyphLength(byte[] font, int glyph)
+    {
+        int loca = Offset("loca");
+        bool wide = BinaryPrimitives.ReadInt16BigEndian(font.AsSpan(Offset("head") + 50)) != 0;
+
+        return At(glyph + 1) - At(glyph);
+
+        int At(int index) => wide
+            ? BinaryPrimitives.ReadInt32BigEndian(font.AsSpan(loca + (index * 4)))
+            : BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(loca + (index * 2))) * 2;
+
+        int Offset(string tag)
+        {
+            int count = BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(4));
+
+            for (int i = 0; i < count; i++)
+            {
+                int record = 12 + (i * 16);
+                if (Encoding.ASCII.GetString(font, record, 4) == tag)
+                    return BinaryPrimitives.ReadInt32BigEndian(font.AsSpan(record + 8));
+            }
+
+            throw new InvalidDataException($"The font has no {tag} table.");
+        }
+    }
+
     /// <summary>The four-character tags of an sfnt's tables.</summary>
     private static HashSet<string> Tags(byte[] font)
     {
@@ -185,7 +233,7 @@ public sealed class PdfSubsetTableTests
     }
 
     /// <summary>A one-page PDF drawing one word in the face at a given path.</summary>
-    private static byte[] RenderWith(string faceKey)
+    private static byte[] RenderWith(string faceKey, string text = "Hamburgefonstiv")
     {
         OpenTypeFace face = OpenTypeFace.ReadFile(faceKey).ShouldNotBeNull();
 
@@ -197,7 +245,7 @@ public sealed class PdfSubsetTableTests
             FaceKey = faceKey,
         };
 
-        GlyphRun run = Shaped(face, reference, "Hamburgefonstiv");
+        GlyphRun run = Shaped(face, reference, text);
 
         using MemoryStream output = new();
         new PdfRenderer(Reproducible).Render(
