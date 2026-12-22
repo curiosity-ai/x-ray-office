@@ -27,7 +27,8 @@ public sealed class WordProcessingPages : IPageSequence
         // one rather than into the body's.
         long maxImagePixels = OfficeOperation.MaxImagePixels;
         OversizedImagePolicy oversized = OfficeOperation.OversizedImages;
-        _pages = [.. pages.Select(page => new PageView(page, page.Blocks ?? Blocks, maxImagePixels, oversized))];
+        bool enforceTimeLimits = OfficeOperation.EnforceTimeLimits;
+        _pages = [.. pages.Select(page => new PageView(page, page.Blocks ?? Blocks, maxImagePixels, oversized, enforceTimeLimits))];
     }
 
     /// <inheritdoc/>
@@ -75,7 +76,8 @@ public sealed class WordProcessingPages : IPageSequence
     }
 
     private sealed class PageView(
-        LaidOutPage laid, IReadOnlyList<PageBlock> blocks, long maxImagePixels, OversizedImagePolicy oversized)
+        LaidOutPage laid, IReadOnlyList<PageBlock> blocks, long maxImagePixels, OversizedImagePolicy oversized,
+        bool enforceTimeLimits)
         : IPage, IPageRenderLimits
     {
         /// <inheritdoc/>
@@ -105,6 +107,7 @@ public sealed class WordProcessingPages : IPageSequence
         /// one per formatting change for a mixed one — its tables, and its footer. Floating frames are the
         /// one kind of content still missing, being the one kind pagination does not place.
         /// </remarks>
-        public void Draw(IDrawingSink sink) => PageDrawing.Draw(Laid, blocks, sink);
+        public void Draw(IDrawingSink sink)
+            => OfficeOperation.DrawPage(enforceTimeLimits, () => PageDrawing.Draw(Laid, blocks, sink));
     }
 }

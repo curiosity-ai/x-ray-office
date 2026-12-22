@@ -896,15 +896,17 @@ Two reference artefacts worth knowing before chasing them:
       deliberately.
 - [x] Text bodies with anchoring, insets and the stated autofit scale.
 - [x] Groups with nested transforms, including a child coordinate space that scales.
-- [ ] Picture *effects*: `a:effectLst` (shadow, glow, reflection, soft edge), `a:grayscl` and
-      `a:biLevel`. All are per-pixel work on a decoded bitmap, which is the one thing this
+- [ ] Picture *effects*: `a:effectLst` (shadow, glow, reflection, soft edge) and `a:biLevel`. All are per-pixel work on a decoded bitmap, which is the one thing this
       library must not do — they belong beside the decoder in `XRay.Office.Rendering`, as a
       transform the display list names rather than performs. `a:alphaModFix` is the exception
       and is honoured, because a uniform opacity is already a parameter of `DrawImage`.
 
-      **Done on that pattern**: `a:duotone` (`DuotoneRecolour`) and the brightness/contrast pair
-      (`LuminanceRecolour`), both named by the reader and carried out by `RasterImageDecoder`.
-      The second is worth reading before adding a third: **the pair a file states is not always
+      **Done on that pattern**: `a:duotone` (`DuotoneRecolour`), `a:grayscl`, which is the duotone
+      from black to white (a vector picture's paints go through `VectorImage.ToGreyscale` instead),
+      and the brightness/contrast pair (`LuminanceRecolour`), all named by the reader and carried
+      out by `RasterImageDecoder`. The reference gives a picture that states both `a:grayscl` and
+      the washout pair MSO's formula rather than its watermark mode; here it gets the watermark.
+      The brightness and contrast pair is worth reading before adding a third: **the pair a file states is not always
       the pair that is applied.** `bright="70000" contrast="-70000"` is PowerPoint's washout and
       the reference maps it to its own `ColorMode_WATERMARK`, applying **+50 and −70**
       (`oox/source/drawingml/fillproperties.cxx`:826-831 with
@@ -921,11 +923,16 @@ Two reference artefacts worth knowing before chasing them:
       `GraphicDrawMode::Watermark` at `filter/source/msfilter/msdffimp.cxx`:3906-3960, the
       contrast on a non-linear scale about `0x10000`. Not implemented, and not counted in the
       corpus either.
-- [ ] **A rotated picture.** `IDrawingSink.DrawImage` takes a rectangle and not a matrix, so a
-      `p:pic` with a non-zero `rot` is drawn upright inside its rotated clip. The clip is right
-      and the pixels are not turned. Fixing it means either a matrix on `DrawImage` or a
-      `Save`/`Transform` pair around it in `SlideDrawing`; the second is a two-line change and is
-      not made yet only because no corpus deck rotates a picture, so it would be unmeasured.
+- [x] **A rotated or mirrored picture**, in all three formats. `PlacedPicture.Turn` carries what is
+      left of the placement once the rectangle has taken its scale, and `SlideDrawing` puts a
+      `Save`/`Transform` pair around the picture; the sink's interface did not change. A picture
+      used as a shape's *fill* is still drawn upright over the turned box, as the reference does.
+- [x] **A binary group's own turn and mirror**, in `PptSlideLayout.GroupSpace`, and the binary block
+      arrows' values (`PptShapeGeometry.BlockArrow`), which state positions where DrawingML states
+      sizes. The callouts and stars still draw at the preset's defaults.
+- [ ] **A 3-D scene.** Only a camera looking straight at the shape is followed, as a rotation. A
+      tilted one, an extrusion and a bevel are not drawn, in OOXML or in `.ppt`: `EG1_dsrc tech.ppt`
+      page 8 has an extruded box that the reference shades and that is flat white here.
 - [x] Tables, for PPTX. A `p:graphicFrame` holding an `a:tbl` becomes a run of ordinary placed
       shapes — one per visible cell with its fill and its text, then one per consolidated grid
       line with only a pen — so nothing in the display list knows a table happened and the binary
@@ -944,9 +951,12 @@ Two reference artefacts worth knowing before chasing them:
       only in `PptTextBody`. It moved when `a:spcPct` landed, because that is what made the rule
       measurable on PPTX: on `tdf125551.pptx` every diagram label was 5.6 pt out of place without
       it and 0.028 pt with it. No row of the presentation render sweep moved.
-- [ ] **A shape's own `TextRulerAtom`**, which states per-shape indents and tab stops and overrides
-      the master's per-level ones. Read as far as being skipped. Nothing in the corpus states one
-      that differs from its master, so it cannot be told apart from correct today.
+- [x] **Tab stops**, stated in `a:tabLst`, in a `TextRulerAtom` (the slide's or its master's) and on an
+      ODF automatic paragraph style, measured from the paragraph's margin, or from the text's edge
+      where the paragraph has a marker. Three things follow the reference where the formats say
+      less: an OOXML paragraph that states `indent` and has no bullet loses its stops, a `.ppt` has
+      no stops but its ruler's, and an ODF *common* paragraph style's are ignored. A stop
+      past the text's right edge is taken at the edge less the line's own indent.
 
 ### What renders, and what it was measured against
 
@@ -2869,7 +2879,7 @@ whose reach is much wider than the one document.
 
 **`111006 COMSTAC STOWG Aero spaceports IFG.pptx`, page 1 — blip colour effects.** Its two logos
 carry `<a:lum bright="70000" contrast="-70000"/>` and `<a:grayscl/>` inside their `a:blip`, and
-neither is read: `DrawingFill.ReadBlip` takes `a:alphaModFix` and nothing else. So the reference
+neither was read when this was measured (both are now). So the reference
 washes a black GIF almost to white and desaturates a blue EMF, and we draw both as they were
 stored. Measured: the page's ink imbalance is 0.84% overall with two regions of 2.38% and 2.11% of
 the page, which is what makes it major; the deck's other seven pages are clean.

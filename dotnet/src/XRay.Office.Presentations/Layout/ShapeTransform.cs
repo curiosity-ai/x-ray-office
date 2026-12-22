@@ -229,6 +229,37 @@ public static class ShapeTransform
             Length.FromEmu((long)Math.Round(height)));
     }
 
+    /// <summary>
+    /// The rotation and mirror a placement applies to a shape, about the centre of the rectangle
+    /// <see cref="PlacedBounds"/> gives for it: the placement less its scale and its translation.
+    /// </summary>
+    /// <remarks>
+    /// What a picture is drawn through. Its rectangle is already on the slide and at its size, so
+    /// only the turn and the mirror are left over, and those are about the centre. The identity for
+    /// an upright shape, so that the common case needs no state stack in a backend.
+    /// </remarks>
+    public static AffineTransform TurnOf(AffineTransform placement, DocRect bounds)
+    {
+        (double scaleX, double scaleY) = ScaleOf(placement);
+        if (scaleX == 0 || scaleY == 0) return AffineTransform.Identity;
+
+        AffineTransform linear = new(
+            placement.A / scaleX, placement.B / scaleX,
+            placement.C / scaleY, placement.D / scaleY,
+            0, 0);
+        if (Math.Abs(linear.A - 1) < 1e-9 && Math.Abs(linear.B) < 1e-9
+            && Math.Abs(linear.C) < 1e-9 && Math.Abs(linear.D - 1) < 1e-9)
+        {
+            return AffineTransform.Identity;
+        }
+
+        double x = bounds.X.Emu + (bounds.Width.Emu / 2.0);
+        double y = bounds.Y.Emu + (bounds.Height.Emu / 2.0);
+        return AffineTransform.Concat(
+            AffineTransform.Concat(AffineTransform.Translation(-x, -y), linear),
+            AffineTransform.Translation(x, y));
+    }
+
     /// <summary>Applies a transform to a point.</summary>
     public static DocPoint Apply(AffineTransform transform, DocPoint point)
     {

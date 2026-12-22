@@ -168,7 +168,7 @@ public static class SlideTable
     /// The cumulative edges of a track list, with the last stretched to a stated total.
     /// </summary>
     /// <remarks>
-    /// The columns are stretched to the frame's own width and the rows are not, which is the
+    /// An ODF table's columns are stretched to the frame's own width and the rows are not, which is the
     /// asymmetry LibreOffice has: <c>LayoutTableWidth</c> distributes any difference across the
     /// columns while <c>LayoutTableHeight</c> only ever grows a row past its stated height
     /// (<c>svx/source/table/tablelayouter.cxx</c>). A table taller than its frame overflows it,
@@ -185,7 +185,8 @@ public static class SlideTable
             at += tracks[i];
         }
 
-        edges[tracks.Count] = total > Length.Zero && tracks.Count > 0 ? total : at;
+        // Only ever out: a total short of where the last track starts would turn it inside out.
+        edges[tracks.Count] = tracks.Count > 0 && total > edges[tracks.Count - 1] ? total : at;
         return edges;
     }
 
@@ -412,6 +413,8 @@ public static class SlideTable
 
             void Add(Edge edge)
             {
+                if (edge.Pen.IsInvisible) return;
+
                 for (int i = 0; i < merged.Count; i++)
                 {
                     Edge run = merged[i];
@@ -460,7 +463,7 @@ public static class SlideTable
 
             foreach (DrawingTableEdge? crossing in Crossing(edge, along))
             {
-                if (crossing is not { } pen) continue;
+                if (crossing is not { IsInvisible: false } pen) continue;
                 nearest = nearest is { } best ? Length.Min(best, pen.Width) : pen.Width;
             }
 

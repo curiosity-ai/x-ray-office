@@ -2129,8 +2129,7 @@ internal sealed class EmfReader
 
         // PATCOPY and its relatives fill with the selected brush, which is expressible; the rest
         // combine with the destination and are not.
-        const uint PatternCopy = 0x00F00021;
-        if (rop == PatternCopy)
+        if (rop == RasterOperations.PatternCopy)
         {
             _painter.Fill(MetafileGeometry.Rectangle(destination));
             return;

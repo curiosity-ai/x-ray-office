@@ -173,7 +173,7 @@ public static class EscherInk
             2 => "stealth",
             3 => "diamond",
             4 => "oval",
-            5 => "arrow",
+            5 => LineEnd.BinaryOpenArrow,
             _ => null,
         };
 

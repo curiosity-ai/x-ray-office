@@ -94,6 +94,13 @@ internal sealed class PptSlideLayout
 
     /// <summary>The document's picture-bullet store, read once for the deck.</summary>
     private PptBulletPictures _bulletPictures = PptBulletPictures.None;
+
+    /// <summary>
+    /// The paragraph extensions of text held in the slide list, by the slide's id and the text's
+    /// number in it. See <see cref="PptTextReader.ReadOutlineExtensions"/>.
+    /// </summary>
+    private IReadOnlyDictionary<(uint SlideId, uint Text), IReadOnlyList<PptExtendedParagraph>> _outlineExtensions =
+        new Dictionary<(uint, uint), IReadOnlyList<PptExtendedParagraph>>();
     private PptHeadersFooters _deckHeadersFooters = PptHeadersFooters.None;
     private bool _titlePlaceholdersOmitted;
 
@@ -144,6 +151,7 @@ internal sealed class PptSlideLayout
         _hyperlinks = PptHyperlinks.Read(_stream, pages.Document, _summary);
         _blips = ReadBlips(pages);
         _bulletPictures = PptBulletPictures.Read(_stream, pages.Document);
+        _outlineExtensions = PptTextReader.ReadOutlineExtensions(_stream, pages.Document);
         _deckHeadersFooters = DeckHeadersFooters(pages);
         _titlePlaceholdersOmitted = TitlePlaceholdersOmitted(pages);
         ReadMasters(pages);
@@ -856,7 +864,7 @@ internal sealed class PptSlideLayout
             return;
         }
 
-        if (Place(shape, context, space) is { } placed) shapes.Add(placed);
+        if (Place(shape, context, space) is { } placed) SlideLineEnds.Add(placed, shapes);
     }
 
     /// <summary>
@@ -876,6 +884,11 @@ internal sealed class PptSlideLayout
     /// A group with no children to union, or whose union is degenerate, maps one to one rather
     /// than dividing by zero.
     /// </para>
+    /// <para>
+    /// The group's own turn and mirror are its children's too, applied about its middle in the order a
+    /// shape's are; and like a shape's, a rectangle nearer a quarter turn than none is the one the
+    /// group occupies afterwards (<c>SvxMSDffManager::ImportGroup</c>, <c>msdffimp.cxx:4182</c>).
+    /// </para>
     /// </remarks>
     private AffineTransform GroupSpace(EscherShape group, AffineTransform space)
     {
@@ -890,20 +903,22 @@ internal sealed class PptSlideLayout
 
         if (union is not { } source || source.Width == 0 || source.Height == 0) return space;
 
-        double scaleX = (double)target.Width / source.Width;
-        double scaleY = (double)target.Height / source.Height;
+        double rotation = Rotation(group);
+        DocRect box = Uprighted(
+            new DocRect(
+                Units(target.Left), Units(target.Top), Units(target.Width), Units(target.Height)),
+            rotation);
 
         // Children are stated in the source space; take them to the origin, scale, and put them
         // where the group sits. Composed onto whatever space the group itself was in, so a nested
         // group's factors cumulate.
         AffineTransform map = AffineTransform.Concat(
             AffineTransform.Translation(-Units(source.Left).Emu, -Units(source.Top).Emu),
-            AffineTransform.Scale(scaleX, scaleY));
+            AffineTransform.Scale(
+                (double)box.Width.Emu / Units(source.Width).Emu,
+                (double)box.Height.Emu / Units(source.Height).Emu));
 
-        return AffineTransform.Concat(
-            AffineTransform.Concat(
-                map, AffineTransform.Translation(Units(target.Left).Emu, Units(target.Top).Emu)),
-            space);
+        return AffineTransform.Concat(map, Placement(box, rotation, group, space));
     }
 
     private static EscherRectangle Union(EscherRectangle a, EscherRectangle b) => new(
@@ -970,10 +985,7 @@ internal sealed class PptSlideLayout
         // The stated value is kept rather than the converted one because the conversion is not
         // always a constant: a trapezoid's inset is a fraction of the shape's *width* here and a
         // fraction of its shortest side there, so the answer moves when the shape is refitted.
-        int? stated = shape.Properties.Has(PptShapeGeometry.AdjustValue)
-            ? shape.Properties.SignedValue(PptShapeGeometry.AdjustValue)
-            : null;
-        double? adjustment = Adjustment(shape.ShapeType, stated, local.Size);
+        Dictionary<string, double>? adjustment = Adjustment(shape, local.Size);
 
         // The shape resizes itself around its own text before anything else is measured against
         // it: the fill, the outline, the picture and the text all sit in the *fitted* rectangle.
@@ -981,15 +993,10 @@ internal sealed class PptSlideLayout
         if (text is not null)
         {
             local = Fitted(shape, text, local, preset, adjustment);
-            adjustment = Adjustment(shape.ShapeType, stated, local.Size);
+            adjustment = Adjustment(shape, local.Size);
         }
 
-        AffineTransform placement = Placement(
-            local,
-            rotation,
-            (shape.Flags & EscherShapeAttributes.FlipHorizontal) != 0,
-            (shape.Flags & EscherShapeAttributes.FlipVertical) != 0,
-            space);
+        AffineTransform placement = Placement(local, rotation, shape, space);
 
         // An Escher WordArt is not a shape with text on it: `EnhancedCustomShapeEngine::render2`
         // replaces the whole custom shape with the curves `EnhancedCustomShapeFontWork::CreateFontWork`
@@ -1015,7 +1022,7 @@ internal sealed class PptSlideLayout
             : null;
 
         CustomShapeGeometry.Geometry resolved = own is null
-            ? Mirrored(SlidePresetGeometry.Of(preset, local.Size, Guides(adjustment)), shape, local.Size)
+            ? Mirrored(SlidePresetGeometry.Of(preset, local.Size, adjustment), shape, local.Size)
             : new CustomShapeGeometry.Geometry(
                 own, new DocRect(Length.Zero, Length.Zero, local.Size.Width, local.Size.Height));
 
@@ -1039,7 +1046,9 @@ internal sealed class PptSlideLayout
             Bounds = bounds,
             Fill = Fill(shape, context.Scheme, local, placement),
             Line = Line(shape, context.Scheme, context.InTable),
-            Picture = Picture(shape, bounds),
+            HeadEnd = LineEnd(shape, PptShapeGeometry.LineStartArrowhead),
+            TailEnd = LineEnd(shape, PptShapeGeometry.LineEndArrowhead),
+            Picture = Picture(shape, bounds, ShapeTransform.TurnOf(placement, bounds)),
             Text = Text(text, local, shape, preset, adjustment, placement),
             Shadow = Shadow(shape, context.Scheme),
         };
@@ -1132,7 +1141,7 @@ internal sealed class PptSlideLayout
     /// destination to 0.03 pt in three independent coordinates.
     /// </para>
     /// </remarks>
-    private PlacedPicture? Picture(EscherShape shape, DocRect bounds)
+    private PlacedPicture? Picture(EscherShape shape, DocRect bounds, AffineTransform turn)
     {
         PptPicture picture = PictureOf(shape);
         if (picture.IsEmpty) return null;
@@ -1153,6 +1162,7 @@ internal sealed class PptSlideLayout
         return new PlacedPicture(raster, EscherPicture.Cropped(shape.Properties, bounds))
             {
                 Vector = picture.Vector,
+                Turn = turn,
 
                 // Every picture in a PPT is inline by construction: a blip lives in the Escher
                 // blip store, zlib-deflated, and never as a stream of its own.
@@ -1211,10 +1221,12 @@ internal sealed class PptSlideLayout
     private static AffineTransform Placement(
         DocRect bounds,
         double rotation,
-        bool flipHorizontal,
-        bool flipVertical,
+        EscherShape shape,
         AffineTransform space)
     {
+        bool flipHorizontal = (shape.Flags & EscherShapeAttributes.FlipHorizontal) != 0;
+        bool flipVertical = (shape.Flags & EscherShapeAttributes.FlipVertical) != 0;
+
         double halfWidth = bounds.Width.Emu / 2.0;
         double halfHeight = bounds.Height.Emu / 2.0;
 
@@ -1300,14 +1312,78 @@ internal sealed class PptSlideLayout
         }
 
         uint stated = shape.Properties.Value(EscherPropertyIds.LineWidth, 9525);
+        Length width = inTable && IsTableRule(shape) ? TableBorderWidth(stated) : Length.FromEmu(stated);
 
         return new Stroke(
-            Paint.Solid(colour),
-            inTable && IsTableRule(shape)
-                ? TableBorderWidth(stated)
-                : Length.FromEmu(stated),
-            Cap(shape.Properties.Value(PptShapeGeometry.LineEndCap, 0)),
-            Join(shape.Properties.Value(PptShapeGeometry.LineJoin, PptShapeGeometry.MiterJoin)));
+            Paint.Solid(colour.WithAlpha(PptFills.SolidAlpha(shape.Properties, PptShapeGeometry.LineOpacity))),
+            width,
+            Cap(shape.Properties.Value(PptShapeGeometry.LineEndCap, PptShapeGeometry.FlatCap)),
+            Join(shape.Properties.Value(PptShapeGeometry.LineJoin, PptShapeGeometry.MiterJoin)))
+        {
+            DashPattern = DashPresets.Pattern(Dash(shape.Properties.Value(PptShapeGeometry.LineDashing, 0)), width),
+        };
+    }
+
+    /// <summary>
+    /// The DrawingML name of an <c>MSO_LINEDASHING</c>, or null for a solid line.
+    /// </summary>
+    /// <remarks>
+    /// The two formats have the same ten patterns, to the percentage:
+    /// <c>DffPropertyReader::ApplyLineAttributes</c>
+    /// (<c>filter/source/msfilter/msdffimp.cxx</c>:930-1035), which answers a number it does not
+    /// know with the system dots. Unlike the DrawingML importer it does not shorten the ink of a
+    /// line with a round or square cap.
+    /// </remarks>
+    private static string? Dash(uint dashing) => dashing switch
+    {
+        0 => null,
+        1 => "sysDash",
+        3 => "sysDashDot",
+        4 => "sysDashDotDot",
+        5 => "dot",
+        6 => "dash",
+        7 => "lgDash",
+        8 => "dashDot",
+        9 => "lgDashDot",
+        10 => "lgDashDotDot",
+        _ => "sysDot",
+    };
+
+    /// <summary>
+    /// The arrowhead at one end of a shape's line, or nothing when it has none.
+    /// </summary>
+    /// <remarks>
+    /// The width and the length of an end are the two properties numbered from it: 466 and 467 for
+    /// the start's 464, 468 and 469 for the end's 465. A shape may state arrowheads and then say it
+    /// may not have any, which is the bit that decides.
+    /// </remarks>
+    private static LineEnd LineEnd(EscherShape shape, ushort end)
+    {
+        if (!shape.Properties.Boolean(PptShapeGeometry.ArrowheadsAllowed)) return default;
+
+        string? type = shape.Properties.Value(end, 0) switch
+        {
+            1 => "triangle",
+            2 => "stealth",
+            3 => "diamond",
+            4 => "oval",
+            5 => Core.Graphics.LineEnd.BinaryOpenArrow,
+            _ => null,
+        };
+        if (type is null) return default;
+
+        ushort width = end == PptShapeGeometry.LineStartArrowhead
+            ? PptShapeGeometry.LineStartArrowWidth
+            : PptShapeGeometry.LineEndArrowWidth;
+
+        return new LineEnd(type, Size(width), Size((ushort)(width + 1)));
+
+        string Size(ushort property) => shape.Properties.Value(property, 1) switch
+        {
+            0 => "sm",
+            2 => "lg",
+            _ => "med",
+        };
     }
 
     /// <summary>
@@ -1381,8 +1457,8 @@ internal sealed class PptSlideLayout
 
     private static LineCap Cap(uint cap) => cap switch
     {
+        0 => LineCap.Round,
         1 => LineCap.Square,
-        2 => LineCap.Round,
         _ => LineCap.Butt,
     };
 
@@ -1446,7 +1522,7 @@ internal sealed class PptSlideLayout
     /// </para>
     /// </remarks>
     private DocRect Fitted(
-        EscherShape shape, PptShapeText text, DocRect local, string? preset, double? adjustment)
+        EscherShape shape, PptShapeText text, DocRect local, string? preset, Dictionary<string, double>? adjustment)
     {
         // A turned body grows the shape's width instead, which this does not model.
         if (text.Flow != VerticalText.None) return local;
@@ -1564,7 +1640,7 @@ internal sealed class PptSlideLayout
         DocRect local,
         EscherShape shape,
         string? preset,
-        double? adjustment,
+        Dictionary<string, double>? adjustment,
         AffineTransform placement)
     {
         if (text is null) return null;
@@ -1574,6 +1650,16 @@ internal sealed class PptSlideLayout
 
         DocRect rectangle = TextRectangle(shape, preset, local.Size, adjustment);
 
+        // Words are not mirrored with their shape: mirrored left to right they stay as they were and
+        // top to bottom they turn by half a turn. Both are the placement with a left-to-right mirror
+        // taken off, the text rectangle taking it instead; see PptxSlideLayout, which measured it.
+        if ((placement.A * placement.D) - (placement.B * placement.C) < 0)
+        {
+            placement = AffineTransform.Concat(
+                new AffineTransform(-1, 0, 0, 1, local.Width.Emu, 0), placement);
+            rectangle = rectangle with { X = local.Width - rectangle.X - rectangle.Width };
+        }
+
         // A body that turns its own text can never be laid out in the shape's own upright
         // rectangle: the lines run down the shape and break at its height, and the runs have to
         // travel with a matrix. This is the same construction as PptxSlideLayout.Turned and is
@@ -1582,6 +1668,17 @@ internal sealed class PptSlideLayout
         if (flow != VerticalText.None)
         {
             return Turned(body, rectangle, placement, transpose: flow == VerticalText.Clockwise);
+        }
+
+        // The scale of a turned group, taken out of the matrix for the reason the next note gives.
+        (double scaleX, double scaleY) = ShapeTransform.ScaleOf(placement);
+        if (placement is not { B: 0, C: 0 } && scaleX > 0 && scaleY > 0
+            && (Math.Abs(scaleX - 1) > 1e-6 || Math.Abs(scaleY - 1) > 1e-6))
+        {
+            placement = AffineTransform.Concat(AffineTransform.Scale(1 / scaleX, 1 / scaleY), placement);
+            rectangle = new DocRect(
+                rectangle.X * scaleX, rectangle.Y * scaleY,
+                rectangle.Width * scaleX, rectangle.Height * scaleY);
         }
 
         // Upright means "axis-aligned and not mirrored", not "the identity". A group scales its
@@ -2076,7 +2173,8 @@ internal sealed class PptSlideLayout
             return OutlineText(context.Entry, reference, context.Fields) is { } outline
                 ? outline with
                   {
-                      Extended = extended ?? outline.Extended,
+                      Extended = extended
+                          ?? _outlineExtensions.GetValueOrDefault((context.Entry.SlideId, reference)),
                       Ruler = ruler ?? outline.Ruler,
                   }
                 : null;
@@ -2125,14 +2223,8 @@ internal sealed class PptSlideLayout
     /// first of several, and no preset declares both, so offering the value under each name
     /// hands it to whichever one the definition happens to use rather than guessing.
     /// </remarks>
-    private static Dictionary<string, double>? Guides(double? adjustment)
-        => adjustment is not { } value
-            ? null
-            : new Dictionary<string, double>(StringComparer.Ordinal)
-            {
-                ["adj"] = value,
-                ["adj1"] = value,
-            };
+    private static Dictionary<string, double>? Guides(double value)
+        => new(StringComparer.Ordinal) { ["adj"] = value, ["adj1"] = value };
 
     /// <summary>
     /// The stated <c>adjustValue</c> in the units this shape's preset expects, at the size the
@@ -2143,17 +2235,33 @@ internal sealed class PptSlideLayout
     /// scale — see <see cref="PptShapeGeometry.Adjustment"/> — and a shape that grows around its
     /// own text changes its aspect ratio while it does so.
     /// </remarks>
-    private static double? Adjustment(ushort shapeType, int? stated, DocSize size)
-        => stated is { } value ? PptShapeGeometry.Adjustment(shapeType, value, size) : null;
+    private static Dictionary<string, double>? Adjustment(EscherShape shape, DocSize size)
+    {
+        if (PptShapeGeometry.BlockArrow(shape.ShapeType, Stated(0), Stated(1), Stated(2), size) is { } arrow)
+        {
+            return arrow;
+        }
+
+        return Stated(0) is { } value
+            && PptShapeGeometry.Adjustment(shape.ShapeType, value, size) is { } adjustment
+            ? Guides(adjustment)
+            : null;
+
+        int? Stated(int index)
+        {
+            ushort id = (ushort)(PptShapeGeometry.AdjustValue + index);
+            return shape.Properties.Has(id) ? shape.Properties.SignedValue(id) : null;
+        }
+    }
 
     /// <summary>
     /// The rectangle the shape's text is laid out in, turned over for the presets whose two
     /// definitions are reflections of each other.
     /// </summary>
     private static DocRect TextRectangle(
-        EscherShape shape, string? preset, DocSize size, double? adjustment)
+        EscherShape shape, string? preset, DocSize size, Dictionary<string, double>? adjustment)
     {
-        DocRect rectangle = SlidePresetGeometry.TextRectangle(preset, size, Guides(adjustment));
+        DocRect rectangle = SlidePresetGeometry.TextRectangle(preset, size, adjustment);
 
         return PptShapeGeometry.MirrorsVertically(shape.ShapeType)
             ? rectangle with { Y = size.Height - rectangle.Bottom }

@@ -207,6 +207,9 @@ public sealed class EscherInkRulesTests
         ink.Dash.ShouldBe("dash");
         ink.HeadEnd.ShouldBe(default);
         ink.TailEnd.ShouldBe(new LineEnd("triangle", "lg", "sm"));
+
+        EscherInk.Read(Table((EscherPropertyIds.LineStartArrowhead, 5)), 20, Excel)
+            .HeadEnd.Type.ShouldBe(LineEnd.BinaryOpenArrow);
     }
 
     private static EscherPropertyTable Table(params (ushort Id, uint Value)[] entries)

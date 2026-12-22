@@ -16,6 +16,7 @@ public sealed class SheetPage : IPage, IPageRenderLimits
     private readonly SheetNotePageDrawing? _notes;
     private readonly long _maxImagePixels = OfficeOperation.MaxImagePixels;
     private readonly OversizedImagePolicy _oversizedImages = OfficeOperation.OversizedImages;
+    private readonly bool _enforceTimeLimits = OfficeOperation.EnforceTimeLimits;
 
     internal SheetPage(int index, int number, SheetLayout sheet, SheetPagePlacement placement)
     {
@@ -122,7 +123,9 @@ public sealed class SheetPage : IPage, IPageRenderLimits
     public DateTime Printed { get; internal set; } = SheetPrintInstant.Now();
 
     /// <inheritdoc/>
-    public void Draw(IDrawingSink sink)
+    public void Draw(IDrawingSink sink) => OfficeOperation.DrawPage(_enforceTimeLimits, () => DrawCore(sink));
+
+    private void DrawCore(IDrawingSink sink)
     {
         if (_notes is { } notes) notes.Draw(sink, HeaderContext());
         else if (_drawing is not null)

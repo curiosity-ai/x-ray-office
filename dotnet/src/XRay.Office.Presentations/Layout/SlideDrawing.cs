@@ -565,6 +565,8 @@ public static class SlideDrawing
     /// </remarks>
     private static void DrawRun(in PlacedGlyphRun run, IDrawingSink sink)
     {
+        if (run.Highlight is { } highlight) FillBox(highlight.Box, highlight.Colour, sink);
+
         sink.DrawGlyphRun(run.Run, Paint.Solid(run.Colour));
 
         if (run.Rules is not { Count: > 0 } rules) return;
@@ -576,16 +578,19 @@ public static class SlideDrawing
             // The underline is the first rule whenever a colour of its own travels with it.
             Colour colour = i == 0 && run.UnderlineColour is { } underline ? underline : run.Colour;
 
-            sink.FillPath(
-                new GraphicsPath()
-                    .MoveTo(new DocPoint(rule.X, rule.Y))
-                    .LineTo(new DocPoint(rule.X + rule.Width, rule.Y))
-                    .LineTo(new DocPoint(rule.X + rule.Width, rule.Y + rule.Height))
-                    .LineTo(new DocPoint(rule.X, rule.Y + rule.Height))
-                    .Close(),
-                Paint.Solid(colour));
+            FillBox(rule, colour, sink);
         }
     }
+
+    private static void FillBox(DocRect box, Colour colour, IDrawingSink sink)
+        => sink.FillPath(
+            new GraphicsPath()
+                .MoveTo(new DocPoint(box.X, box.Y))
+                .LineTo(new DocPoint(box.X + box.Width, box.Y))
+                .LineTo(new DocPoint(box.X + box.Width, box.Y + box.Height))
+                .LineTo(new DocPoint(box.X, box.Y + box.Height))
+                .Close(),
+            Paint.Solid(colour));
 
     /// <summary>
     /// Draws a picture inside the shape that holds it.
@@ -628,6 +633,7 @@ public static class SlideDrawing
         try
         {
             sink.ClipPath(shape.Outline, shape.ShadedParts.Count == 0 ? shape.FillRule : FillRule.NonZero);
+            if (!picture.Turn.IsIdentity) sink.Transform(picture.Turn);
             sink.DrawImage(
                 image with { Duotone = new DuotoneRecolour(colour, colour) },
                 picture.Destination,
@@ -647,6 +653,7 @@ public static class SlideDrawing
         try
         {
             sink.ClipPath(shape.Outline, shape.ShadedParts.Count == 0 ? shape.FillRule : FillRule.NonZero);
+            if (!picture.Turn.IsIdentity) sink.Transform(picture.Turn);
 
             // The vector wins where a shape has both, which is the DrawingML `svgBlip` case and
             // nothing else; an empty decode falls back to the raster the file put there for it.

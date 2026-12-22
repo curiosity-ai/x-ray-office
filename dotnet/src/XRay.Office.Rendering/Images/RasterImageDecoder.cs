@@ -77,6 +77,20 @@ public static class RasterImageDecoder
 
         try
         {
+            if (TiffDecoder.IsTiff(encoded.Span))
+            {
+                return TiffDecoder.Decode(encoded, maxPixels) is not { } tiff
+                    ? null
+                    : new RasterImage
+                    {
+                        Width = tiff.Width,
+                        Height = tiff.Height,
+                        Pixels = tiff.Pixels,
+                        EncodedBytes = encoded,
+                        EncodedMediaType = mediaType,
+                    };
+            }
+
             using SKImage? image = FromEncoded(encoded.Span);
             if (image is null || image.Width <= 0 || image.Height <= 0) return null;
 
@@ -129,10 +143,9 @@ public static class RasterImageDecoder
     /// into a PDF claiming to be deflated RGB.
     /// </para>
     /// <para>
-    /// Only the formats Skia decodes are recognised. A TIFF or an EPS returns null here and
-    /// fails to decode, which is correct: LibreOffice reads both through codecs Skia does not
-    /// carry, and reporting a media type for a picture that will not draw would be worse than
-    /// saying nothing.
+    /// Only what this decodes is recognised: Skia's formats, and the TIFFs <see cref="TiffDecoder"/>
+    /// reads. An EPS returns null here and fails to decode, which is correct: reporting a media type
+    /// for a picture that will not draw would be worse than saying nothing.
     /// </para>
     /// </remarks>
     /// <summary>
@@ -349,6 +362,7 @@ public static class RasterImageDecoder
             return "image/gif";
         }
 
+        if (TiffDecoder.IsTiff(encoded)) return "image/tiff";
         if (encoded.Length >= 2 && encoded[0] == 'B' && encoded[1] == 'M') return "image/bmp";
         if (encoded.Length >= 12 && encoded[..4].SequenceEqual("RIFF"u8) && encoded[8..12].SequenceEqual("WEBP"u8))
         {

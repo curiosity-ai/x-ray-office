@@ -198,6 +198,25 @@ public sealed class EmfPlusDrawingTests
         sink.Strokes[0].Stroke.Paint.ShouldBeOfType<SolidPaint>().Colour.ShouldBe(new Colour(255, 0, 0));
     }
 
+    /// <summary>
+    /// A hatch is a pattern eight pixels square on the device the file was recorded on, so eighty
+    /// pixels hold ten of it, whatever a pixel is in millimetres.
+    /// </summary>
+    [Theory]
+    [InlineData(0x00, 11)]
+    [InlineData(0x03, 21)]
+    public void AHatchsLinesAreEightDevicePixelsApart(int style, int lines)
+    {
+        EmfBuilder file = new() { DevicePixels = (1600, 900), DeviceMillimetres = (564, 318) };
+        Recorder sink = Draw(file.Plus(new EmfPlusBuilder()
+            .Header()
+            .HatchBrush(1, style, Red, Blue)
+            .FillRectsWithBrush(1, (0, 0, 80, 80))
+            .End()));
+
+        sink.Strokes.Count.ShouldBeInRange(lines - 1, lines + 1);
+    }
+
     [Fact]
     public void APercentageHatchIsBlendedRatherThanStroked()
     {

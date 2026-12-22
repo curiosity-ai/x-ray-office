@@ -52,6 +52,9 @@ public static class RasterOperations
     /// <summary>Fill with white.</summary>
     public const uint Whiteness = 0x00FF0062;
 
+    /// <summary>Fill with the selected brush.</summary>
+    public const uint PatternCopy = 0x00F00021;
+
     /// <summary>Leave the destination alone.</summary>
     public const uint DestinationCopy = 0x00AA0029;
 

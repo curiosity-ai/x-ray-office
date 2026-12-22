@@ -111,8 +111,32 @@ internal static class PptShapeGeometry
     /// <summary>How lines are joined; the property's own default is a mitre.</summary>
     public const ushort LineJoin = 470;
 
-    /// <summary>How lines are ended.</summary>
+    /// <summary>How opaque the line is, 16.16 fixed point.</summary>
+    public const ushort LineOpacity = 449;
+
+    /// <summary>How lines are ended: round, square or flat, as nought to two.</summary>
     public const ushort LineEndCap = 471;
+
+    /// <summary>The cap of a line that states none.</summary>
+    public const uint FlatCap = 2;
+
+    /// <summary>Which of ten dash patterns a line has, nought being solid.</summary>
+    public const ushort LineDashing = 462;
+
+    /// <summary>The marker at a line's start; its width and its length are 466 and 467.</summary>
+    public const ushort LineStartArrowhead = 464;
+
+    /// <summary>The marker at a line's end; its width and its length are 468 and 469.</summary>
+    public const ushort LineEndArrowhead = 465;
+
+    /// <summary>How wide the marker at a line's start is.</summary>
+    public const ushort LineStartArrowWidth = 466;
+
+    /// <summary>How wide the marker at a line's end is.</summary>
+    public const ushort LineEndArrowWidth = 468;
+
+    /// <summary>Whether the shape's line may have arrowheads at all: a bit of the line's flags.</summary>
+    public const ushort ArrowheadsAllowed = 507;
 
     /// <summary>A solid fill, which is the only kind resolved.</summary>
     public const uint SolidFill = 0;
@@ -449,6 +473,91 @@ internal static class PptShapeGeometry
         return AdjustmentInViewBox(shapeType)
             ? (double)value * DrawingMlViewBox / AdjustmentViewBox
             : null;
+    }
+
+    /// <summary>
+    /// A block arrow's guides, from the positions a binary shape states, or null for another type.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The two vocabularies draw the same arrows and measure them differently. Escher states
+    /// <em>positions</em> in a 21600-unit box: where the head begins along the arrow, and how far
+    /// the shaft lies inside the box across it. DrawingML states <em>sizes</em>: the shaft's
+    /// thickness as a fraction of the box and the head's length as one of the shape's shorter side.
+    /// So a value left out has to be converted as well: an unstated head is a quarter of the arrow's
+    /// length in the one and half its thickness in the other, which is the same arrow only in a box
+    /// twice as long as it is wide.
+    /// </para>
+    /// <para>
+    /// A curved arrow states where the head begins across the arrow, where the shaft ends inside the
+    /// head and where the head begins along the arrow, the head and the shaft having one middle
+    /// line; DrawingML's three are all fractions of the shorter side.
+    /// </para>
+    /// <para>
+    /// The definitions, with the values a shape has when it states none, are the <c>mso_sptArrow*</c>,
+    /// <c>mso_sptHomePlate*</c> and <c>mso_sptCurved*</c> tables of
+    /// <c>svx/source/customshapes/EnhancedCustomShapeGeometry.cxx</c>.
+    /// </para>
+    /// </remarks>
+    /// <param name="shapeType">The <c>msofbtSp</c> record's instance.</param>
+    /// <param name="first">The first stated value, in 21600ths, or null.</param>
+    /// <param name="second">The second stated value, or null.</param>
+    /// <param name="third">The third stated value, or null.</param>
+    /// <param name="size">The shape's extent.</param>
+    public static Dictionary<string, double>? BlockArrow(
+        ushort shapeType, int? first, int? second, int? third, DocSize size)
+    {
+        double shortest = Math.Min(size.Width.Emu, size.Height.Emu);
+        if (shortest <= 0) return null;
+
+        double wide = size.Width.Emu / shortest;
+        double tall = size.Height.Emu / shortest;
+
+        return shapeType switch
+        {
+            // The right, striped and notched arrows, and the down arrow, measured to the far edge.
+            13 or 93 or 94 => Straight(AdjustmentViewBox - (first ?? 16200), second ?? 5400, wide),
+            67 => Straight(AdjustmentViewBox - (first ?? 16200), second ?? 5400, tall),
+
+            // The left, the up and the two double arrows, measured from the near one. Only the
+            // vertical double arrow states the shaft first.
+            66 => Straight(first ?? 5400, second ?? 5400, wide),
+            68 => Straight(first ?? 5400, second ?? 5400, tall),
+            69 => Straight(first ?? 4300, second ?? 5400, wide),
+            70 => Straight(second ?? 4300, first ?? 5400, tall),
+
+            // The pentagon and the chevron have no shaft.
+            15 or 55 => Named(("adj", Guide(AdjustmentViewBox - (first ?? 16200), wide))),
+
+            102 => Curved(AdjustmentViewBox - (third ?? 14400), tall, wide),
+            103 => Curved(third ?? 7200, tall, wide),
+            104 => Curved(third ?? 7200, wide, tall),
+            105 => Curved(AdjustmentViewBox - (third ?? 14400), wide, tall),
+            _ => null,
+        };
+
+        static Dictionary<string, double> Straight(double head, double inset, double along) => Named(
+            ("adj1", Guide(AdjustmentViewBox - (2 * inset), 1)),
+            ("adj2", Guide(head, along)));
+
+        Dictionary<string, double> Curved(double head, double across, double along)
+        {
+            double from = first ?? 12960;
+            return Named(
+                ("adj1", Guide((2.0 * (second ?? 19440)) - from - AdjustmentViewBox, across)),
+                ("adj2", Guide(AdjustmentViewBox - from, across)),
+                ("adj3", Guide(head, along)));
+        }
+
+        static Dictionary<string, double> Named(params ReadOnlySpan<(string Name, double Value)> guides)
+        {
+            Dictionary<string, double> named = new(StringComparer.Ordinal);
+            foreach ((string name, double value) in guides) named[name] = value;
+            return named;
+        }
+
+        static double Guide(double units, double ratio)
+            => Math.Max(units, 0) * DrawingMlViewBox / AdjustmentViewBox * ratio;
     }
 
     /// <summary>Whether a shape of this type is filled when it does not say.</summary>

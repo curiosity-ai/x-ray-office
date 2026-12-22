@@ -132,75 +132,97 @@ internal static class PptCustomGeometry
     }
 
     /// <summary>
-    /// Runs the segment program.
+    /// Runs the segment program, or returns null for one that draws arcs.
     /// </summary>
     /// <remarks>
-    /// The opcodes that matter, from <c>msdffimp.cxx:2278-2400</c>: <c>0x4000</c> starts a
-    /// sub-path at the next point, <c>0x6000</c> closes it, <c>0x8000</c> ends the program, and
-    /// anything else is a run whose low twelve bits are the count — <c>0x2000</c> and above are
-    /// cubic segments of three points each, everything below is a line of one. A word the reader
-    /// does not know consumes nothing, which leaves the path short rather than reading the vertex
-    /// array off its end.
+    /// <para>
+    /// The top three bits of a word are the command and the low thirteen a count, where nought
+    /// means one (<c>filter/source/msfilter/msdffimp.cxx</c>:2283-2372): lines of one point each,
+    /// curves of three, a move, a close, an end, and an escape whose next five bits say which. Only
+    /// the arcs among the escapes draw; the rest, which PowerPoint writes between the segments of
+    /// nearly every curve somebody drew by hand, tell an editor how a vertex behaves and take no
+    /// points.
+    /// </para>
+    /// <para>
+    /// <strong>A subpath nothing closes stays open</strong>, unless it ends where it started
+    /// (<c>EnhancedCustomShape2d::CreateSubPath</c>). A fill closes it without being told to, so the
+    /// close matters to the stroke alone, and there it is a line across the shape that is not in
+    /// the file.
+    /// </para>
     /// </remarks>
-    private static GraphicsPath Run(
+    private static GraphicsPath? Run(
         ReadOnlySpan<byte> program, int steps, ReadOnlySpan<DocPoint> at)
     {
         int count = at.Length;
         GraphicsPath path = new();
         int point = 0;
-        bool started = false;
+
+        // Where the subpath being drawn began, or below nought when there is none.
+        int first = -1;
 
         for (int step = 0; step < steps; step++)
         {
             ushort word = DffRecordBuffer.ReadUInt16(program[(step * 2)..]);
+            int command = word >> 13;
+            int repeats = Math.Max(word & 0x1FFF, 1);
 
-            if (word == 0x8000) break;
+            if (command == EndCommand) break;
 
-            if (word == 0x4000)
+            switch (command)
             {
-                if (point >= count) break;
-                if (started) path.Close();
-                path.MoveTo(at[point++]);
-                started = true;
-                continue;
-            }
+                case LineCommand or CurveCommand:
+                    if (first < 0)
+                    {
+                        if (point >= count) break;
+                        first = point;
+                        path.MoveTo(at[point++]);
+                        repeats--;
+                    }
 
-            if (word == 0x6000)
-            {
-                if (started) path.Close();
-                started = false;
-                continue;
-            }
+                    int takes = command == CurveCommand ? 3 : 1;
+                    for (; repeats > 0 && point + takes <= count; repeats--, point += takes)
+                    {
+                        if (command == CurveCommand) path.CubicTo(at[point], at[point + 1], at[point + 2]);
+                        else path.LineTo(at[point]);
+                    }
 
-            int repeats = Math.Max(word & 0x0FFF, 1);
-            bool cubic = (word & 0xF000) == 0x2000;
+                    break;
 
-            for (int i = 0; i < repeats; i++)
-            {
-                if (!started)
-                {
-                    if (point >= count) break;
+                case MoveCommand:
+                    CloseIfBackAtStart(path, at, first, point);
+                    if (point >= count) return path;
+                    first = point;
                     path.MoveTo(at[point++]);
-                    started = true;
-                    continue;
-                }
+                    break;
 
-                if (cubic)
-                {
-                    if (point + 3 > count) break;
-                    path.CubicTo(at[point], at[point + 1], at[point + 2]);
-                    point += 3;
-                }
-                else
-                {
-                    if (point >= count) break;
-                    path.LineTo(at[point++]);
-                }
+                case CloseCommand:
+                    if (first >= 0) path.Close();
+                    first = -1;
+                    break;
+
+                case EscapeCommand when ((word >> 8) & 0x1F) is >= 1 and <= 8:
+                    return null;
+
+                default:
+                    break;
             }
         }
 
-        if (started) path.Close();
+        CloseIfBackAtStart(path, at, first, point);
         return path;
+    }
+
+    private const int LineCommand = 0;
+    private const int CurveCommand = 1;
+    private const int MoveCommand = 2;
+    private const int CloseCommand = 3;
+    private const int EndCommand = 4;
+    private const int EscapeCommand = 5;
+
+    /// <summary>Closes a subpath whose last vertex is its first one again, so its corner is joined.</summary>
+    private static void CloseIfBackAtStart(GraphicsPath path, ReadOnlySpan<DocPoint> at, int first, int next)
+    {
+        if (first >= 0 && next - first > 2 && at[next - 1] == at[first]) path.Close();
     }
 
     /// <summary>A shape stating vertices and no program is a closed polygon through them.</summary>
