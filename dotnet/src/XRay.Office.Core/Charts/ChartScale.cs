@@ -175,12 +175,18 @@ public static class ChartScale
     /// <see cref="ChartLayout"/> derives it from the axis' length once it has measured a label;
     /// a caller with no geometry passes nothing and gets ten, which is LibreOffice's first pass.
     /// </param>
+    /// <param name="expandAtBorder">
+    /// Whether the axis grows by one interval when a value would sit on its end,
+    /// <c>isExpandIfValuesCloseToBorder</c>. False for a radar chart, whose best score is meant to
+    /// reach the outer ring (<c>NetChart.cxx:78-81</c>).
+    /// </param>
     public static ChartScaleResult Resolve(
         ChartScaleRequest request,
         double? dataMinimum,
         double? dataMaximum,
         bool expandToZero = true,
-        int maximumIntervals = MaximumAutoIntervalCount)
+        int maximumIntervals = MaximumAutoIntervalCount,
+        bool expandAtBorder = true)
     {
         int automaticIntervals = Math.Clamp(
             maximumIntervals, MinimumAutoIntervalCount, MaximumAutoIntervalCount);
@@ -326,7 +332,7 @@ public static class ChartScale
             if (autoMinimum)
             {
                 axisMinimum = FloorAt(axisMinimum, baseValue, distance);
-                if (axisMinimum != 0.0
+                if (expandAtBorder && axisMinimum != 0.0
                     && (axisMaximum - sourceMinimum) / (axisMaximum - axisMinimum) > 20.0 / 21.0)
                 {
                     axisMinimum -= distance;
@@ -336,7 +342,7 @@ public static class ChartScale
             if (autoMaximum)
             {
                 axisMaximum = CeilingAt(axisMaximum, baseValue, distance);
-                if (axisMaximum != 0.0
+                if (expandAtBorder && axisMaximum != 0.0
                     && (sourceMaximum - axisMinimum) / (axisMaximum - axisMinimum) > 20.0 / 21.0)
                 {
                     axisMaximum += distance;

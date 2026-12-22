@@ -139,6 +139,40 @@ public sealed record ChartTrendline
     /// <summary>The curve's width; zero is a hairline.</summary>
     public Length LineWidth { get; init; }
 
+    /// <summary>Alternating ink and gap lengths, or null for a solid line.</summary>
+    /// <remarks>
+    /// Excel draws every trendline it adds dotted, so a chart that states one and is drawn solid
+    /// shows the trend as if it were another series.
+    /// </remarks>
+    public IReadOnlyList<Length>? DashPattern { get; init; }
+
+    /// <summary>How the line's ends, and each of its dashes, are drawn.</summary>
+    public LineCap LineCap { get; init; }
+
+    /// <summary>Whether the legend lists the curve.</summary>
+    public bool InLegend { get; init; } = true;
+
+    /// <summary>What the legend calls the curve: its own name, or what it is and of what.</summary>
+    /// <param name="series">The name of the series it was fitted to.</param>
+    /// <remarks><c>RegressionCurveHelper::getUINameForRegressionCurve</c>.</remarks>
+    internal string NameFor(string series)
+    {
+        if (Name is { Length: > 0 } own) return own;
+
+        string kind = Kind switch
+        {
+            ChartTrendlineKind.Polynomial => "Polynomial",
+            ChartTrendlineKind.Exponential => "Exponential",
+            ChartTrendlineKind.Logarithmic => "Logarithmic",
+            ChartTrendlineKind.Power => "Power",
+            ChartTrendlineKind.MovingAverage => "Moving average",
+            ChartTrendlineKind.Mean => "Mean",
+            _ => "Linear",
+        };
+
+        return $"{kind} ({series})";
+    }
+
     /// <summary>
     /// Where the equation goes in the chart's own space, or null to place it at the curve.
     /// </summary>
