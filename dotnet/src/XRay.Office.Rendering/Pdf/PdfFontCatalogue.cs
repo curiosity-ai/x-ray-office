@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using XRay.Office.Core.Graphics;
 using XRay.Office.Text.Fonts;
+using XRay.Office.Text.Shaping;
 
 namespace XRay.Office.Rendering.Pdf;
 
@@ -247,7 +248,8 @@ internal sealed class PdfFontCatalogue(IPdfFontProvider provider, bool embed, Pd
         if (string.IsNullOrEmpty(text)) return;
         if (subset.Text.ContainsKey(code)) return;
 
-        subset.Text[code] = text;
+        // A non-breaking hyphen is drawn as an ordinary one, and a search looks for that.
+        subset.Text[code] = text.Replace(ShapingControls.NonBreakingHyphen, '-');
     }
 
     /// <summary>

@@ -175,7 +175,7 @@ public abstract class ZipPackageBase : IPackage
         try
         {
             OfficeOperation.ThrowIfCancelled();
-            using Stream s = entry.Open();
+            using Stream s = ZipEntryStream.Open(entry);
             byte[] buffer = new byte[Math.Min(maxBytes, Math.Max(1, entry.Length))];
             int total = 0;
             while (total < buffer.Length)
@@ -268,7 +268,7 @@ public abstract class ZipPackageBase : IPackage
 
         try
         {
-            return entry.Open();
+            return ZipEntryStream.Open(entry);
         }
         catch (InvalidDataException ex)
         {

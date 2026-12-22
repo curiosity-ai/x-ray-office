@@ -73,6 +73,21 @@ public static class ShapingControls
         => character == '\u0009' || IsRemovedBeforeShaping(character);
 
     /// <summary>
+    /// The character a non-breaking hyphen is drawn as: an ordinary one, in the text's own face.
+    /// </summary>
+    /// <remarks>
+    /// Few text faces have U+2011, so shaping it as itself fetches one glyph from another face and puts a
+    /// character in the PDF that a search for <c>A340-500</c> does not find. Writer lays it out as a
+    /// <c>SwBlankPortion('-')</c> (<c>itrform2.cxx</c>); Calc and Impress draw the same glyph but keep
+    /// U+2011 in the PDF text, and there this library differs on purpose. Only the glyph changes: the text
+    /// keeps U+2011, which is what stops a line from breaking after it.
+    /// </remarks>
+    public static int Drawn(int codePoint) => codePoint == NonBreakingHyphen ? '-' : codePoint;
+
+    /// <summary>U+2011.</summary>
+    public const char NonBreakingHyphen = '\u2011';
+
+    /// <summary>
     /// Where the next character a shaper may be given is, at or after a position.
     /// </summary>
     /// <param name="text">The text being shaped.</param>
