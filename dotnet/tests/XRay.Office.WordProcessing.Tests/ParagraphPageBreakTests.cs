@@ -78,6 +78,39 @@ public sealed class ParagraphPageBreakTests
         second.Format.SpaceAfter.Points.ShouldBe(20);
     }
 
+    /// <summary>
+    /// So has the paragraph after a trailing break, and a section's first one opened by a break, in either mode.
+    /// </summary>
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void NothingAfterATrailingOrOpeningBreakHasSpaceAbove(int mode)
+    {
+        foreach (string body in new[]
+                 {
+                     P(R("alpha") + Break) + P("beta", """<w:pStyle w:val="S"/>"""),
+                     P(Break + R("beta"), """<w:pStyle w:val="S"/>"""),
+                 })
+        {
+            WordProcessingPages pages = MiniDocx.Layout(body, Styles, Mode(mode));
+
+            pages.Pages.Count.ShouldBe(2);
+            pages.Pages[1].Lines[0].Top.Points.ShouldBe(0, 0.1);
+        }
+    }
+
+    /// <summary>A leading break elsewhere keeps the space before compatibility mode 15.</summary>
+    [Fact]
+    public void ALeadingBreakKeepsTheSpaceInAnOlderMode()
+        => MiniDocx.Layout(P("zero") + P(Break + R("beta"), """<w:pStyle w:val="S"/>"""), Styles, Mode(12))
+            .Pages[1].Lines[0].Top.Points.ShouldBe(20, 0.1);
+
+    private static string Mode(int mode)
+        => $"""
+            <w:compat><w:compatSetting w:name="compatibilityMode"
+            w:uri="http://schemas.microsoft.com/office/word" w:val="{mode}"/></w:compat>
+            """;
+
     [Fact]
     public void TheSecondPartOfAListItemIsNotNumbered()
     {

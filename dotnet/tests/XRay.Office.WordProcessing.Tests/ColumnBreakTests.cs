@@ -73,6 +73,28 @@ public sealed class ColumnBreakTests
         page.Lines[^1].Top.ShouldBeGreaterThan(page.Lines[3].Top);
     }
 
+    /// <summary>
+    /// A section's first paragraph opened by a column break: its 40 pt above and 10 below put the text at 40
+    /// in the second column, and at 70 before compatibility mode 15.
+    /// </summary>
+    [Theory]
+    [InlineData(15, 40)]
+    [InlineData(12, 70)]
+    public void AnOpeningBreakKeepsTheSpaceAbove(int mode, int expected)
+    {
+        WordProcessingPages pages = MiniDocx.Layout(
+            P(Break + R("beta"), """<w:spacing w:before="800" w:after="200"/>"""),
+            settings: $"""
+                       <w:compat><w:compatSetting w:name="compatibilityMode"
+                       w:uri="http://schemas.microsoft.com/office/word" w:val="{mode}"/></w:compat>
+                       """,
+            sectionProperties: TwoColumns);
+
+        PlacedLine beta = pages.Pages[0].Lines[^1];
+        beta.Column.ShouldBe(1);
+        beta.Top.Points.ShouldBe(expected, 0.1);
+    }
+
     private static List<string> Places(string body, string section)
     {
         WordProcessingPages pages = MiniDocx.Layout(body, sectionProperties: section);

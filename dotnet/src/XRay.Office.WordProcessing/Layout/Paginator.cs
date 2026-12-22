@@ -1736,7 +1736,7 @@ public sealed class Paginator
                 (startsColumn && column > 0)
                 || column == 0
                 && (pages.Count == 0
-                    || (paragraph.Format.StartsNewPage && !_options.CollapsesUpperAtPageTop)
+                    || ((paragraph.Format.StartsNewPage || startsColumn) && !_options.CollapsesUpperAtPageTop)
                     || (pageIsSectionFirst
                         && geometry.Break is not (SectionBreak.Continuous or SectionBreak.NewColumn)));
 

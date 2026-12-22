@@ -373,6 +373,8 @@ public sealed partial class DocxLayoutSource
         _pendingBelowTarget = -1;
         _indexFieldDepth = 0;
         _sectionLeftMargins = LeftMargins(body);
+        _sectionsInColumns = [.. body.Descendants(Word.Name("sectPr"))
+            .Select(section => DocxPageGeometry.ColumnCount(Word.Child(section, "cols")) > 1)];
         _sectionGrids = SectionGrids(body);
         _textWidth = TextWidthOf(body);
 
@@ -1265,6 +1267,10 @@ public sealed partial class DocxLayoutSource
         if (carriesPageBreak) cuts.RemoveAt(cuts.Count - 1);
 
         bool startsPage = breaksPage;
+
+        // The paragraph after a trailing page break has no space above whatever the compatibility mode.
+        if (breaksPage) format = format with { SpaceBefore = Length.Zero };
+
         bool startsColumn = false;
         if (cuts.Count > 0 && cuts[0].At == 0 && !opensSection)
         {
@@ -1372,6 +1378,14 @@ public sealed partial class DocxLayoutSource
                 ? ListFormatting(properties, unlisted, mark, markFace ?? textFace)
                 : (null, unlisted with { SpaceBefore = Length.Zero, FirstLineIndent = Length.Zero });
 
+            if (cut.At == 0)
+            {
+                ownFormat = ownFormat with
+                {
+                    SpaceBefore = cut.IsColumn ? AboveLeadingColumnBreak(ownFormat) : Length.Zero,
+                };
+            }
+
             PageParagraph part = Cut(read, cut.At, end, isLast) with
             {
                 Label = ownLabel,
@@ -1411,6 +1425,33 @@ public sealed partial class DocxLayoutSource
             WidthPerCent = mark.WidthPerCent,
         };
     }
+
+    /// <summary>
+    /// The space above a section's first paragraph when a column break opens it.
+    /// </summary>
+    /// <remarks>
+    /// In the second column LibreOffice puts the paragraph's own space above on top of what any other
+    /// paragraph gets there: nothing at <c>compatibilityMode</c> 15, and before it what exceeds the space
+    /// after the empty line in front of it. In a section of one column there is no such addition. Read off
+    /// 26.8.4.1 at spacings of 10, 40 and 50 pt in both modes.
+    /// <para>
+    /// The empty line's space after is added because the paginator takes it off again.
+    /// </para>
+    /// </remarks>
+    private Length AboveLeadingColumnBreak(ParagraphFormat format)
+    {
+        bool inColumns = _sectionIndex < _sectionsInColumns.Count && _sectionsInColumns[_sectionIndex];
+        if (!inColumns) return format.SpaceBefore;
+
+        Length excess = _compatibilityMode < 15 && format.SpaceBefore > format.SpaceAfter
+            ? format.SpaceBefore - format.SpaceAfter
+            : Length.Zero;
+
+        return format.SpaceBefore + excess + format.SpaceAfter;
+    }
+
+    /// <summary>Whether each section of the body has more than one column, in order.</summary>
+    private List<bool> _sectionsInColumns = [];
 
     /// <summary>What a paragraph's breaks cut off it, waiting for <see cref="Walk{T}"/> to add after it.</summary>
     private List<PageParagraph> _brokenOff = [];
