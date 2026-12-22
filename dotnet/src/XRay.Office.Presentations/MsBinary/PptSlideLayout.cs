@@ -985,10 +985,7 @@ internal sealed class PptSlideLayout
         // The stated value is kept rather than the converted one because the conversion is not
         // always a constant: a trapezoid's inset is a fraction of the shape's *width* here and a
         // fraction of its shortest side there, so the answer moves when the shape is refitted.
-        int? stated = shape.Properties.Has(PptShapeGeometry.AdjustValue)
-            ? shape.Properties.SignedValue(PptShapeGeometry.AdjustValue)
-            : null;
-        double? adjustment = Adjustment(shape.ShapeType, stated, local.Size);
+        Dictionary<string, double>? adjustment = Adjustment(shape, local.Size);
 
         // The shape resizes itself around its own text before anything else is measured against
         // it: the fill, the outline, the picture and the text all sit in the *fitted* rectangle.
@@ -996,7 +993,7 @@ internal sealed class PptSlideLayout
         if (text is not null)
         {
             local = Fitted(shape, text, local, preset, adjustment);
-            adjustment = Adjustment(shape.ShapeType, stated, local.Size);
+            adjustment = Adjustment(shape, local.Size);
         }
 
         AffineTransform placement = Placement(local, rotation, shape, space);
@@ -1025,7 +1022,7 @@ internal sealed class PptSlideLayout
             : null;
 
         CustomShapeGeometry.Geometry resolved = own is null
-            ? Mirrored(SlidePresetGeometry.Of(preset, local.Size, Guides(adjustment)), shape, local.Size)
+            ? Mirrored(SlidePresetGeometry.Of(preset, local.Size, adjustment), shape, local.Size)
             : new CustomShapeGeometry.Geometry(
                 own, new DocRect(Length.Zero, Length.Zero, local.Size.Width, local.Size.Height));
 
@@ -1525,7 +1522,7 @@ internal sealed class PptSlideLayout
     /// </para>
     /// </remarks>
     private DocRect Fitted(
-        EscherShape shape, PptShapeText text, DocRect local, string? preset, double? adjustment)
+        EscherShape shape, PptShapeText text, DocRect local, string? preset, Dictionary<string, double>? adjustment)
     {
         // A turned body grows the shape's width instead, which this does not model.
         if (text.Flow != VerticalText.None) return local;
@@ -1643,7 +1640,7 @@ internal sealed class PptSlideLayout
         DocRect local,
         EscherShape shape,
         string? preset,
-        double? adjustment,
+        Dictionary<string, double>? adjustment,
         AffineTransform placement)
     {
         if (text is null) return null;
@@ -2226,14 +2223,8 @@ internal sealed class PptSlideLayout
     /// first of several, and no preset declares both, so offering the value under each name
     /// hands it to whichever one the definition happens to use rather than guessing.
     /// </remarks>
-    private static Dictionary<string, double>? Guides(double? adjustment)
-        => adjustment is not { } value
-            ? null
-            : new Dictionary<string, double>(StringComparer.Ordinal)
-            {
-                ["adj"] = value,
-                ["adj1"] = value,
-            };
+    private static Dictionary<string, double>? Guides(double value)
+        => new(StringComparer.Ordinal) { ["adj"] = value, ["adj1"] = value };
 
     /// <summary>
     /// The stated <c>adjustValue</c> in the units this shape's preset expects, at the size the
@@ -2244,17 +2235,33 @@ internal sealed class PptSlideLayout
     /// scale — see <see cref="PptShapeGeometry.Adjustment"/> — and a shape that grows around its
     /// own text changes its aspect ratio while it does so.
     /// </remarks>
-    private static double? Adjustment(ushort shapeType, int? stated, DocSize size)
-        => stated is { } value ? PptShapeGeometry.Adjustment(shapeType, value, size) : null;
+    private static Dictionary<string, double>? Adjustment(EscherShape shape, DocSize size)
+    {
+        if (PptShapeGeometry.BlockArrow(shape.ShapeType, Stated(0), Stated(1), Stated(2), size) is { } arrow)
+        {
+            return arrow;
+        }
+
+        return Stated(0) is { } value
+            && PptShapeGeometry.Adjustment(shape.ShapeType, value, size) is { } adjustment
+            ? Guides(adjustment)
+            : null;
+
+        int? Stated(int index)
+        {
+            ushort id = (ushort)(PptShapeGeometry.AdjustValue + index);
+            return shape.Properties.Has(id) ? shape.Properties.SignedValue(id) : null;
+        }
+    }
 
     /// <summary>
     /// The rectangle the shape's text is laid out in, turned over for the presets whose two
     /// definitions are reflections of each other.
     /// </summary>
     private static DocRect TextRectangle(
-        EscherShape shape, string? preset, DocSize size, double? adjustment)
+        EscherShape shape, string? preset, DocSize size, Dictionary<string, double>? adjustment)
     {
-        DocRect rectangle = SlidePresetGeometry.TextRectangle(preset, size, Guides(adjustment));
+        DocRect rectangle = SlidePresetGeometry.TextRectangle(preset, size, adjustment);
 
         return PptShapeGeometry.MirrorsVertically(shape.ShapeType)
             ? rectangle with { Y = size.Height - rectangle.Bottom }
