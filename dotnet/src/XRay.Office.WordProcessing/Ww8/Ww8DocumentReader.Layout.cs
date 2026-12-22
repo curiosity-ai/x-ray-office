@@ -209,6 +209,16 @@ public sealed partial class Ww8DocumentReader
         public int WidthPerCent { get; init; } = 100;
 
         /// <summary>
+        /// The font of the paragraph's style, which the empty line behind a break that ends the paragraph
+        /// is as tall as.
+        /// </summary>
+        /// <remarks>
+        /// Not the mark's: measured on 26.8.4.1, which keeps the mark's formatting of a DOCX or an RTF
+        /// and not of a DOC. Null family for the document's default.
+        /// </remarks>
+        public (string? FamilyName, Length Size, int Weight, bool IsItalic) StyleFont { get; init; }
+
+        /// <summary>
         /// The text frame this paragraph asks to be part of, empty when it asks for none.
         /// </summary>
         /// <remarks>
@@ -1495,6 +1505,7 @@ public sealed partial class Ww8DocumentReader
             AutoKerning = character.AutoKerning ?? false,
             Tracking = TrackingOf(character),
             WidthPerCent = ScaleOf(character),
+            StyleFont = StyleFontAt(markPosition),
 
             // `Read_UsePgsuSettings` (`ww8par6.cxx`:5420-5431): a stated sprm in a table turns the grid off
             // whatever it says; unstated, `RES_PARATR_SNAPTOGRID`'s default is on.
@@ -1513,6 +1524,15 @@ public sealed partial class Ww8DocumentReader
             TextFrame = ResolveTextFrame(markPosition),
             DropCap = ResolveDropCap(markPosition),
         };
+    }
+
+    /// <summary>The font a paragraph's style sets, without any formatting of its text's own.</summary>
+    private (string? FamilyName, Length Size, int Weight, bool IsItalic) StyleFontAt(int position)
+    {
+        Ww8LayoutFormat style = CharacterStyleFormat(position);
+
+        return (style.FontIndex is { } index ? Fonts.Name(index) : null, SizeOf(style),
+                style.IsBold == true ? 700 : 400, style.IsItalic == true);
     }
 
     /// <summary>

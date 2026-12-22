@@ -1346,6 +1346,7 @@ public sealed partial class DocxLayoutSource
             // paragraph set end to end in one scaled style carries no runs at all.
             WidthPerCent = text.WidthPerCent,
             Runs = runs,
+            EndOfText = new FormattedRun(0, 0, markFace ?? textFace, mark.Size, Item: mark.FontItem),
             Fields = walker.Fields,
             Notes = NotesOf(walker.Notes),
             Frames = FramesOf(

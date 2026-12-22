@@ -282,6 +282,15 @@ public sealed record PageParagraph : PageBlock
     public IReadOnlyList<PageRun> Runs { get; init; } = [];
 
     /// <summary>
+    /// The font of the empty line a break at the very end leaves, or null for the paragraph's own.
+    /// </summary>
+    /// <remarks>
+    /// OOXML's <c>w:pPr/w:rPr</c>. Only its face and size are used, and only by that line: an empty paragraph
+    /// has them as its <see cref="Face"/> and <see cref="EmSize"/> already.
+    /// </remarks>
+    public FormattedRun? EndOfText { get; init; }
+
+    /// <summary>
     /// Named places in the paragraph — bookmarks — and the character offset each sits at.
     /// </summary>
     /// <remarks>
@@ -750,6 +759,18 @@ public sealed record PageParagraph : PageBlock
             runs.Add(new FormattedRun(
                 0, Text.Length, Face, EmSize, Shaping,
                 Tracking: Tracking, WidthPerCent: WidthPerCent, Item: Item));
+        }
+
+        // The empty line behind a closing break is as tall as what ends the paragraph, not as its text:
+        // Writer has closed every character attribute by then, so the paragraph's own font is left, or
+        // the mark's where the document states one. A heading at 26 pt that ends in a break and an 8 pt mark
+        // is a common way to leave a small gap.
+        if (Text.EndsWith('\u2028'))
+        {
+            runs.Add((EndOfText ?? new FormattedRun(0, 0, Face, EmSize, Item: Item)) with
+            {
+                Start = Text.Length, Length = 0,
+            });
         }
 
         // A paragraph on a page's text grid does not take Word's 127 % East Asian line height:

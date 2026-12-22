@@ -1236,6 +1236,7 @@ public sealed partial class OdtLayoutSource
             Format = format,
             Label = label,
             EmSize = text.Size,
+            EndOfText = MarkOf(element, styleName),
             Language = text.Language,
             WidthPerCent = text.WidthPerCent,
             Shaping = new ShapingOptions(
@@ -1258,6 +1259,22 @@ public sealed partial class OdtLayoutSource
                 drop.StyleName is { Length: > 0 } dropStyle ? DropStyle(styleName, dropStyle) : null,
                 DropCapPunctuationRule)
             : read;
+    }
+
+    /// <summary>
+    /// The font of the paragraph's mark, from <c>loext:marker-style-name</c>, or null when it is the
+    /// paragraph's own.
+    /// </summary>
+    private FormattedRun? MarkOf(XElement paragraph, string? paragraphStyle)
+    {
+        if (paragraph.Attribute(XName.Get("marker-style-name", OdfNamespaces.LoExt))?.Value is not { Length: > 0 } name)
+            return null;
+
+        OdfTextStyle style = Resolve(
+            [new OdfStyleReference(paragraphStyle, OdfStyleFamily.Paragraph),
+             new OdfStyleReference(name, OdfStyleFamily.Text)]);
+
+        return Face(style) is { } face ? new FormattedRun(0, 0, face, style.Size) : null;
     }
 
     /// <summary>The width paragraphs are broken at, which a drop cap's line count is decided at.</summary>
