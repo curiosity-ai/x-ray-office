@@ -995,10 +995,17 @@ internal sealed partial class PptxSlideLayout
         AffineTransform placement =
             ShapeTransform.Place(local, turn, flipHorizontal, flipVertical, space);
 
-        // The same placement without the mirror, which is what the shape's *text* travels with.
-        // See Text() for why the two differ.
-        AffineTransform upright = flipHorizontal || flipVertical
-            ? ShapeTransform.Place(local, turn, flipHorizontal: false, flipVertical: false, space)
+        // The same placement without the mirror, which is what the shape's *text* travels with:
+        // a mirrored shape's words still read. One mirrored left to right keeps its text as it
+        // was and one mirrored top to bottom turns it by half a turn, and those are one rule: the
+        // placement with a left-to-right mirror taken off, which leaves the half turn of the
+        // other behind. Undone whenever the whole placement mirrors, so a flipped group's
+        // children follow it. Measured against 26.8.4.1 over the flips, five angles and the same
+        // flips stated on a group.
+        bool mirrored = (placement.A * placement.D) - (placement.B * placement.C) < 0;
+        AffineTransform upright = mirrored
+            ? AffineTransform.Concat(
+                new AffineTransform(-1, 0, 0, 1, local.Width.Emu, 0), placement)
             : placement;
 
         // What a parent group's child coordinate space multiplies this shape's own units by;
@@ -1092,7 +1099,7 @@ internal sealed partial class PptxSlideLayout
                 ShapeTransform.Scaled(
                     Mirrored(
                         TextRectangle(shape, local, own, preset, adjustment),
-                        local.Size, flipHorizontal, flipVertical),
+                        local.Size, mirrored),
                     scaleX,
                     scaleY),
                 ShapeTransform.WithoutScale(upright, scaleX, scaleY),
@@ -1287,23 +1294,19 @@ internal sealed partial class PptxSlideLayout
     }
 
     /// <summary>
-    /// A text rectangle reflected about its shape's centre, for each axis the shape mirrors.
+    /// A text rectangle reflected left to right about its shape's centre when the shape mirrors.
     /// </summary>
     /// <remarks>
     /// The geometry a mirrored shape draws is the mirrored geometry, and the text area belongs
     /// to the geometry — so an asymmetric preset's text moves with it. What does <em>not</em>
-    /// move is the writing: see <see cref="Text"/>.
+    /// move is the writing: see <see cref="Text"/>. Left to right only, because the matrix that
+    /// carries the text has had exactly that mirror taken off it; a top-to-bottom one is that and
+    /// half a turn, and the half turn is still in the matrix.
     /// </remarks>
-    private static DocRect Mirrored(DocRect rectangle, DocSize box, bool horizontal, bool vertical)
-    {
-        if (!horizontal && !vertical) return rectangle;
-
-        return new DocRect(
-            horizontal ? box.Width - rectangle.X - rectangle.Width : rectangle.X,
-            vertical ? box.Height - rectangle.Y - rectangle.Height : rectangle.Y,
-            rectangle.Width,
-            rectangle.Height);
-    }
+    private static DocRect Mirrored(DocRect rectangle, DocSize box, bool mirrored)
+        => mirrored
+            ? rectangle with { X = box.Width - rectangle.X - rectangle.Width }
+            : rectangle;
 
     /// <summary>
     /// The rectangle a shape's text is laid out in, in the shape's own coordinates.
