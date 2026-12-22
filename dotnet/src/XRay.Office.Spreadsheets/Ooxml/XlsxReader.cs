@@ -97,6 +97,8 @@ public static class XlsxReader
             IReadOnlyList<XlsxPivotFormats.Difference> pivotDifferences = XlsxPivotFormats.Read(
                 file.StyleSheet, XlsxPalette.Read(file.StyleSheet, file.ThemeRoot));
 
+            XlsxTableStyles tableStyles = new(file.StyleSheet, file.ThemeRoot);
+
             foreach (XlsxSheetEntry entry in file.Sheets)
             {
                 ContentSection section = new()
@@ -140,6 +142,15 @@ public static class XlsxReader
                     XlsxPivotGrid.Apply(
                         file.LoadPivotTables(entry), formatting, formats, cellFormats.StyleDefault,
                         pivotDifferences);
+
+                // A table's style is stated by no cell either, and goes under what the cells state.
+                List<SheetTableStyle> tables = tableStyles.For(file.LoadTables(entry), worksheet);
+                if (tables.Count > 0)
+                {
+                    if (ReferenceEquals(formatting, SheetFormatting.Empty)) formatting = new SheetFormatting();
+                    formatting.AddTables(tables);
+                    formats = formats.WithTables(tables, cellFormats.StyleDefault);
+                }
 
                 // A shown cell comment is an object on the internal layer, which Calc prints
                 // after the front layer (`printfun.cxx:1704-1713`), so the captions go last and

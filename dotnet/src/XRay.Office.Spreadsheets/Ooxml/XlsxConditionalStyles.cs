@@ -192,8 +192,19 @@ internal static class XlsxConditionalStyles
 
         foreach (XElement dxf in Xlsx.Children(Xlsx.Child(styles, "dxfs"), "dxf"))
         {
-            XElement? font = Xlsx.Child(dxf, "font");
-            SheetConditionalText text = font is null ? default : new SheetConditionalText
+            differences.Add(new Difference(
+                ReadText(dxf, palette),
+                XlsxPatternFill.Resolve(Xlsx.Child(dxf, "fill"), palette, differential: true)));
+        }
+
+        return differences;
+    }
+
+    /// <summary>The font half of a <c>&lt;dxf&gt;</c>, each property null that it does not state.</summary>
+    internal static SheetConditionalText ReadText(XElement? dxf, XlsxPalette palette)
+    {
+        XElement? font = Xlsx.Child(dxf, "font");
+        return font is null ? default : new SheetConditionalText
             {
                 Colour = palette.Read(Xlsx.Child(font, "color")),
                 IsStruckThrough = Toggle(Xlsx.Child(font, "strike")),
@@ -212,12 +223,6 @@ internal static class XlsxConditionalStyles
                     : null,
                 FontFamily = Xlsx.Attribute(Xlsx.Child(font, "name"), "val"),
             };
-
-            differences.Add(new Difference(
-                text, XlsxPatternFill.Resolve(Xlsx.Child(dxf, "fill"), palette, differential: true)));
-        }
-
-        return differences;
     }
 
     /// <summary>Every rule that names a <c>dxf</c> and whose condition can be evaluated.</summary>

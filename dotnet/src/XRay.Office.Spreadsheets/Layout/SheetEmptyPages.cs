@@ -113,7 +113,7 @@ internal static class SheetEmptyPages
                 // banded or shaded region — measured on grants-2005.xls, whose shading reaches
                 // far past its cells: 1170 pages of which 949 were blank, against 220.
                 if (!sheet.Formatting.IsEmpty
-                    && !sheet.Formatting.At(row, column).Borders.IsNone)
+                    && !sheet.Formatting.StatedAt(row, column).Borders.IsNone)
                 {
                     return false;
                 }

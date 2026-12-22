@@ -224,7 +224,7 @@ internal static class XlsxCellDecoration
     /// <c>[8.0 2.5]</c>, while <c>slantDashDot</c> shares <c>[3.0 1.0]</c> with <c>dashed</c>.
     /// </para>
     /// </remarks>
-    private static SheetBorder Edge(XElement? edge, XlsxPalette palette)
+    internal static SheetBorder Edge(XElement? edge, XlsxPalette palette)
     {
         if (edge is null) return SheetBorder.None;
 
