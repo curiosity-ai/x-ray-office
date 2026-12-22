@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using XRay.Office.Core.Threading;
 
 namespace XRay.Office.Rendering.Images;
@@ -329,7 +330,10 @@ internal static class TiffDecoder
 
         try
         {
-            using MemoryStream source = new(stored.ToArray(), writable: false);
+            // Not a copy when it can be helped: every tile may claim the whole file.
+            using MemoryStream source = MemoryMarshal.TryGetArray(stored, out ArraySegment<byte> array)
+                ? new(array.Array!, array.Offset, array.Count, writable: false)
+                : new(stored.ToArray(), writable: false);
             using ZLibStream inflated = new(source, CompressionMode.Decompress);
 
             while (to < into.Length && inflated.Read(into[to..]) is > 0 and int read) to += read;
