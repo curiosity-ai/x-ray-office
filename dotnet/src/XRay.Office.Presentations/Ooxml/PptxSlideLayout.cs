@@ -540,6 +540,7 @@ internal sealed partial class PptxSlideLayout
     /// <remarks>
     /// <c>background</c> is true when the tree is a master's or a layout's rather than the
     /// slide's, which excludes its placeholders — see <see cref="InheritedShapes"/>.
+    /// <c>groupShadow</c> is the shadow of the group being walked — see <see cref="GroupShadow"/>.
     /// </remarks>
     private void Walk(
         XElement parent,
@@ -549,8 +550,14 @@ internal sealed partial class PptxSlideLayout
         List<PlacedShape> shapes,
         int depth,
         bool background = false,
-        Paint? groupFill = null)
+        Paint? groupFill = null,
+        SlideShadow? groupShadow = null)
     {
+        // What the group has covered so far, in its own child space. The group's shadow follows the
+        // outline of the whole group, so a shape lying within an opaque rectangle drawn before it
+        // adds nothing to that outline and casts none — an icon on a card.
+        List<DocRect> opaque = [];
+
         foreach (XElement element in parent.Elements())
         {
             OfficeOperation.Poll();
@@ -560,13 +567,15 @@ internal sealed partial class PptxSlideLayout
             {
                 if (background && PptxPlaceholder.Read(element, slide.Master, slide.Layout) is not null)
                     continue;
-                if (Shape(element, slide, theme, space, groupFill) is { } placed) Add(placed, shapes);
+                Place(element);
             }
             else if (Ppt.Is(element, "grpSp") && depth < MaxGroupDepth)
             {
+                XElement? group = Ppt.Child(element, "grpSpPr");
                 Walk(
                     element, slide, theme, GroupSpace(element, space), shapes, depth + 1,
-                    background, GroupFill(element, slide, theme, space, groupFill));
+                    background, GroupFill(element, slide, theme, space, groupFill),
+                    GroupShadow(group, theme, ShadowOver(TurnedBounds(Drawing.Child(group, "xfrm")))));
             }
             else if (Ppt.Is(element, "graphicFrame"))
             {
@@ -586,9 +595,104 @@ internal sealed partial class PptxSlideLayout
                 // draw inside. A picture part that will not resolve leaves the frame — the outline
                 // and any line it carries — which is what makes a missing image visible as a hole
                 // rather than as nothing at all.
-                if (Shape(element, slide, theme, space, groupFill) is { } placed) Add(placed, shapes);
+                Place(element);
             }
         }
+
+        void Place(XElement element)
+        {
+            // Only a shape in a shadowed group needs its bounds before it is placed.
+            DocRect? bounds = groupShadow is null ? null : BoundsInGroup(element, slide);
+
+            if (Shape(
+                    element, slide, theme, space, groupFill,
+                    bounds is { } area ? ShadowOver(area) : null) is not { } placed)
+            {
+                return;
+            }
+
+            if (bounds is { } covered && IsOpaqueRectangle(element, slide, placed)) opaque.Add(covered);
+            Add(placed, shapes);
+        }
+
+        SlideShadow? ShadowOver(DocRect area)
+            => opaque.Exists(card => card.Left <= area.Left && card.Top <= area.Top
+                                     && card.Right >= area.Right && card.Bottom >= area.Bottom)
+                ? null
+                : groupShadow;
+    }
+
+    /// <summary>
+    /// The shadow a <c>p:grpSp</c> passes to the shapes in it: its own, or the one it was passed.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A group takes no properties of its own, so its shadow is drawn by its shapes, each of which
+    /// keeps a shadow it states itself. A port of <c>Shape::addChildren</c>
+    /// (<c>oox/source/drawingml/shape.cxx</c>) as 0bbac8713c4 (tdf#153011, LibreOffice 27.2) has it;
+    /// 26.8 reads the group's shadow and draws nothing for it.
+    /// </para>
+    /// <para>
+    /// A scaled or skewed shadow takes its size and position from the bounds of the whole group, so
+    /// a copy on each shape would be wrong and there is none. It still replaces the outer group's.
+    /// </para>
+    /// </remarks>
+    private static SlideShadow? GroupShadow(XElement? properties, SlideTheme theme, SlideShadow? outer)
+    {
+        XElement? effects = Drawing.Child(properties, "effectLst");
+        if (Drawing.Child(effects, "outerShdw") is not { } stated) return outer;
+
+        bool reshaped = (Drawing.Number(stated, "sx") ?? 100000) != 100000
+                        || (Drawing.Number(stated, "sy") ?? 100000) != 100000
+                        || (Drawing.Number(stated, "kx") ?? 0) != 0
+                        || (Drawing.Number(stated, "ky") ?? 0) != 0;
+
+        return !reshaped && DrawingEffects.OuterShadow(effects, theme.Colours) is { } shadow
+            ? Shadow(shadow)
+            : null;
+    }
+
+    private static SlideShadow Shadow(DrawingShadow shadow)
+        => new(shadow.OffsetX, shadow.OffsetY, shadow.Colour, shadow.Opacity, shadow.Blur);
+
+    /// <summary>The upright box around a shape in its parent group's child space.</summary>
+    private DocRect BoundsInGroup(XElement shape, PptxSlide slide)
+        => TurnedBounds(
+            Drawing.Child(Ppt.Child(shape, "spPr"), "xfrm")
+            ?? First(PlaceholderProperties(shape, slide), "xfrm"));
+
+    private static DocRect TurnedBounds(XElement? transform)
+    {
+        DocRect bounds = Bounds(transform);
+        double turn = ShapeTransform.Radians(Rotation(transform));
+        if (turn == 0) return bounds;
+
+        double cos = Math.Abs(Math.Cos(turn)), sin = Math.Abs(Math.Sin(turn));
+        long width = (long)Math.Round((bounds.Width.Emu * cos) + (bounds.Height.Emu * sin));
+        long height = (long)Math.Round((bounds.Width.Emu * sin) + (bounds.Height.Emu * cos));
+
+        return new DocRect(
+            Length.FromEmu(bounds.X.Emu + ((bounds.Width.Emu - width) / 2)),
+            Length.FromEmu(bounds.Y.Emu + ((bounds.Height.Emu - height) / 2)),
+            Length.FromEmu(width),
+            Length.FromEmu(height));
+    }
+
+    /// <summary>
+    /// Whether a placed shape hides whatever lies within its bounds: a <c>rect</c> preset at a
+    /// multiple of a quarter turn, filled with one opaque colour.
+    /// </summary>
+    private bool IsOpaqueRectangle(XElement shape, PptxSlide slide, PlacedShape placed)
+    {
+        if (placed.Fill is not SolidPaint { Colour.A: 255 }) return false;
+
+        XElement? properties = Ppt.Child(shape, "spPr");
+        XElement?[] inherited = PlaceholderProperties(shape, slide);
+        if (Drawing.Child(properties, "custGeom") is not null) return false;
+
+        XElement? geometry = Drawing.Child(properties, "prstGeom") ?? First(inherited, "prstGeom");
+        XElement? transform = Drawing.Child(properties, "xfrm") ?? First(inherited, "xfrm");
+        return Drawing.Attribute(geometry, "prst") == "rect" && Rotation(transform) % (90 * 60000) == 0;
     }
 
     /// <summary>
@@ -857,7 +961,8 @@ internal sealed partial class PptxSlideLayout
 
     private PlacedShape? Shape(
         XElement shape, PptxSlide slide, SlideTheme theme, AffineTransform space,
-        Paint? groupFill = null)
+        Paint? groupFill = null,
+        SlideShadow? groupShadow = null)
     {
         XElement? properties = Ppt.Child(shape, "spPr");
         XElement? transform = Drawing.Child(properties, "xfrm");
@@ -991,7 +1096,7 @@ internal sealed partial class PptxSlideLayout
                     scaleY),
                 ShapeTransform.WithoutScale(upright, scaleX, scaleY),
                 theme),
-            Shadow = Shadow(properties, inherited, style, theme),
+            Shadow = Shadow(properties, inherited, style, theme) ?? groupShadow,
             Glow = Glow(shape, properties, inherited, style, theme),
             SoftEdge = SoftEdge(shape, properties, inherited, style, theme),
             TextGlow = TextGlow(shape, theme),
@@ -1174,8 +1279,7 @@ internal sealed partial class PptxSlideLayout
         {
             if (DrawingEffects.OuterShadow(effects, theme.Colours) is not { } shadow) continue;
 
-            return new SlideShadow(
-                shadow.OffsetX, shadow.OffsetY, shadow.Colour, shadow.Opacity, shadow.Blur);
+            return Shadow(shadow);
         }
 
         return null;

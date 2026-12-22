@@ -831,3 +831,7 @@ against the line's 102.6.
 `comment-deck-modern.pptx` is a hand-written deck whose comments are PowerPoint 365's threaded ones
 (`ppt/comments/modernComment_*.xml`, authors in `ppt/authors.xml`) with no legacy part beside them: a
 two-paragraph root with one reply, and a comment by an author the list does not name.
+
+`slide-group-shadow.pptx` is a hand-written `p:grpSp` whose `p:grpSpPr` states an outer shadow, with one
+shape per rule of who casts it (on an opaque card, half on it, on a translucent one, with a shadow of its
+own, in a nested group), beside a group whose shadow is scaled and a shape in no group.
