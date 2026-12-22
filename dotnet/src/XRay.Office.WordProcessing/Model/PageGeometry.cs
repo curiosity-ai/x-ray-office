@@ -399,6 +399,15 @@ public sealed record PageGeometry
     public Length Gutter { get; init; }
 
     /// <summary>
+    /// True when the gutter is on the right of the page rather than the left: <c>w:rtlGutter</c>, which a
+    /// document bound on its right edge states.
+    /// </summary>
+    public bool IsGutterOnRight { get; init; }
+
+    /// <summary>Where the text area begins, from the page's left edge.</summary>
+    private Length TextLeft => IsGutterOnRight ? Margins.Left : Margins.Left + Gutter;
+
+    /// <summary>
     /// The distance from the top of the page to the top of the header.
     /// </summary>
     /// <remarks>
@@ -595,7 +604,7 @@ public sealed record PageGeometry
 
     /// <summary>The text area's rectangle on the page.</summary>
     public DocRect TextArea =>
-        new(Margins.Left + Gutter, Margins.Top, TextWidth, TextHeight);
+        new(TextLeft, Margins.Top, TextWidth, TextHeight);
 
     /// <summary>
     /// One column's rectangle on the page.
@@ -626,13 +635,13 @@ public sealed record PageGeometry
         if (Ruler is { } ruler)
         {
             return new DocRect(
-                Margins.Left + Gutter + ruler.OffsetOf(at), Margins.Top, ruler.WidthAt(at), TextHeight);
+                TextLeft + ruler.OffsetOf(at), Margins.Top, ruler.WidthAt(at), TextHeight);
         }
 
         Length width = ColumnWidth;
 
         return new DocRect(
-            Margins.Left + Gutter + ((width + ColumnGap) * at), Margins.Top, width, TextHeight);
+            TextLeft + ((width + ColumnGap) * at), Margins.Top, width, TextHeight);
     }
 
     /// <summary>
@@ -656,7 +665,7 @@ public sealed record PageGeometry
     /// </para>
     /// </remarks>
     public DocRect HeaderArea
-        => new(Margins.Left + Gutter, HeaderDistance, TextWidth, Floor(Margins.Top - HeaderDistance));
+        => new(TextLeft, HeaderDistance, TextWidth, Floor(Margins.Top - HeaderDistance));
 
     /// <summary>
     /// The rectangle the footer occupies.
@@ -683,7 +692,7 @@ public sealed record PageGeometry
         {
             Length bottom = Size.Height - FooterDistance;
             Length height = Floor(bottom - Margins.Top - TextHeight);
-            return new DocRect(Margins.Left + Gutter, bottom - height, TextWidth, height);
+            return new DocRect(TextLeft, bottom - height, TextWidth, height);
         }
     }
 

@@ -118,6 +118,7 @@ internal static class DocxPageGeometry
                 top,
                 bottom),
             Gutter = Twips(margins, "gutter") ?? Length.Zero,
+            IsGutterOnRight = Word.IsOn(Word.Child(sectionProperties, "rtlGutter")),
             HeaderDistance = headerDistance,
             FooterDistance = footerDistance,
 
