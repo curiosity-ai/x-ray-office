@@ -851,7 +851,7 @@ internal sealed class EmfPlusReader
                     // A GDI+ hatch is opaque: it states both colours, and the background is always
                     // painted. A GDI hatch takes its background from the device context instead.
                     _painter.FillWith(path, Paint.Solid(brush.SecondColour), rule);
-                    _painter.FillHatch(path, brush.Colour, style, rule);
+                    _painter.FillHatch(path, brush.Colour, style, rule, HatchSpacing(style));
                     return;
                 }
 
@@ -1261,6 +1261,23 @@ internal sealed class EmfPlusReader
         0x11 => 0.90,
         _ => 0.50,
     };
+
+    /// <summary>
+    /// The perpendicular distance between a hatch's lines: a GDI+ hatch is a pattern eight pixels
+    /// square, here of the device the file was recorded on.
+    /// </summary>
+    /// <remarks>
+    /// The painter's own spacing is LibreOffice's for a GDI hatch, half a millimetre at the
+    /// recording's size. That is under two pixels of an ordinary screen, so a drawing shown at a
+    /// third of its size came out solid.
+    /// </remarks>
+    private Length HatchSpacing(HatchStyle style)
+    {
+        double tile = 8 * Math.Min(_deviceX, _deviceY);
+        if (style is HatchStyle.ForwardDiagonal or HatchStyle.BackwardDiagonal or HatchStyle.DiagonalCross) tile /= Math.Sqrt(2);
+
+        return Length.FromMm100((long)Math.Round(Math.Clamp(tile, MetafilePainter.HatchSpacingMm100, 1000)));
+    }
 
     private static Colour Blend(Colour foreground, Colour background, double factor)
     {

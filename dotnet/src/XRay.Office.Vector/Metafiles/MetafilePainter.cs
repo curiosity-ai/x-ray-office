@@ -194,14 +194,16 @@ public sealed class MetafilePainter
     /// <param name="colour">The lines' colour.</param>
     /// <param name="style">Which of the six line hatches.</param>
     /// <param name="rule">Which rule decides the inside, or null for the device context's.</param>
-    public void FillHatch(GraphicsPath path, Colour colour, HatchStyle style, FillRule? rule = null)
+    /// <param name="spacing">How far apart the lines are, or null for a GDI hatch's distance.</param>
+    public void FillHatch(
+        GraphicsPath path, Colour colour, HatchStyle style, FillRule? rule = null, Length? spacing = null)
     {
         ArgumentNullException.ThrowIfNull(path);
 
         if (_context.IsNoOperation) return;
         if (!ApplyClip(path)) return;
 
-        Hatch(path, new MetafileBrush(BrushStyle.Hatched, colour, style), rule ?? _context.FillRule);
+        Hatch(path, new MetafileBrush(BrushStyle.Hatched, colour, style), rule ?? _context.FillRule, spacing);
     }
 
     /// <summary>Fills a rectangle with the background colour, as an opaque text record does.</summary>
@@ -433,13 +435,13 @@ public sealed class MetafilePainter
     /// read time". This is the second of those, and it is the better one here: a tiled bitmap
     /// would need a rasteriser, whereas lines stay resolution-independent and print sharp.
     /// </remarks>
-    private void Hatch(GraphicsPath path, MetafileBrush brush, FillRule rule)
+    private void Hatch(GraphicsPath path, MetafileBrush brush, FillRule rule, Length? stated = null)
     {
         DocRect bounds = Bounds(path);
         if (bounds.IsEmpty) return;
 
         Stroke stroke = new(Paint.Solid(brush.Colour), Length.Zero);
-        Length spacing = Length.FromMm100(HatchSpacingMm100);
+        Length spacing = stated ?? Length.FromMm100(HatchSpacingMm100);
 
         _sink.Save();
         _sink.ClipPath(path, rule);
