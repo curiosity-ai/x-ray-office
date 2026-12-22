@@ -132,6 +132,13 @@ public static class Ww8TextFrames
             ? (columnWidth > Length.Zero ? columnWidth : Length.FromTwips(2268))
             : Length.FromTwips(Math.Max(width, MinimumExtent));
 
+        // No width at all is Word's automatic one, and StopApo turns it into a frame as wide as its text
+        // (`ww8par6.cxx`:2784-2807). It is the usual way to write a page number in the middle of a
+        // running foot, and as wide as the column its "2" would be at the left. A table states a width of
+        // its own, which StopApo takes instead.
+        bool fitsText = width == 0 && blocks.All(block => block is PageParagraph);
+        if (fitsText) frameWidth = Length.Zero;
+
         (FrameVerticalAlignment verticalAlignment, Length verticalOffset, bool inline) =
             VerticalOf(position.YOffset);
         (FrameHorizontalAlignment horizontalAlignment, Length horizontalOffset) =
@@ -140,6 +147,8 @@ public static class Ww8TextFrames
         return new PageFrame
         {
             Size = new Core.Geometry.DocSize(frameWidth, Length.FromTwips(height)),
+
+            WidthFromContent = fitsText,
 
             // At-paragraph, not at-character: an APO has no anchor character anywhere in the text, and
             // the paragraph it hangs on is the first one left in the flow after its own were taken out.
