@@ -74,6 +74,7 @@ public static class XlsxReader
             // and every other drawing does not, which is why it was missing: nothing in a
             // spreadsheet's drawing path asked for a theme until a chart did.
             DrawingTheme? theme = DrawingTheme.Read(file.ThemeRoot);
+            XlsxPalette palette = XlsxPalette.Read(file.StyleSheet, file.ThemeRoot);
 
             // The same theme part, read for its other half. A text box's runs name their face
             // indirectly far more often than directly, and the six names that indirection uses
@@ -95,7 +96,38 @@ public static class XlsxReader
             // The `dxfs` a pivot table's own `<format>` records index, read once for the workbook
             // rather than once per sheet. See XlsxPivotFormats.
             IReadOnlyList<XlsxPivotFormats.Difference> pivotDifferences = XlsxPivotFormats.Read(
-                file.StyleSheet, XlsxPalette.Read(file.StyleSheet, file.ThemeRoot));
+                file.StyleSheet, palette);
+
+            XlsxTableStyles tableStyles = new(file.StyleSheet, file.ThemeRoot);
+
+            // A conditional format may compare with a cell of another sheet, directly or through a
+            // defined name. Read at the first question and kept, since a rule asks once a cell.
+            Dictionary<string, SheetConditions.Sheet?> conditionSheets =
+                new(StringComparer.OrdinalIgnoreCase);
+            SheetConditions.Sheet? ConditionSheet(string name)
+            {
+                if (conditionSheets.TryGetValue(name, out SheetConditions.Sheet? known)) return known;
+
+                XlsxSheetEntry? other = file.Sheets.FirstOrDefault(
+                    one => string.Equals(one.Name, name, StringComparison.OrdinalIgnoreCase));
+                XElement? root = other is null ? null : file.LoadSheet(other);
+                return conditionSheets[name] =
+                    root is null ? null : XlsxConditionalStyles.ReadSheet(root, file.SharedStrings);
+            }
+
+            // The same for a sparkline's values, whose hidden cells count too.
+            Dictionary<string, XlsxSparklines.Source?> sparklineSheets =
+                new(StringComparer.OrdinalIgnoreCase);
+            XlsxSparklines.Source? SparklineSheet(string name)
+            {
+                if (sparklineSheets.TryGetValue(name, out XlsxSparklines.Source? known)) return known;
+
+                XlsxSheetEntry? other = file.Sheets.FirstOrDefault(
+                    one => string.Equals(one.Name, name, StringComparison.OrdinalIgnoreCase));
+                XElement? root = other is null ? null : file.LoadSheet(other);
+                return sparklineSheets[name] =
+                    root is null ? null : XlsxSparklines.Source.Read(root, file.SharedStrings);
+            }
 
             foreach (XlsxSheetEntry entry in file.Sheets)
             {
@@ -119,7 +151,8 @@ public static class XlsxReader
                 XlsxSheetPrintNames print = names.GetValueOrDefault(entry.Index, XlsxSheetPrintNames.None);
                 (SheetPrintSetup setup, SheetGrid grid) = XlsxPrintSetup.Read(
                     worksheet, print.PrintAreas, print.RepeatColumns, print.RepeatRows,
-                    cellFormats.DefaultColumnFont, isMicrosoftGenerated);
+                    cellFormats.DefaultColumnFont, isMicrosoftGenerated, palette);
+                setup = XlsxHeaderPictures.Apply(setup, file.Package, entry.PartName, worksheet);
 
                 (SheetCellFormats formats, SheetRichText rich) =
                     XlsxSheetFormats.Read(worksheet, cellFormats, file);
@@ -130,7 +163,7 @@ public static class XlsxReader
                 SheetFormatting formatting = XlsxCellDecoration.Read(
                     file.StyleSheet, file.ThemeRoot, worksheet, file.SharedStrings,
                     out Dictionary<(int Row, int Column), SheetConditionalText> conditionalText,
-                    entry.Name, file.Workbook);
+                    entry.Name, file.Workbook, ConditionSheet);
                 formats = formats.WithConditionalText(conditionalText);
 
                 // A pivot table's frame is generated when the table is imported and is stated by
@@ -140,6 +173,19 @@ public static class XlsxReader
                     XlsxPivotGrid.Apply(
                         file.LoadPivotTables(entry), formatting, formats, cellFormats.StyleDefault,
                         pivotDifferences);
+
+                IReadOnlyList<SheetRange> merges =
+                    SheetAcrossSelection.Join(table, formats, XlsxSheetReader.ReadMerges(worksheet));
+                SheetMergedBorders.Apply(formatting, merges);
+
+                // A table's style is stated by no cell either, and goes under what the cells state.
+                List<SheetTableStyle> tables = tableStyles.For(file.LoadTables(entry), worksheet);
+                if (tables.Count > 0)
+                {
+                    if (ReferenceEquals(formatting, SheetFormatting.Empty)) formatting = new SheetFormatting();
+                    formatting.AddTables(tables);
+                    formats = formats.WithTables(tables, cellFormats.StyleDefault);
+                }
 
                 // A shown cell comment is an object on the internal layer, which Calc prints
                 // after the front layer (`printfun.cxx:1704-1713`), so the captions go last and
@@ -167,13 +213,14 @@ public static class XlsxReader
                     Setup = setup,
                     Grid = grid,
                     Cells = table,
-                    StatedMerges = XlsxSheetReader.ReadMerges(worksheet),
+                    StatedMerges = merges,
                     HyperlinkRanges = XlsxSheetReader.ReadHyperlinks(worksheet),
                     ConditionalRanges = XlsxSheetReader.ReadConditionalRanges(worksheet),
                     Formatting = formatting,
                     Formats = formats,
                     RichText = rich,
                     Drawings = drawings,
+                    Sparklines = XlsxSparklines.Read(worksheet, entry.Name, palette, SparklineSheet),
                     Notes = setup.PrintsNotes ? reader.ReadNotes(entry) : SheetNotes.Empty,
                     FileName = source.FileName ?? string.Empty,
                 });

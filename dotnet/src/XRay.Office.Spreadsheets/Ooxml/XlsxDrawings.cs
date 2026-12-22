@@ -200,7 +200,7 @@ internal static class XlsxDrawings
             To = Point(Child(anchor, DrawingNamespace, "to")),
             Extent = extent,
             Position = Position(Child(anchor, DrawingNamespace, "pos")),
-            Parts = Parts(anchored, transform, package, images, theme, styles),
+            Parts = Parts(anchored, transform, package, images, theme, fonts, styles),
         };
 
         // Each shape kind wraps its cNvPr in a differently named non-visual container, and they
@@ -265,23 +265,9 @@ internal static class XlsxDrawings
         // reach. `xdr:txBody` holds a DrawingML body — the same `a:bodyPr`/`a:p`/`a:r` a slide's
         // does — so the element is looked up in the spreadsheet drawing namespace and everything
         // inside it in the main one.
-        if (shape is not null && Child(shape, DrawingNamespace, "txBody") is { } body
-            && ShapeText(body, fonts, StyleFace(shape, fonts)) is { IsEmpty: false } shapeText)
-        {
-            // The preset the text is laid out inside, which is not the same rectangle as the
-            // anchor: see `SheetShapeText.Preset`.
-            XElement? geometry = Child(
-                Child(shape, DrawingNamespace, "spPr"), MainNamespace, "prstGeom");
-
-            drawing = drawing with
-            {
-                Text = shapeText with
-                {
-                    Preset = Attribute(geometry, "prst"),
-                    Adjustments = Adjustments(geometry),
-                },
-            };
-        }
+        // Where `Parts` has answered a part for the shape, its text is turned with that part.
+        if (shape is not null && drawing.Parts.Count == 0)
+            drawing = drawing with { Text = TextOf(shape, fonts, theme) };
 
         // The shape's own fill and outline, which nothing read in any format until round 84.
         // Set on the *anchor* rather than on a part, except where `Parts` has already answered a
@@ -301,6 +287,10 @@ internal static class XlsxDrawings
                     StrokeWidth = ink.StrokeWidth,
                     Preset = ink.Preset,
                     Adjustments = ink.Adjustments,
+                    CustomGeometry = ink.Custom,
+                    HeadEnd = ink.HeadEnd,
+                    TailEnd = ink.TailEnd,
+                    Dash = ink.Dash,
                     FlipHorizontal = ink.FlipHorizontal,
                     FlipVertical = ink.FlipVertical,
                 };
@@ -348,6 +338,18 @@ internal static class XlsxDrawings
 
         // A shape carries no image and no chart, so it reaches the print area and stops there.
         if (picture is null && shapeFill is null) return drawing;
+
+        // A turned picture is painted by its part, which `Parts` gave the turn.
+        if (picture is not null && drawing.Parts.Any(part => part.HasPicture)) return drawing;
+
+        if (picture is not null)
+        {
+            drawing = drawing with
+            {
+                FlipHorizontal = Attribute(transform, "flipH") is "1" or "true",
+                FlipVertical = Attribute(transform, "flipV") is "1" or "true",
+            };
+        }
 
         // `BlipReference.Choose` rather than `r:embed` read straight off the blip: since Office 2016
         // one `a:blip` may name an SVG in an `asvg:svgBlip` extension beside the raster, and the
@@ -562,8 +564,13 @@ internal static class XlsxDrawings
     /// <para>
     /// A run's size is <c>sz</c> in hundredths of a point and its face is
     /// <c>a:rPr/a:latin/@typeface</c>; a run stating neither inherits the paragraph's
-    /// <c>a:defRPr</c> before falling back to the body default. Weight, slant and colour are still
-    /// not read, because nothing downstream would use them.
+    /// <c>a:defRPr</c> before falling back to the body default. Its colour is its own
+    /// <c>a:solidFill</c>, then the paragraph's, then the one inside the shape's
+    /// <c>xdr:style/a:fontRef</c> — which is where Excel puts the white of a caption on a dark
+    /// shape. Slant is not read, because nothing downstream would use it.
+    /// </para>
+    /// <para>
+    /// <c>a:fld</c> is a run whose text the producer wrote down, and <c>a:br</c> starts a line.
     /// </para>
     /// <para>
     /// <strong>The typeface is resolved before it is stored, never after.</strong>
@@ -576,8 +583,10 @@ internal static class XlsxDrawings
     /// </para>
     /// </remarks>
     private static SheetShapeText ShapeText(
-        XElement body, DrawingFontScheme? fonts, string? styleFace)
+        XElement shape, XElement body, DrawingFontScheme? fonts, DrawingTheme? theme)
     {
+        string? styleFace = StyleFace(shape, fonts);
+        Colour? styleColour = StyleColour(shape, theme);
         XElement? properties = Child(body, MainNamespace, "bodyPr");
 
         List<SheetShapeParagraph> paragraphs = [];
@@ -588,11 +597,19 @@ internal static class XlsxDrawings
             Length inherited = Points(defaults) ?? SheetShapeText.DefaultSize;
             string? inheritedFamily = Family(defaults, fonts) ?? styleFace;
             bool inheritedBold = Bold(defaults) ?? false;
+            Colour? inheritedColour = Ink(defaults, theme) ?? styleColour;
 
             List<SheetShapeRun> runs = [];
-            foreach (XElement run in paragraph.Elements(XName.Get("r", MainNamespace)))
+            foreach (XElement run in paragraph.Elements())
             {
-                string text = Child(run, MainNamespace, "t")?.Value ?? string.Empty;
+                if (run.Name.NamespaceName != MainNamespace) continue;
+
+                string text = run.Name.LocalName switch
+                {
+                    "r" or "fld" => Child(run, MainNamespace, "t")?.Value ?? string.Empty,
+                    "br" => "\n",
+                    _ => string.Empty,
+                };
                 if (text.Length == 0) continue;
 
                 XElement? runProperties = Child(run, MainNamespace, "rPr");
@@ -600,7 +617,8 @@ internal static class XlsxDrawings
                     text,
                     Points(runProperties) ?? inherited,
                     Family(runProperties, fonts) ?? inheritedFamily,
-                    Bold(runProperties) ?? inheritedBold));
+                    Bold(runProperties) ?? inheritedBold,
+                    Ink(runProperties, theme) ?? inheritedColour));
             }
 
             // A paragraph with nothing in it still occupies a line, and `a:endParaRPr` is what
@@ -618,8 +636,6 @@ internal static class XlsxDrawings
                     Bold(ending) ?? inheritedBold));
             }
 
-            // `a:br` is a line break inside a paragraph. Splitting the paragraph at one gives the
-            // same lines, since a break and a paragraph end both start a new line here.
             paragraphs.Add(new SheetShapeParagraph
             {
                 Runs = runs,
@@ -712,6 +728,18 @@ internal static class XlsxDrawings
     /// the evaluator wants the bare number. Anything that is not a <c>val</c> is skipped rather
     /// than guessed at, which leaves the preset's own default in force.
     /// </remarks>
+    /// <summary>The colour that same reference holds, which its text takes where no run states one.</summary>
+    private static Colour? StyleColour(XElement shape, DrawingTheme? theme)
+        => Child(Child(shape, DrawingNamespace, "style"), MainNamespace, "fontRef") is { } reference
+            ? DrawingColour.Read(reference.Elements().FirstOrDefault())?.Resolve(theme)
+            : null;
+
+    /// <summary>The flat colour a run's properties state, or null.</summary>
+    private static Colour? Ink(XElement? properties, DrawingTheme? theme)
+        => Child(properties, MainNamespace, "solidFill") is { } fill
+            ? DrawingColour.Read(fill.Elements().FirstOrDefault())?.Resolve(theme)
+            : null;
+
     private static Dictionary<string, double>? Adjustments(XElement? geometry)
     {
         if (Child(geometry, MainNamespace, "avLst") is not { } list) return null;
@@ -808,10 +836,12 @@ internal static class XlsxDrawings
     /// <para>
     /// A group's <c>a:chOff</c>/<c>a:chExt</c> maps its children's coordinates onto its own
     /// <c>a:off</c>/<c>a:ext</c>, and the mapping composes down the nesting, so each part comes back
-    /// positioned in the <em>anchored</em> shape's frame however deep it sat. Rotation does not
-    /// compose the same way and is not accumulated: DrawingML turns a group's children about their
-    /// own centres, and a group carrying its own <c>rot</c> is rare enough that taking the leaf's
-    /// alone is the smaller error than pretending the two add.
+    /// positioned in the <em>anchored</em> shape's frame however deep it sat.
+    /// </para>
+    /// <para>
+    /// A group that is turned or mirrored turns or mirrors what is in it about its own centre, so a
+    /// child's centre moves round the group's, and its own angle is added to the group's — or taken
+    /// from it, where the group is mirrored along one axis.
     /// </para>
     /// </remarks>
     private static List<SheetDrawingPart> Parts(
@@ -820,6 +850,7 @@ internal static class XlsxDrawings
         OpcPackage package,
         Dictionary<string, OpcXml.Relationship> images,
         DrawingTheme? theme,
+        DrawingFontScheme? fonts,
         DrawingStyleMatrix? styles)
     {
         if (shape is null || transform is null) return [];
@@ -838,10 +869,14 @@ internal static class XlsxDrawings
         double frameY = Long(offset, "y");
         double frameWidth = Long(extent, "cx");
         double frameHeight = Long(extent, "cy");
-        if (frameWidth <= 0 || frameHeight <= 0) return [];
+        if (frameWidth < 0 || frameHeight < 0 || frameWidth + frameHeight <= 0) return [];
+
+        // A line lying along one axis has no extent in the other, and no fraction of it either.
+        double unitX = Math.Max(frameWidth, 1);
+        double unitY = Math.Max(frameHeight, 1);
 
         List<SheetDrawingPart> parts = [];
-        Collect(shape, frameX, frameY, frameWidth, frameHeight, 0, default);
+        Collect(shape, frameX, frameY, frameWidth, frameHeight, 0, default, default);
         return parts.Count == 0 ? [] : parts;
 
         // (x, y, width, height) are the container's own rectangle, in the anchored shape's EMUs.
@@ -849,7 +884,7 @@ internal static class XlsxDrawings
         // takes; it is resolved on the way down for that reason.
         void Collect(
             XElement container, double x, double y, double width, double height, int depth,
-            XlsxShapeInk.Ink inherited)
+            XlsxShapeInk.Ink inherited, Turned outer)
         {
             XElement? own = Transform(container);
             XElement? childOffset = Child(own, MainNamespace, "chOff");
@@ -862,24 +897,40 @@ internal static class XlsxDrawings
             {
                 if (own is null) return;
 
-                parts.Add(Inked(
+                SheetDrawingPart part = Inked(
                     Painted(
                         container, package, images,
                         new SheetDrawingPart(
-                            (x - frameX) / frameWidth,
-                            (y - frameY) / frameHeight,
-                            width / frameWidth,
-                            height / frameHeight,
-                            Degrees(own))),
-                    container, theme, styles, inherited));
+                            (x - frameX) / unitX,
+                            (y - frameY) / unitY,
+                            width / unitX,
+                            height / unitY,
+                            outer.Add(Degrees(own)))
+                        {
+                            FlipHorizontal = Attribute(own, "flipH") is "1" or "true",
+                            FlipVertical = Attribute(own, "flipV") is "1" or "true",
+                            Text = container.Name.LocalName == "sp" ? TextOf(container, fonts, theme) : null,
+                        }),
+                    container, theme, styles, inherited);
+
+                parts.Add(part with
+                {
+                    FlipHorizontal = part.FlipHorizontal ^ outer.FlipH,
+                    FlipVertical = part.FlipVertical ^ outer.FlipV,
+                });
                 return;
             }
+
+            Turned turned = new(
+                outer.Add(Degrees(own)),
+                outer.FlipH ^ (Attribute(own, "flipH") is "1" or "true"),
+                outer.FlipV ^ (Attribute(own, "flipV") is "1" or "true"));
 
             // A group states its children in a coordinate space of its own and this is the mapping
             // onto the space it occupies — `a:chOff`/`a:chExt` against `a:off`/`a:ext`. It composes
             // down the nesting, which is why the recursion passes a rectangle rather than a scale.
-            double originX = Long(childOffset, "x");
-            double originY = Long(childOffset, "y");
+            double originX = Signed(childOffset, "x");
+            double originY = Signed(childOffset, "y");
             double scaleX = width / Long(childExtent, "cx");
             double scaleY = height / Long(childExtent, "cy");
 
@@ -901,16 +952,66 @@ internal static class XlsxDrawings
                 if (Child(childTransform, MainNamespace, "off") is not { } at) continue;
                 if (Child(childTransform, MainNamespace, "ext") is not { } size) continue;
 
+                double childWidth = Long(size, "cx") * scaleX;
+                double childHeight = Long(size, "cy") * scaleY;
+
+                (double dx, double dy) = turned.Move(
+                    ((Signed(at, "x") - originX) * scaleX) + ((childWidth - width) / 2),
+                    ((Signed(at, "y") - originY) * scaleY) + ((childHeight - height) / 2));
+
                 Collect(
                     child,
-                    x + ((Long(at, "x") - originX) * scaleX),
-                    y + ((Long(at, "y") - originY) * scaleY),
-                    Long(size, "cx") * scaleX,
-                    Long(size, "cy") * scaleY,
+                    x + (width / 2) + dx - (childWidth / 2),
+                    y + (height / 2) + dy - (childHeight / 2),
+                    childWidth,
+                    childHeight,
                     depth + 1,
-                    groupFill);
+                    groupFill,
+                    turned);
             }
         }
+    }
+
+    /// <summary>How the groups a shape is in have turned and mirrored it.</summary>
+    /// <param name="Angle">The turn, clockwise in degrees, applied after the mirroring.</param>
+    /// <param name="FlipH">Whether left and right are swapped.</param>
+    /// <param name="FlipV">Whether top and bottom are.</param>
+    private readonly record struct Turned(double Angle, bool FlipH, bool FlipV)
+    {
+        /// <summary>The whole turn of something turned this far inside the group.</summary>
+        public double Add(double degrees) => Angle + (FlipH ^ FlipV ? -degrees : degrees);
+
+        /// <summary>Where an offset from the group's centre ends up.</summary>
+        public (double X, double Y) Move(double x, double y)
+        {
+            if (FlipH) x = -x;
+            if (FlipV) y = -y;
+            if (Angle == 0) return (x, y);
+
+            (double sin, double cos) = Math.SinCos(Angle * Math.PI / 180.0);
+            return ((x * cos) - (y * sin), (x * sin) + (y * cos));
+        }
+    }
+
+    /// <summary>A shape's text and the geometry it is laid out inside, or null when it has none.</summary>
+    private static SheetShapeText? TextOf(XElement shape, DrawingFontScheme? fonts, DrawingTheme? theme)
+    {
+        if (Child(shape, DrawingNamespace, "txBody") is not { } body
+            || ShapeText(shape, body, fonts, theme) is not { IsEmpty: false } text)
+        {
+            return null;
+        }
+
+        // Not the same rectangle as the anchor: see `SheetShapeText.Preset`.
+        XElement? properties = Child(shape, DrawingNamespace, "spPr");
+        XElement? geometry = Child(properties, MainNamespace, "prstGeom");
+
+        return text with
+        {
+            Preset = Attribute(geometry, "prst"),
+            Adjustments = Adjustments(geometry),
+            CustomGeometry = Child(properties, MainNamespace, "custGeom"),
+        };
     }
 
     /// <summary>
@@ -1019,6 +1120,10 @@ internal static class XlsxDrawings
             StrokeWidth = ink.StrokeWidth,
             Preset = ink.Preset,
             Adjustments = ink.Adjustments,
+            CustomGeometry = ink.Custom,
+            HeadEnd = ink.HeadEnd,
+            TailEnd = ink.TailEnd,
+            Dash = ink.Dash,
             FlipHorizontal = ink.FlipHorizontal,
             FlipVertical = ink.FlipVertical,
         };
@@ -1098,6 +1203,12 @@ internal static class XlsxDrawings
             : 0;
 
     /// <summary>An attribute holding an EMU count, which may exceed an <c>int</c>.</summary>
+    private static double Signed(XElement element, string name)
+        => element.Attribute(name)?.Value is { } text
+           && long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long value)
+            ? value
+            : 0;
+
     private static long Long(XElement element, string name)
         => element.Attribute(name)?.Value is { } text
            && long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long value)

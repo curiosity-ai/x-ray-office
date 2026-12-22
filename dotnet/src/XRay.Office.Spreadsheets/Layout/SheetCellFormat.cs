@@ -66,6 +66,19 @@ public enum SheetVerticalAlignment
     Distributed,
 }
 
+/// <summary>Whether text stands on the line, above it or below it.</summary>
+public enum SheetEscapement
+{
+    /// <summary>On the line, at its own size.</summary>
+    None,
+
+    /// <summary>Raised and smaller.</summary>
+    Superscript,
+
+    /// <summary>Lowered and smaller.</summary>
+    Subscript,
+}
+
 /// <summary>
 /// How a cell's text is underlined.
 /// </summary>
@@ -110,6 +123,12 @@ public enum SheetUnderline
 /// </remarks>
 public sealed record SheetCellFormat
 {
+    /// <summary>
+    /// Whether the cell is laid out over the empty cells after it that say the same: Excel's "centre
+    /// across selection", and its "fill".
+    /// </summary>
+    public bool SpansEmptyCells { get; init; }
+
     /// <summary>
     /// What a cell that states nothing is drawn in.
     /// </summary>
@@ -180,6 +199,14 @@ public sealed record SheetCellFormat
     /// <summary>True when a line is drawn through the text.</summary>
     /// <remarks>Read and drawn on the same path as <see cref="Underline"/>, from the same records.</remarks>
     public bool IsStruckThrough { get; init; }
+
+    /// <summary>Whether the text is a superscript or a subscript.</summary>
+    /// <remarks>
+    /// <see cref="FontSize"/> stays the size the file states, which is also what the line is measured
+    /// by. The reduced size and the shift are drawing, in <c>SheetText.ShapeRich</c>. Numbers ignore
+    /// it, as Calc does: only a string cell becomes the rich text that can carry it.
+    /// </remarks>
+    public SheetEscapement Escapement { get; init; }
 
     /// <summary>The colour the text is filled with.</summary>
     public Colour Colour { get; init; } = Colour.Black;
@@ -330,10 +357,19 @@ public sealed record SheetCellFormat
     /// </para>
     /// <para>
     /// Null when the reader states no code: ODF writes a structured <c>number:*-style</c>, and
-    /// a cell with no explicit format keeps <c>General</c>, which has no fill either way. Only
-    /// <see cref="Core.Numbers.NumberFormatCode.HasFillDirective"/> is ever asked of it, so a
-    /// null costs nothing.
+    /// a cell with no explicit format keeps <c>General</c>, which has no fill either way.
     /// </para>
     /// </remarks>
     public Core.Numbers.NumberFormatCode? NumberFormat { get; init; }
+
+    /// <summary>
+    /// Whether the format is <em>Text</em>, under which a number is shown and placed as a string is.
+    /// </summary>
+    /// <remarks>
+    /// <c>getAlignmentFromContext</c>'s <c>bNumberFormatIsText</c>. It asks for a <c>@</c>, which a
+    /// format of nothing but literals such as <c>"TRUE";"TRUE";"FALSE"</c> does not have.
+    /// </remarks>
+    public bool IsTextFormat
+        => NumberFormatKind == Core.Numbers.NumberFormatKind.Text
+           && NumberFormat is null or { IsText: true };
 }

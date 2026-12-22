@@ -38,7 +38,7 @@ public sealed class XlsMergedBorderTests
         Set(formatting, 1, 3, new SheetCellBorders(Hair, Thick, Thick, Hair));
         Set(formatting, 4, 1, new SheetCellBorders(Thick, Hair, Hair, Thick));
 
-        XlsMergedBorders.Apply(formatting, [new SheetRange(1, 1, 3, 4)]);
+        SheetMergedBorders.Apply(formatting, [new SheetRange(1, 1, 3, 4)]);
 
         SheetCellBorders moved = formatting.At(1, 1).Borders;
         moved.Right.ShouldBe(Thick);
@@ -59,7 +59,7 @@ public sealed class XlsMergedBorderTests
 
         // bMultiCol is false, so SetBorderLine is never called for RIGHT — the origin keeps its
         // own right border however the range's other cells state theirs.
-        XlsMergedBorders.Apply(formatting, [new SheetRange(1, 1, 1, 3)]);
+        SheetMergedBorders.Apply(formatting, [new SheetRange(1, 1, 1, 3)]);
 
         formatting.At(1, 1).Borders.Bottom.ShouldBe(Thick);
         formatting.At(1, 1).Borders.Right.ShouldBe(Thick);
@@ -71,7 +71,7 @@ public sealed class XlsMergedBorderTests
         SheetFormatting formatting = new();
         Set(formatting, 1, 1, new SheetCellBorders(Thick, Hair, Thick, Hair));
 
-        XlsMergedBorders.Apply(formatting, [new SheetRange(1, 1, 1, 1)]);
+        SheetMergedBorders.Apply(formatting, [new SheetRange(1, 1, 1, 1)]);
 
         formatting.At(1, 1).Borders.ShouldBe(new SheetCellBorders(Thick, Hair, Thick, Hair));
     }
@@ -86,7 +86,7 @@ public sealed class XlsMergedBorderTests
             new SheetCellDecoration(fill, new SheetCellBorders(Thick, Hair, Thick, Hair))));
         Set(formatting, 1, 2, new SheetCellBorders(Hair, Thick, Thick, Hair));
 
-        XlsMergedBorders.Apply(formatting, [new SheetRange(1, 1, 2, 1)]);
+        SheetMergedBorders.Apply(formatting, [new SheetRange(1, 1, 2, 1)]);
 
         formatting.At(1, 1).Background.ShouldBe(fill);
         formatting.At(1, 1).Borders.Right.ShouldBe(Thick);

@@ -97,6 +97,7 @@ internal static class XlsxConditionalStyles
     /// <param name="sheetName">The sheet's name, so a rule may qualify a reference with it.</param>
     /// <param name="workbook">The workbook root, for the defined names a rule's formula uses.</param>
     /// <returns>What each matching cell's winning rule changes about its text.</returns>
+    /// <param name="otherSheet">Another sheet's values by its name, for a rule that names one.</param>
     public static Dictionary<(int Row, int Column), SheetConditionalText> Apply(
         SheetFormatting formatting,
         XElement? styles,
@@ -104,7 +105,8 @@ internal static class XlsxConditionalStyles
         XElement? worksheet,
         XlsxSharedStrings shared,
         string? sheetName = null,
-        XElement? workbook = null)
+        XElement? workbook = null,
+        Func<string, Sheet?>? otherSheet = null)
     {
         Dictionary<(int Row, int Column), SheetConditionalText> text = [];
         if (worksheet is null || styles is null) return text;
@@ -114,7 +116,7 @@ internal static class XlsxConditionalStyles
         if (differences.Count == 0) return text;
 
         List<Rule> rules = ReadRules(worksheet, differences, sheetName ?? string.Empty,
-                                    DefinedNames(workbook));
+                                    DefinedNames(workbook, sheetName), otherSheet);
         if (rules.Count == 0) return text;
 
         Sheet sheet = ReadSheet(worksheet, shared);
@@ -163,6 +165,8 @@ internal static class XlsxConditionalStyles
                         Difference difference = rule.Difference;
                         if (difference.Background is { } fill)
                             formatting.SetConditionalBackground(row, column, fill);
+                        if (!difference.Borders.IsNone)
+                            formatting.SetConditionalBorders(row, column, difference.Borders);
                         if (!difference.Text.IsNone) text[(row, column)] = difference.Text;
                     }
                 }
@@ -172,8 +176,9 @@ internal static class XlsxConditionalStyles
         return text;
     }
 
-    /// <summary>One <c>&lt;dxf&gt;</c>: what it changes about the text, and its fill if it has one.</summary>
-    private readonly record struct Difference(SheetConditionalText Text, Colour? Background);
+    /// <summary>One <c>&lt;dxf&gt;</c>: what it changes about the text, its fill and its edges.</summary>
+    private readonly record struct Difference(
+        SheetConditionalText Text, Colour? Background, SheetCellBorders Borders);
 
     /// <summary>One <c>cfRule</c> that names a <c>dxf</c>.</summary>
     private sealed record Rule(
@@ -192,8 +197,22 @@ internal static class XlsxConditionalStyles
 
         foreach (XElement dxf in Xlsx.Children(Xlsx.Child(styles, "dxfs"), "dxf"))
         {
-            XElement? font = Xlsx.Child(dxf, "font");
-            SheetConditionalText text = font is null ? default : new SheetConditionalText
+            XElement? border = Xlsx.Child(dxf, "border");
+
+            differences.Add(new Difference(
+                ReadText(dxf, palette),
+                XlsxPatternFill.Resolve(Xlsx.Child(dxf, "fill"), palette, differential: true),
+                border is null ? default : XlsxCellDecoration.ReadBorders(border, palette)));
+        }
+
+        return differences;
+    }
+
+    /// <summary>The font half of a <c>&lt;dxf&gt;</c>, each property null that it does not state.</summary>
+    internal static SheetConditionalText ReadText(XElement? dxf, XlsxPalette palette)
+    {
+        XElement? font = Xlsx.Child(dxf, "font");
+        return font is null ? default : new SheetConditionalText
             {
                 Colour = palette.Read(Xlsx.Child(font, "color")),
                 IsStruckThrough = Toggle(Xlsx.Child(font, "strike")),
@@ -212,12 +231,6 @@ internal static class XlsxConditionalStyles
                     : null,
                 FontFamily = Xlsx.Attribute(Xlsx.Child(font, "name"), "val"),
             };
-
-            differences.Add(new Difference(
-                text, XlsxPatternFill.Resolve(Xlsx.Child(dxf, "fill"), palette, differential: true)));
-        }
-
-        return differences;
     }
 
     /// <summary>Every rule that names a <c>dxf</c> and whose condition can be evaluated.</summary>
@@ -225,7 +238,8 @@ internal static class XlsxConditionalStyles
         XElement worksheet,
         List<Difference> differences,
         string sheetName,
-        Dictionary<string, string> names)
+        Dictionary<string, string> names,
+        Func<string, Sheet?>? otherSheet)
     {
         List<Rule> rules = [];
         int index = -1;
@@ -248,9 +262,10 @@ internal static class XlsxConditionalStyles
                 if (id < 0 || id >= differences.Count) continue;
 
                 Difference difference = differences[id];
-                if (difference.Text.IsNone && difference.Background is null) continue;
+                if (difference.Text.IsNone && difference.Background is null && difference.Borders.IsNone)
+                    continue;
 
-                if (ConditionOf(rule, ranges, sheetName, names, anchorRow, anchorColumn)
+                if (ConditionOf(rule, ranges, sheetName, names, anchorRow, anchorColumn, otherSheet)
                     is not { } test) continue;
 
                 rules.Add(new Rule(
@@ -264,37 +279,45 @@ internal static class XlsxConditionalStyles
     }
 
     /// <summary>
-    /// The workbook-level defined names, by name, as the text they expand to.
+    /// The defined names a rule on one sheet can use, by name, as the text they expand to.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// A conditional-format rule may be written entirely in terms of names — the corpus's Gantt
-    /// planner states <c>Plan</c>, <c>Actual</c> and six more, each of which refers to others —
-    /// so a reader that stops at a bare identifier evaluates the whole chart as nothing.
-    /// </para>
-    /// <para>
-    /// <strong>Sheet-scoped names are skipped.</strong> A <c>localSheetId</c> name resolves
-    /// against the sheet that declares it, which this does not model, and taking one for a
-    /// workbook name would resolve a rule against the wrong sheet's cells. The corpus's are all
-    /// workbook scope.
-    /// </para>
+    /// A conditional-format rule may be written entirely in terms of names, and a Gantt planner is
+    /// the usual example: <c>Plan</c>, <c>task_start</c>. A name is the whole workbook's or, with a
+    /// <c>localSheetId</c>, one sheet's own, which is the position of that sheet and not its
+    /// <c>sheetId</c>. A sheet's own name hides the workbook's of the same spelling, and another
+    /// sheet's is not visible at all (ECMA-376 18.2.5).
     /// </remarks>
-    private static Dictionary<string, string> DefinedNames(XElement? workbook)
+    private static Dictionary<string, string> DefinedNames(XElement? workbook, string? sheetName)
     {
         Dictionary<string, string> names = new(StringComparer.OrdinalIgnoreCase);
         if (workbook is null) return names;
 
+        int own = -1;
+        int position = 0;
+        foreach (XElement sheet in Xlsx.Children(Xlsx.Child(workbook, "sheets"), "sheet"))
+        {
+            if (Xlsx.Attribute(sheet, "name") is { } name
+                && string.Equals(name, sheetName, StringComparison.OrdinalIgnoreCase)) own = position;
+            position++;
+        }
+
+        HashSet<string> local = new(StringComparer.OrdinalIgnoreCase);
         foreach (XElement element in Xlsx.Children(
                      Xlsx.Child(workbook, "definedNames"), "definedName"))
         {
-            if (Xlsx.Attribute(element, "localSheetId") is not null) continue;
+            bool isLocal = Xlsx.Attribute(element, "localSheetId") is not null;
+            if (isLocal && Xlsx.Integer(element, "localSheetId") != own) continue;
             if (Xlsx.Attribute(element, "name") is not { Length: > 0 } name) continue;
 
             // `_xlnm.Print_Area` and its siblings are ranges rather than expressions and are read
             // by `XlsxPrintNames`; letting one through here would make a rule naming it parse.
             if (name.StartsWith("_xlnm.", StringComparison.Ordinal)) continue;
 
-            if (element.Value.Trim() is { Length: > 0 } body) names[name] = body;
+            if (element.Value.Trim() is not { Length: > 0 } body) continue;
+            if (isLocal) local.Add(name);
+            else if (local.Contains(name)) continue;
+            names[name] = body;
         }
 
         return names;
@@ -315,7 +338,8 @@ internal static class XlsxConditionalStyles
         string sheetName,
         Dictionary<string, string> names,
         int anchorRow,
-        int anchorColumn)
+        int anchorColumn,
+        Func<string, Sheet?>? otherSheet)
     {
         List<string> formulas = [.. Xlsx.Children(rule, "formula").Select(static f => f.Value)];
 
@@ -329,10 +353,14 @@ internal static class XlsxConditionalStyles
                 // below can only reach a formula that used to paint nothing at all. That is this
                 // round's confinement guarantee, and it is structural rather than measured.
                 return (ICondition?)Comparison.Parse(formulas[0])
-                       ?? Expression.Parse(formulas[0], sheetName, names, anchorRow, anchorColumn);
+                       ?? Expression.Parse(
+                           formulas[0], sheetName, names, anchorRow, anchorColumn, otherSheet);
 
             case "cellIs":
-                return CellIs.Parse(Xlsx.Attribute(rule, "operator"), formulas);
+                return CellIs.Parse(
+                    Xlsx.Attribute(rule, "operator"), formulas,
+                    text => Expression.Parse(
+                        text, sheetName, names, anchorRow, anchorColumn, otherSheet)?.Root);
 
             case "containsText":
                 return TextPredicate.Of(TextMatch.Contains, Xlsx.Attribute(rule, "text"));
@@ -510,6 +538,8 @@ internal static class XlsxConditionalStyles
         public bool Holds(Sheet sheet, int row, int column, int anchorRow, int anchorColumn)
         {
             Value cell = sheet.At(row, column);
+            if (cell.IsError) return false;
+
             bool blank = cell.Number is null
                          && (cell.Text is null || cell.Text.AsSpan().Trim(' ').Length == 0);
             return blank == Wanted;
@@ -611,7 +641,7 @@ internal static class XlsxConditionalStyles
     /// <summary>Reads every stated cell of one worksheet into the shape the rules ask against.</summary>
     /// <param name="worksheet">The sheet's own root.</param>
     /// <param name="shared">The workbook's shared strings.</param>
-    private static Sheet ReadSheet(XElement worksheet, XlsxSharedStrings shared)
+    internal static Sheet ReadSheet(XElement worksheet, XlsxSharedStrings shared)
     {
         Sheet sheet = new();
 
@@ -680,7 +710,7 @@ internal static class XlsxConditionalStyles
                 return Value.OfText(inline);
 
             case "e":
-                return null;
+                return Value.Error;
 
             default:
                 return Xlsx.Child(cell, "v")?.Value is { } text

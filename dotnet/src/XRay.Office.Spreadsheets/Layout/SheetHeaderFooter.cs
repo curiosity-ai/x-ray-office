@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
+using XRay.Office.Vector;
 
 namespace XRay.Office.Spreadsheets.Layout;
 
@@ -108,6 +110,9 @@ public readonly record struct SheetHeaderSegment(
         bool? bold = null, bool? italic = null)
         => new(null, field, size, family, bold, italic);
 
+    /// <summary>The colour <c>&amp;K</c> states, or null for the automatic one.</summary>
+    public Colour? Colour { get; init; }
+
     /// <summary>True when this is a field rather than literal text.</summary>
     public bool IsField => Text is null;
 }
@@ -130,6 +135,14 @@ public sealed record SheetHeaderPart(IReadOnlyList<SheetHeaderSegment> Segments)
 
     /// <summary>True when the part draws nothing.</summary>
     public bool IsEmpty => Segments.Count == 0;
+
+    /// <summary>
+    /// The line <c>&amp;G</c> stands on, counted from zero, or null when the part states none.
+    /// </summary>
+    public int? PictureLine { get; init; }
+
+    /// <summary>The picture <c>&amp;G</c> stands for, which the sheet's own drawing part holds.</summary>
+    public SheetHeaderPicture? Picture { get; init; }
 
     /// <summary>
     /// The part's text with its fields filled in.
@@ -179,7 +192,7 @@ public sealed record SheetHeaderPart(IReadOnlyList<SheetHeaderSegment> Segments)
             {
                 current.Add(new SheetHeaderPiece(
                     context.Value(segment.Field), segment.Size, segment.Family,
-                    segment.Bold, segment.Italic));
+                    segment.Bold, segment.Italic) { Colour = segment.Colour });
                 continue;
             }
 
@@ -194,7 +207,8 @@ public sealed record SheetHeaderPart(IReadOnlyList<SheetHeaderSegment> Segments)
 
                 if (parts[at].Length > 0)
                     current.Add(new SheetHeaderPiece(
-                        parts[at], segment.Size, segment.Family, segment.Bold, segment.Italic));
+                        parts[at], segment.Size, segment.Family, segment.Bold, segment.Italic)
+                        { Colour = segment.Colour });
             }
         }
 
@@ -224,7 +238,8 @@ public sealed record SheetHeaderPart(IReadOnlyList<SheetHeaderSegment> Segments)
                 && merged[^1].Size == piece.Size
                 && merged[^1].Family == piece.Family
                 && merged[^1].Bold == piece.Bold
-                && merged[^1].Italic == piece.Italic)
+                && merged[^1].Italic == piece.Italic
+                && merged[^1].Colour == piece.Colour)
                 merged[^1] = merged[^1] with { Text = merged[^1].Text + piece.Text };
             else
                 merged.Add(piece);
@@ -241,7 +256,19 @@ public sealed record SheetHeaderPart(IReadOnlyList<SheetHeaderSegment> Segments)
 /// <param name="Bold">Whether it is bold, or null for the sheet default.</param>
 /// <param name="Italic">Whether it is italic, or null for the sheet default.</param>
 public readonly record struct SheetHeaderPiece(
-    string Text, Length? Size, string? Family = null, bool? Bold = null, bool? Italic = null);
+    string Text, Length? Size, string? Family = null, bool? Bold = null, bool? Italic = null)
+{
+    /// <summary>The colour the text is drawn in, or null for the automatic one.</summary>
+    public Colour? Colour { get; init; }
+}
+
+/// <summary>A picture in a page header or footer: what <c>&amp;G</c> stands for.</summary>
+/// <param name="Image">The picture's bytes, or null when it is a metafile.</param>
+/// <param name="Vector">The metafile, or null when it is a raster.</param>
+/// <param name="Width">Its stated width at a print scale of 100 %.</param>
+/// <param name="Height">Its stated height.</param>
+public sealed record SheetHeaderPicture(
+    RasterImage? Image, Lazy<VectorImage>? Vector, Length Width, Length Height);
 
 /// <summary>What a header's fields stand for on one printed page.</summary>
 /// <remarks>
@@ -359,7 +386,12 @@ public sealed record SheetHeaderFooter(
     /// </para>
     /// </remarks>
     /// <param name="text">The header string as the file wrote it.</param>
-    public static SheetHeaderFooter ParseCodes(string? text)
+    /// <param name="themeColour">
+    /// The colour of a theme slot at a tint, for the <c>&amp;K01+049</c> form of a colour code. Null
+    /// leaves such text in the automatic colour, which is all a file without a theme can say.
+    /// </param>
+    public static SheetHeaderFooter ParseCodes(
+        string? text, Func<int, double, Colour?>? themeColour = null)
     {
         if (string.IsNullOrEmpty(text)) return Empty;
 
@@ -373,6 +405,8 @@ public sealed record SheetHeaderFooter(
         string? family = null;
         bool? bold = null;
         bool? italic = null;
+        Colour? colour = null;
+        int?[] pictureLines = new int?[3];
         int at = 0;
 
         while (at < text.Length)
@@ -418,6 +452,7 @@ public sealed record SheetHeaderFooter(
                     family = null;
                     bold = null;
                     italic = null;
+                    colour = null;
                     break;
                 case 'C':
                     Flush();
@@ -426,6 +461,7 @@ public sealed record SheetHeaderFooter(
                     family = null;
                     bold = null;
                     italic = null;
+                    colour = null;
                     break;
                 case 'R':
                     Flush();
@@ -434,6 +470,7 @@ public sealed record SheetHeaderFooter(
                     family = null;
                     bold = null;
                     italic = null;
+                    colour = null;
                     break;
 
                 case 'P': Field(SheetHeaderField.PageNumber); break;
@@ -542,9 +579,26 @@ public sealed record SheetHeaderFooter(
                 // documents: 16 of the 29 `&K` occurrences take the theme form, in 5 workbooks,
                 // and our renderings drew `+049`/`+034` **30 times** against the reference's
                 // **0**.
+                //
+                // The colour itself is `convertFontColor` (`:849-862`): a sign in the third place
+                // makes it a theme slot and a tint in percent, anything else is `RRGGBB`.
                 case 'K':
-                    at = Math.Min(text.Length, at + 6);
+                {
+                    Flush();
+                    int end = Math.Min(text.Length, at + 6);
+                    colour = ColourOf(text.AsSpan(at, end - at), themeColour);
+                    at = end;
                     break;
+                }
+
+                // The part's picture. The code says only where it stands; which picture it is
+                // comes from the sheet's own drawing part, one per section.
+                case 'G':
+                {
+                    int part = current == left ? 0 : current == centre ? 1 : 2;
+                    pictureLines[part] ??= Breaks(current) + literal.ToString().Count(c => c == '\n');
+                    break;
+                }
 
                 // The two toggles that reach a face. `&B` and `&I` flip rather than set, and a
                 // band that has never stated one starts from the workbook's own default cell
@@ -572,20 +626,45 @@ public sealed record SheetHeaderFooter(
         Flush();
 
         return new SheetHeaderFooter(
-            new SheetHeaderPart(left), new SheetHeaderPart(centre), new SheetHeaderPart(right));
+            new SheetHeaderPart(left) { PictureLine = pictureLines[0] },
+            new SheetHeaderPart(centre) { PictureLine = pictureLines[1] },
+            new SheetHeaderPart(right) { PictureLine = pictureLines[2] });
+
+        static int Breaks(List<SheetHeaderSegment> segments)
+            => segments.Sum(segment => segment.Text?.Count(c => c == '\n') ?? 0);
 
         void Flush()
         {
             if (literal.Length == 0) return;
             current.Add(
-                SheetHeaderSegment.Literal(literal.ToString(), size, family, bold, italic));
+                SheetHeaderSegment.Literal(literal.ToString(), size, family, bold, italic)
+                    with { Colour = colour });
             literal.Clear();
         }
 
         void Field(SheetHeaderField field)
         {
             Flush();
-            current.Add(SheetHeaderSegment.Of(field, size, family, bold, italic));
+            current.Add(
+                SheetHeaderSegment.Of(field, size, family, bold, italic) with { Colour = colour });
         }
+    }
+
+    /// <summary>What the six characters after <c>&amp;K</c> name, or null when they name no colour.</summary>
+    private static Colour? ColourOf(ReadOnlySpan<char> code, Func<int, double, Colour?>? themeColour)
+    {
+        if (code.Length < 6) return null;
+
+        if (code[2] is '+' or '-')
+        {
+            return int.TryParse(code[..2], NumberStyles.None, CultureInfo.InvariantCulture, out int slot)
+                && int.TryParse(code[2..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int tint)
+                ? themeColour?.Invoke(slot, tint / 100.0)
+                : null;
+        }
+
+        return uint.TryParse(code, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint rgb)
+            ? Colour.FromRgb(rgb)
+            : null;
     }
 }

@@ -29,6 +29,7 @@ internal readonly record struct XlsxRunColour(uint? Rgb, int? Indexed, int? Them
 /// states none. Carried because an <c>rPr</c> may name a face the cell's own font does not, and the
 /// declaration is what decides the fallback when that face is not installed.
 /// </param>
+/// <param name="Escapement">The run's <c>vertAlign</c>, or null when it states none.</param>
 /// <remarks>
 /// <see cref="Underline"/> and <see cref="StruckThrough"/> were absent from this record for
 /// several rounds while the same two properties were read on the <em>cell</em> path, so an
@@ -43,9 +44,7 @@ internal readonly record struct XlsxRunColour(uint? Rgb, int? Indexed, int? Them
 /// <see cref="DeclaredFamily"/> arrived by the same route from the other direction: three fields
 /// of a <c>CT_Font</c> were being read and four were not. The pattern is worth naming — this record
 /// is a <em>subset</em> of a schema type, and every field left out of it is silently discarded
-/// rather than failing anywhere. <c>vertAlign</c> is the one still missing, and it is left out
-/// deliberately: a raised run has nowhere to store its magnitude and must also make its line
-/// taller, so it needs a round rather than a field.
+/// rather than failing anywhere. <c>vertAlign</c>, the last one, is <see cref="Escapement"/>.
 /// </remarks>
 internal sealed record XlsxRunFont(
     string? Family,
@@ -55,7 +54,8 @@ internal sealed record XlsxRunFont(
     XlsxRunColour? Colour,
     SheetUnderline? Underline = null,
     bool? StruckThrough = null,
-    int? DeclaredFamily = null);
+    int? DeclaredFamily = null,
+    SheetEscapement? Escapement = null);
 
 /// <summary>One stretch of a rich string, as character offsets into the flattened text.</summary>
 /// <param name="Start">Its first character.</param>
@@ -152,6 +152,9 @@ internal static class XlsxRichRuns
             ? XlsxCellFormats.UnderlineOf(stated)
             : null;
         bool? struckThrough = Toggle(Xlsx.Child(properties, "strike"));
+        SheetEscapement? escapement = Xlsx.Child(properties, "vertAlign") is { } raised
+            ? XlsxCellFormats.EscapementOf(raised)
+            : null;
 
         // Every field, or a run stating only the one left out is read as stating nothing and is
         // discarded whole. The merge that brought DeclaredFamily and Underline together in this
@@ -159,9 +162,11 @@ internal static class XlsxRichRuns
         // <family>-only run the field exists for.
         return family is null && points is null && bold is null && italic is null && colour is null
                && underline is null && struckThrough is null && declared is null
+               && escapement is null
             ? null
             : new XlsxRunFont(
-                family, points, bold, italic, colour, underline, struckThrough, declared);
+                family, points, bold, italic, colour, underline, struckThrough, declared,
+                escapement);
     }
 
     /// <summary>

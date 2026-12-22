@@ -21,6 +21,8 @@ namespace XRay.Office.Spreadsheets.Layout;
 /// <param name="Width">How far its pen travels.</param>
 /// <param name="Underline">The line under this segment alone.</param>
 /// <param name="StruckThrough">Whether this segment alone is struck through.</param>
+/// <param name="Raise">How far above the line superscript stands; negative below it.</param>
+/// <param name="FullSize">The size before superscript or subscript made it smaller, which measures the line.</param>
 /// <remarks>
 /// <see cref="Underline"/> and <see cref="StruckThrough"/> are per segment because they are the
 /// two properties a rich cell can change part-way through a line and the only ones a rule has to
@@ -38,7 +40,13 @@ internal sealed record SheetTextSegment(
     Length Offset,
     Length Width,
     SheetUnderline Underline = SheetUnderline.None,
-    bool StruckThrough = false);
+    bool StruckThrough = false,
+    Length Raise = default,
+    Length FullSize = default)
+{
+    /// <summary>The size the line is measured by: a superscript's own, before it is reduced.</summary>
+    public Length LineSize => FullSize > Length.Zero ? FullSize : Size;
+}
 
 /// <summary>A shaped piece of cell text, positioned once it is placed.</summary>
 /// <remarks>
@@ -143,10 +151,10 @@ internal sealed class SheetTextRun
     /// sixteen-point word inside a ten-point cell pushes the whole line's baseline down. That is
     /// EditEngine's rule as much as Writer's, and it is why the metrics travel with the segment.
     /// </remarks>
-    public Length Ascent => Extreme(segment => segment.Face.AscentAt(segment.Size));
+    public Length Ascent => Extreme(segment => segment.Face.AscentAt(segment.LineSize));
 
     /// <summary>The distance from the baseline to the bottom of the deepest segment.</summary>
-    public Length Descent => Extreme(segment => segment.Face.DescentAt(segment.Size));
+    public Length Descent => Extreme(segment => segment.Face.DescentAt(segment.LineSize));
 
     /// <summary>How tall Calc considers this run's line: ascent plus descent, with no line gap.</summary>
     public Length LineHeight => Ascent + Descent;
@@ -162,7 +170,7 @@ internal sealed class SheetTextRun
                 {
                     Font = segment.Face.Reference,
                     FontSize = segment.Size,
-                    Origin = new DocPoint(origin.X + segment.Offset, origin.Y),
+                    Origin = new DocPoint(origin.X + segment.Offset, origin.Y - segment.Raise),
                     Glyphs = segment.Glyphs,
                     Text = segment.Text,
                     ClusterMap = segment.Clusters,
@@ -400,9 +408,18 @@ internal static class SheetText
             Length size = SizeOf(SizeStatedBy(portion.Format), scale, percent);
             if (size <= Length.Zero) continue;
 
+            int appended = segments.Count;
+            SheetEscapement escapement = portion.Format.Escapement;
             Append(
-                segments, text[from..to], face, size, portion.Format.Colour,
+                segments, text[from..to], face,
+                escapement == SheetEscapement.None ? size : size * EscapedSize, portion.Format.Colour,
                 portion.Format.Underline, portion.Format.IsStruckThrough, ref offset);
+
+            if (escapement == SheetEscapement.None) continue;
+
+            Length raise = RaiseOf(face, size, escapement);
+            for (int at = appended; at < segments.Count; at++)
+                segments[at] = segments[at] with { Raise = raise, FullSize = size };
         }
 
         return segments.Count == 0 ? null : new SheetTextRun(segments, offset);
@@ -425,6 +442,31 @@ internal static class SheetText
     /// measures very slightly differently.
     /// </para>
     /// </remarks>
+    /// <summary>How much of its size a superscript or subscript keeps: <c>DFLT_ESC_PROP</c>.</summary>
+    private const double EscapedSize = 0.58;
+
+    /// <summary>
+    /// How far above the line an escaped portion stands, negative for a subscript.
+    /// </summary>
+    /// <remarks>
+    /// The importers ask for the automatic escapement, which is what the reduction leaves free: that
+    /// share of the ascent upwards, or of the descent downwards, each as its part of the face's height
+    /// and applied to the font size (<c>SvxFont::SetNonAutoEscapement</c>,
+    /// <c>editeng/source/items/svxfont.cxx:69-99</c>).
+    /// </remarks>
+    private static Length RaiseOf(SheetFace face, Length size, SheetEscapement escapement)
+    {
+        Length ascent = face.AscentAt(size);
+        Length descent = face.DescentAt(size);
+        double height = (ascent + descent).Emu;
+        if (height <= 0) return Length.Zero;
+
+        double share = escapement == SheetEscapement.Superscript
+            ? ascent.Emu / height
+            : -(descent.Emu / height);
+        return size * (share * (1 - EscapedSize));
+    }
+
     private static void Append(
         List<SheetTextSegment> segments,
         string text,

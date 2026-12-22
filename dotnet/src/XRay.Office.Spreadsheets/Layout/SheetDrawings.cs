@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using XRay.Office.Core.Charts;
 using XRay.Office.Core.Geometry;
 using XRay.Office.Core.Graphics;
@@ -302,6 +303,21 @@ public sealed record SheetDrawing
     /// <summary>The <c>a:avLst</c> the shape states, overriding the preset's own defaults.</summary>
     public IReadOnlyDictionary<string, double>? Adjustments { get; init; }
 
+    /// <summary>
+    /// The <c>a:custGeom</c> whose outline is used instead of a preset's, or null.
+    /// </summary>
+    /// <remarks>Kept as markup because its guides are evaluated at the size the anchor gives.</remarks>
+    public XElement? CustomGeometry { get; init; }
+
+    /// <summary>The arrowhead at the first point of the outline, when that is an open line.</summary>
+    public LineEnd HeadEnd { get; init; }
+
+    /// <summary>The arrowhead at its last point.</summary>
+    public LineEnd TailEnd { get; init; }
+
+    /// <summary>The outline's dash as an <c>a:prstDash</c> names it, or null when it is solid.</summary>
+    public string? Dash { get; init; }
+
     /// <summary>The glow around the drawing, or null when it has none. See <see cref="ShapeEffects"/>.</summary>
     public ShapeGlow? Glow { get; init; }
 
@@ -479,6 +495,24 @@ public readonly record struct SheetDrawingPart(
 
     /// <summary>The <c>a:avLst</c> the leaf states, overriding the preset's own defaults.</summary>
     public IReadOnlyDictionary<string, double>? Adjustments { get; init; }
+
+    /// <summary>
+    /// The <c>a:custGeom</c> whose outline is used instead of a preset's, or null.
+    /// </summary>
+    /// <remarks>Kept as markup because its guides are evaluated at the size the anchor gives.</remarks>
+    public XElement? CustomGeometry { get; init; }
+
+    /// <summary>The arrowhead at the first point of the outline, when that is an open line.</summary>
+    public LineEnd HeadEnd { get; init; }
+
+    /// <summary>The arrowhead at its last point.</summary>
+    public LineEnd TailEnd { get; init; }
+
+    /// <summary>The outline's dash as an <c>a:prstDash</c> names it, or null when it is solid.</summary>
+    public string? Dash { get; init; }
+
+    /// <summary>The text the part carries, or null. It is laid out in the part's own rectangle.</summary>
+    public SheetShapeText? Text { get; init; }
 
     /// <summary>True when there is something here to paint.</summary>
     public bool HasPicture => Image is not null || Vector is not null;

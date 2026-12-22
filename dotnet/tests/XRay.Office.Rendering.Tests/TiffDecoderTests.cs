@@ -204,6 +204,21 @@ public sealed class TiffDecoderTests
         }
     }
 
+    /// <summary>65,536 tiles that each claim the whole file, which holds only codes that write nothing.</summary>
+    [Fact]
+    public void TilesThatShareOneLongStripAreNotEachReadToItsEnd()
+    {
+        byte[] clears = new byte[2_250_000];
+        for (int bit = 0; bit < clears.Length * 8; bit += 9) clears[bit >> 3] |= (byte)(128 >> (bit & 7));
+
+        byte[] file = Tiff(4096, 4096, 8, 1, 1, clears, (259, 5), (322, 16), (323, 16),
+            (324, Longs([.. Enumerable.Repeat(8, 65536)])));
+
+        long started = Environment.TickCount64;
+        Decode(file).ShouldNotBeNull();
+        (Environment.TickCount64 - started).ShouldBeLessThan(20_000);
+    }
+
     // ------------------------------------------------------------------ writing one
 
     private static int[] Longs(params int[] values) => values;

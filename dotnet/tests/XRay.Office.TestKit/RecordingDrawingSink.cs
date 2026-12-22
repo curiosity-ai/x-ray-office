@@ -74,7 +74,7 @@ public sealed class RecordingDrawingSink : IDrawingSink
         ArgumentNullException.ThrowIfNull(path);
 
         _current?.Fills.Add(paint);
-        _current?.FilledPaths.Add(new DrawnFill(Bounds(path), paint));
+        _current?.FilledPaths.Add(new DrawnFill(Bounds(path), paint, rule));
     }
 
     /// <summary>
@@ -258,7 +258,8 @@ public sealed record DrawnPage(DocSize Size)
 /// <summary>One recorded filled path, as its bounding box and the paint it was filled with.</summary>
 /// <param name="Bounds">The path's extent, which for everything drawn so far <em>is</em> the shape.</param>
 /// <param name="Paint">What it was filled with.</param>
-public readonly record struct DrawnFill(DocRect Bounds, Paint Paint);
+/// <param name="Rule">The rule its overlapping contours are filled by.</param>
+public readonly record struct DrawnFill(DocRect Bounds, Paint Paint, FillRule Rule = FillRule.NonZero);
 
 /// <summary>One recorded stroked path, as its geometry and the pen it was stroked with.</summary>
 /// <param name="Bounds">The path's extent; for a straight line, the line.</param>

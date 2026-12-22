@@ -445,7 +445,7 @@ internal static class SheetOptimalRowHeights
                 string text = cell.GetOwnText();
                 if (text.Length == 0) continue;
 
-                SheetCellFormat format = formats.At(cell.Row, cell.Column);
+                SheetCellFormat format = formats.MeasuredAt(cell.Row, cell.Column);
 
                 // The same wrap decision the drawing path makes, so that a row is measured exactly
                 // when its text will be broken — including Calc's rule that a plain number never
@@ -505,7 +505,7 @@ internal static class SheetOptimalRowHeights
                     && !sheet.HoldsField(cell.Row, cell.Column);
 
                 IReadOnlyList<SheetTextPortion>? portions =
-                    sheet.RichText.At(cell.Row, cell.Column, text);
+                    sheet.PortionsOf(cell.Row, cell.Column, text, cell.Value, format);
 
                 // A turned cell's size is its text's *width* put through the angle, which
                 // `RotatedHeight` reproduces — but only along Calc's direct-output path, which is
