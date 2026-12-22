@@ -753,7 +753,7 @@ public sealed class LineFiller
     /// three the subset drops — <c>'\r'</c>, <c>'\n'</c> and U+2029 — are the ones a reader might
     /// be using to mark the end of the paragraph itself.
     /// </remarks>
-    private static bool IsLineSeparator(char character)
+    internal static bool IsLineSeparator(char character)
         => character is '\u2028' or '\u000B' or '\u000C' or '\u0085';
 
     /// <summary>

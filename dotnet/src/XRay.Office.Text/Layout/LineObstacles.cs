@@ -29,6 +29,27 @@ public readonly record struct LineSpace(Length Left, Length Width, Length Descen
     public bool IsBlocked => Width <= Length.Zero;
 }
 
+/// <summary>Which floating frames a line break gets below: <c>w:br/@w:clear</c>.</summary>
+public enum LineBreakClear
+{
+    /// <summary>None: an ordinary line break.</summary>
+    None,
+
+    /// <summary>The ones reaching left of the break.</summary>
+    Left,
+
+    /// <summary>The ones reaching right of it.</summary>
+    Right,
+
+    /// <summary>Every one.</summary>
+    All,
+}
+
+/// <summary>A line break that ends its line below the floating frames beside it.</summary>
+/// <param name="Offset">Where its character is in the paragraph's text.</param>
+/// <param name="Clear">Which frames it clears.</param>
+public readonly record struct ClearingBreak(int Offset, LineBreakClear Clear);
+
 /// <summary>
 /// What narrows a paragraph's lines: the floating frames the text has to flow around.
 /// </summary>
@@ -58,6 +79,15 @@ public interface ILineObstacles
     /// <param name="height">How tall the box is.</param>
     /// <param name="wanted">The stretch the paragraph's indents and area would have given it.</param>
     LineSpace SpaceFor(Length top, Length height, LineSpace wanted);
+
+    /// <summary>
+    /// How far down the frames a clearing line break has to get past reach, measured from the
+    /// paragraph's own top; zero when there is nothing to clear.
+    /// </summary>
+    /// <remarks>Writer's <c>SwTextFly::GetMaxBottom</c>.</remarks>
+    /// <param name="at">Where across the text area the break sits.</param>
+    /// <param name="clear">Which frames it clears.</param>
+    Length BottomToClear(Length at, LineBreakClear clear) => Length.Zero;
 
     /// <summary>True when nothing here can narrow a line, so the caller can take its fast path.</summary>
     /// <remarks>

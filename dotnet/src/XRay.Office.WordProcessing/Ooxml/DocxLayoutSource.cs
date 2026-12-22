@@ -1307,7 +1307,11 @@ public sealed partial class DocxLayoutSource
                     StartsNewPage = startsPage || format.StartsNewPage,
                     StartsNewColumn = startsColumn,
                 }
-                : format) with { TextGrid = TextGridOf(properties) },
+                : format) with
+            {
+                TextGrid = TextGridOf(properties),
+                ClearingBreaks = walker.ClearingBreaks,
+            },
             Label = label,
 
             // #i3952#: a tab or a run of spaces does not raise a line's height in a Word document, and a
@@ -1408,6 +1412,7 @@ public sealed partial class DocxLayoutSource
                     StartsNewPage = !cut.IsColumn,
                     StartsNewColumn = cut.IsColumn,
                     TextGrid = read.Format.TextGrid,
+                    ClearingBreaks = ClearingBreaksIn(read.Format, cut.At, end),
                 },
                 Frames =
                 [
@@ -1422,7 +1427,10 @@ public sealed partial class DocxLayoutSource
             pieces.Add(part.Text.Length == 0 ? AsMark(part) : part);
         }
 
-        PageParagraph head = Cut(read, 0, headEnd, isLast: false);
+        PageParagraph head = Cut(read, 0, headEnd, isLast: false) with
+        {
+            Format = read.DeclaredFormat with { ClearingBreaks = ClearingBreaksIn(read.Format, 0, headEnd) },
+        };
         _brokenOff = pieces;
         return head.Text.Length == 0 ? AsMark(head) : head;
 
@@ -1470,6 +1478,13 @@ public sealed partial class DocxLayoutSource
 
     /// <summary>What a paragraph's breaks cut off it, waiting for <see cref="Walk{T}"/> to add after it.</summary>
     private List<PageParagraph> _brokenOff = [];
+
+    private static IReadOnlyList<ClearingBreak> ClearingBreaksIn(ParagraphFormat whole, int start, int end)
+        => whole.ClearingBreaks.Count == 0
+            ? whole.ClearingBreaks
+            : [.. whole.ClearingBreaks
+                .Where(at => at.Offset >= start && at.Offset < end)
+                .Select(at => at with { Offset = at.Offset - start })];
 
     /// <summary>The part of a paragraph between two breaks, with everything its text carries but its frames.</summary>
     private static PageParagraph Cut(PageParagraph whole, int start, int end, bool isLast) => whole with
@@ -2570,6 +2585,19 @@ public sealed partial class DocxLayoutSource
         /// <summary>The legacy form checkboxes in the paragraph, with the offsets they sit at.</summary>
         internal List<CheckBoxAnchor> CheckBoxes => _checkBoxes;
 
+        /// <summary>The line breaks stating <c>w:clear</c>.</summary>
+        internal List<ClearingBreak> ClearingBreaks => _clearingBreaks;
+
+        private readonly List<ClearingBreak> _clearingBreaks = [];
+
+        private static LineBreakClear ClearOf(XElement lineBreak) => Word.Attribute(lineBreak, "clear") switch
+        {
+            "left" => LineBreakClear.Left,
+            "right" => LineBreakClear.Right,
+            "all" => LineBreakClear.All,
+            _ => LineBreakClear.None,
+        };
+
         private readonly List<CheckBoxAnchor> _checkBoxes = [];
 
         /// <summary>Whether a <c>w:checkBox</c> is ticked.</summary>
@@ -2886,7 +2914,11 @@ public sealed partial class DocxLayoutSource
                         {
                             case "page": AddBreak(isColumn: false); break;
                             case "column" when _breaksColumns: AddBreak(isColumn: true); break;
-                            default: Emit(LineSeparator.ToString()); break;
+                            default:
+                                if (ClearOf(child) is var clear and not LineBreakClear.None)
+                                    _clearingBreaks.Add(new ClearingBreak(_builder.Length, clear));
+                                Emit(LineSeparator.ToString());
+                                break;
                         }
 
                         break;

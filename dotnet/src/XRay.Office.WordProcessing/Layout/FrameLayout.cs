@@ -1715,6 +1715,25 @@ internal sealed class FrameObstacles : ILineObstacles
         return new LineSpace(wanted.Left, wanted.Width, descent);
     }
 
+    /// <inheritdoc/>
+    public Length BottomToClear(Length at, LineBreakClear clear)
+    {
+        Length x = _left + at;
+        Length lowest = _origin;
+
+        foreach (WrapObstacle obstacle in _obstacles)
+        {
+            // One hanging out of a header or a footer narrows a body line and is not cleared by one.
+            if (obstacle.IsInFurniture) continue;
+            if (clear == LineBreakClear.Left && x < obstacle.Area.X) continue;
+            if (clear == LineBreakClear.Right && x > obstacle.Area.Right) continue;
+
+            lowest = Length.Max(lowest, obstacle.Area.Bottom);
+        }
+
+        return lowest - _origin;
+    }
+
     /// <summary>The obstacles in left-to-right order, which is the order the walk depends on.</summary>
     private IEnumerable<WrapObstacle> Sorted()
         => _obstacles.OrderBy(obstacle => obstacle.Area.X.Emu);
