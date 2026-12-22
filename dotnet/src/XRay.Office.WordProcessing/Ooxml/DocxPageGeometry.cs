@@ -107,6 +107,7 @@ internal static class DocxPageGeometry
         Length bottom = Twips(margins, "bottom") ?? fallback.Margins.Bottom;
         Length headerDistance = Twips(margins, "header") ?? Length.Zero;
         Length footerDistance = Twips(margins, "footer") ?? Length.Zero;
+        (top, bottom) = PageMarginFit.Apply(height, top, bottom);
 
         return new PageGeometry
         {
@@ -131,6 +132,7 @@ internal static class DocxPageGeometry
             // `sprmSDxaColumns` fallback of 708 twips says in the other unit. Zero would be a gutter of
             // nothing *and* a column 8% too wide, since the width is the measure less the gaps.
             ColumnGap = Twips(columns, "space") ?? DefaultColumnGap,
+            ColumnRuler = Ruler(columns),
             IsLandscape = landscape,
 
             // w:sectPr/w:bidi, which is a different statement from a paragraph's w:bidi and does a
@@ -302,6 +304,26 @@ internal static class DocxPageGeometry
             ? Length.FromTwips(twips)
             : null;
 
+    /// <summary>The section's own column widths, or null when they are even.</summary>
+    /// <remarks>
+    /// LibreOffice's reading rather than the schema's: the widths count unless <c>w:equalWidth</c> is on,
+    /// though its default is on, and only when there is one for every column
+    /// (<c>SectionPropertyMap::ApplyColumnProperties</c>). Measured on 26.8.4.1 for both.
+    /// </remarks>
+    private static ColumnRuler? Ruler(XElement? columns)
+    {
+        if (columns is null || Word.Attribute(columns, "equalWidth") is "1" or "true" or "on") return null;
+
+        XElement[] listed = [.. Word.Children(columns, "col")];
+        if (listed.Length < 2 || listed.Length != ColumnCount(columns)) return null;
+
+        Length[] widths = [.. listed.Select(column => Twips(column, "w") ?? Length.Zero)];
+        if (widths.Any(width => width <= Length.Zero)) return null;
+
+        return new ColumnRuler(
+            widths, [.. listed.SkipLast(1).Select(column => Twips(column, "space") ?? Length.Zero)]);
+    }
+
     /// <summary>
     /// How many columns the section has.
     /// </summary>
@@ -309,7 +331,7 @@ internal static class DocxPageGeometry
     /// From <c>w:num</c> when it is there, otherwise from the count of <c>w:col</c> children — a
     /// section with unequal columns lists them individually and need not state the number twice.
     /// </remarks>
-    private static int ColumnCount(XElement? columns)
+    internal static int ColumnCount(XElement? columns)
     {
         if (columns is null) return 1;
 

@@ -194,8 +194,14 @@ public enum FrameVerticalOrigin
     /// <summary>The anchor paragraph's top.</summary>
     Paragraph,
 
-    /// <summary>The anchoring line's top, which for a one-line anchor is the paragraph's.</summary>
+    /// <summary>
+    /// The anchoring line's top edge, which for a one-line anchor is the paragraph's. It has no height, so
+    /// an alignment puts that edge of the frame on it: a bottom-aligned frame stands above the line.
+    /// </summary>
     Line,
+
+    /// <summary>From the anchoring line's top to the paragraph's end, for ODF's character origins.</summary>
+    LineToParagraphEnd,
 
     /// <summary>
     /// The band between the sheet's top edge and the body: OOXML's <c>topMargin</c>, VML's

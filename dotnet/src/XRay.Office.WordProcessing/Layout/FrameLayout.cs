@@ -255,7 +255,11 @@ public static class FrameLayout
                 new DocRect(page.X, page.Y, page.Width, body.Y - page.Y),
             FrameVerticalOrigin.BottomMarginArea =>
                 new DocRect(page.X, body.Bottom, page.Width, page.Bottom - body.Bottom),
-            FrameVerticalOrigin.Line =>
+            // `TEXT_LINE` has a position and no height: Word's top, centre and bottom put the object's
+            // top, middle and bottom edge on the line's top edge, clear of it by the object's own
+            // spacing (`tocntntanchoredobjectposition.cxx`:338-427).
+            FrameVerticalOrigin.Line => new DocRect(column.X, lineTop, column.Width, Length.Zero),
+            FrameVerticalOrigin.LineToParagraphEnd =>
                 new DocRect(column.X, lineTop, column.Width, text.Bottom - lineTop),
             _ => new DocRect(column.X, anchorTop, column.Width, text.Bottom - anchorTop),
         };
@@ -278,11 +282,14 @@ public static class FrameLayout
             _ => horizontal.X + frame.HorizontalOffset,
         };
 
+        bool onLine = frame.VerticalOrigin == FrameVerticalOrigin.Line;
+
         Length y = frame.VerticalAlignment switch
         {
-            FrameVerticalAlignment.Top => vertical.Y,
+            FrameVerticalAlignment.Top => vertical.Y + (onLine ? frame.Spacing.Top : Length.Zero),
             FrameVerticalAlignment.Middle => vertical.Y + ((vertical.Height - aligned.Height) / 2),
-            FrameVerticalAlignment.Bottom => vertical.Bottom - aligned.Height,
+            FrameVerticalAlignment.Bottom =>
+                vertical.Bottom - aligned.Height - (onLine ? frame.Spacing.Bottom : Length.Zero),
             _ => vertical.Y + frame.VerticalOffset,
         };
 
@@ -817,10 +824,14 @@ internal sealed class FrameResolution
     /// Whether a wrap-through object is exempt from the page clip — see
     /// <see cref="PaginationOptions.DisablesOffPagePositioning"/>.
     /// </param>
+    /// <param name="anchorLines">
+    /// The earliest line each line-anchored frame's anchor has been on, kept from one pass to the next.
+    /// </param>
     public static FrameResolution Of(
         IReadOnlyList<PageBlock> blocks,
         IReadOnlyList<PaginatedSection> sections,
         IReadOnlyList<LaidOutPage> pages,
+        Dictionary<PageFrame, int> anchorLines,
         bool collapsesSpacing = false,
         bool addsCellLineSpacing = false,
         bool capturesOnPage = true,
@@ -830,6 +841,41 @@ internal sealed class FrameResolution
     {
         Dictionary<int, Placement> placements = [];
 
+        // Where a line-anchored frame hangs: the top of the line holding its anchor, when that line is on
+        // the page the paragraph starts on. A frame that pushes its own anchor on to a later line stays on
+        // the first one it had, or the two would chase each other from pass to pass.
+        Dictionary<PageFrame, Length> lineTops = new(ReferenceEqualityComparer.Instance);
+
+        void FindLine(PageParagraph paragraph, PlacedLine line, Length top)
+        {
+            foreach (PageFrame frame in paragraph.Frames)
+            {
+                if (frame.VerticalOrigin != FrameVerticalOrigin.Line) continue;
+
+                if (line.Box.Line.Start <= frame.AnchorOffset
+                    && (frame.AnchorOffset < line.Box.Line.End || line.Box.Line.EndsParagraph))
+                {
+                    anchorLines[frame] = anchorLines.TryGetValue(frame, out int earlier)
+                        ? Math.Min(earlier, line.LineIndex)
+                        : line.LineIndex;
+                }
+
+                if (anchorLines.TryGetValue(frame, out int held) && held == line.LineIndex) lineTops[frame] = top;
+            }
+        }
+
+        void FindLines(PlacedFlow flow)
+        {
+            foreach (PlacedLine line in flow.Lines)
+            {
+                if (line.ParagraphIndex >= 0 && line.ParagraphIndex < flow.Blocks.Count
+                    && flow.Blocks[line.ParagraphIndex] is PageParagraph { Frames.Count: > 0 } anchor)
+                {
+                    FindLine(anchor, line, flow.Area.Y + line.Top);
+                }
+            }
+        }
+
         for (int index = 0; index < pages.Count; index++)
         {
             LaidOutPage page = pages[index];
@@ -838,15 +884,22 @@ internal sealed class FrameResolution
             // because the lines are in order, and a page later in the list cannot hold an earlier start.
             foreach (PlacedLine line in page.Lines)
             {
-                if (!line.StartsParagraph) continue;
-                if (placements.ContainsKey(line.ParagraphIndex)) continue;
+                if (line.StartsParagraph && !placements.ContainsKey(line.ParagraphIndex))
+                {
+                    placements[line.ParagraphIndex] = new Placement(
+                        index,
+                        page,
+                        page.ColumnArea(line),
+                        page.BodyArea.Y + line.Top,
+                        page.BodyArea.Y + line.ParagraphTop);
+                }
 
-                placements[line.ParagraphIndex] = new Placement(
-                    index,
-                    page,
-                    page.ColumnArea(line),
-                    page.BodyArea.Y + line.Top,
-                    page.BodyArea.Y + line.ParagraphTop);
+                if (placements.TryGetValue(line.ParagraphIndex, out Placement start) && start.Index == index
+                    && line.ParagraphIndex < blocks.Count
+                    && blocks[line.ParagraphIndex] is PageParagraph { Frames.Count: > 0 } anchor)
+                {
+                    FindLine(anchor, line, page.BodyArea.Y + line.Top);
+                }
             }
         }
 
@@ -910,7 +963,7 @@ internal sealed class FrameResolution
                     origin,
                     anchorTop,
                     rightHandPage: page.Number % 2 == 1,
-                    anchorLineTop: anchorLineTop,
+                    anchorLineTop: lineTops.GetValueOrDefault(stated, anchorLineTop),
                     bodyArea: page.BodyArea,
                     capturesOnPage: capturesOnPage,
                     capturesWrappedObjects: capturesWrappedObjects,
@@ -1095,6 +1148,8 @@ internal sealed class FrameResolution
         {
             foreach ((PlacedFlow flow, FrameAnchorPlace place) in FlowsOn(pages[index]))
             {
+                FindLines(flow);
+
                 foreach (PlacedLine line in flow.Lines)
                 {
                     if (line.ParagraphIndex < 0 || line.ParagraphIndex >= flow.Blocks.Count) continue;
@@ -1158,6 +1213,8 @@ internal sealed class FrameResolution
 
                 foreach (PlacedFlow flow in Inside(content))
                 {
+                    FindLines(flow);
+
                     foreach (PlacedLine line in flow.Lines)
                     {
                         if (line.ParagraphIndex < 0 || line.ParagraphIndex >= flow.Blocks.Count) continue;

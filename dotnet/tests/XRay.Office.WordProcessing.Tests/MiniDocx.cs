@@ -38,7 +38,7 @@ internal static class MiniDocx
     /// <summary>Builds the package.</summary>
     public static MemoryStream Build(
         string body, string styles = "", string settings = "", string? sectionProperties = null,
-        string? numbering = null)
+        string? numbering = null, string? comments = null)
     {
         const string ContentTypes = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -97,6 +97,12 @@ internal static class MiniDocx
             {
                 Write(archive, "word/numbering.xml",
                       $"""<?xml version="1.0" encoding="UTF-8"?><w:numbering xmlns:w="{W}">{numbering}</w:numbering>""");
+            }
+
+            if (comments is not null)
+            {
+                Write(archive, "word/comments.xml",
+                      $"""<?xml version="1.0" encoding="UTF-8"?><w:comments xmlns:w="{W}">{comments}</w:comments>""");
             }
 
             Write(archive, "word/document.xml",

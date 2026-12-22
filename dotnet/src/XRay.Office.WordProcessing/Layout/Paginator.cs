@@ -784,8 +784,9 @@ public sealed class Paginator
         // because a frame need not be anchored in the body: one anchored in a table cell or a header is
         // reached through the flow it landed in, which exists only once a page has been filled. Scanning
         // the blocks instead returned early on exactly those documents and left their frames unplaced.
+        Dictionary<PageFrame, int> anchorLines = new(ReferenceEqualityComparer.Instance);
         FrameResolution resolution = FrameResolution.Of(
-            blocks, withFrames, pages, _options.CollapsesSpacing, _options.AddsCellLineSpacing,
+            blocks, withFrames, pages, anchorLines, _options.CollapsesSpacing, _options.AddsCellLineSpacing,
             _options.CapturesAnchoredObjectsOnPage, _options.CapturesWrappedObjects,
             _options.NarrowsCaptureToBody, _options.DisablesOffPagePositioning);
         if (resolution.IsEmpty) return Numbered(pages, blocks);
@@ -807,7 +808,7 @@ public sealed class Paginator
             }
 
             FrameResolution settled = FrameResolution.Of(
-                blocks, withFrames, next, _options.CollapsesSpacing, _options.AddsCellLineSpacing,
+                blocks, withFrames, next, anchorLines, _options.CollapsesSpacing, _options.AddsCellLineSpacing,
                 _options.CapturesAnchoredObjectsOnPage, _options.CapturesWrappedObjects,
                 _options.NarrowsCaptureToBody, _options.DisablesOffPagePositioning);
             pages = next;
@@ -1693,6 +1694,19 @@ public sealed class Paginator
                 continue;
             }
 
+            // The same for a column break, which moves on from whatever the column already holds. `EmitPage`
+            // ends the page instead when the column is the last. What an earlier section on the page left in
+            // a column of the same number does not count: this section's own columns start below it.
+            bool startsColumn = lineIndex == 0 && paragraph.Format.StartsNewColumn;
+            bool columnIsUnused = columnIsEmpty || (column > 0 && used <= columnTop);
+            if (startsColumn && !columnIsUnused)
+            {
+                int broke = pages.Count;
+                EmitPage();
+                if (pages.Count != broke) TakeDeferredRestart(broke);
+                continue;
+            }
+
             // Writer's `HasParaSpaceAtPages`, which is what decides whether the top-of-frame rule applies
             // at all: the document's first page keeps a paragraph's space-before, an explicit page break
             // keeps it, and an automatic break in the body drops it. Only asked where the rule can bite —
@@ -1717,10 +1731,14 @@ public sealed class Paginator
             // **all eight**, mode and geometry alike, where we put it at 81.4. This supersedes the note
             // on `CollapsesUpperAtPageTop` claiming a plain section break sets no page description and
             // collapses like any other; that was measured against 24.2.7.2.
+            //
+            // A column break keeps the space at the top of the column it opens in both modes: measured on
+            // 26.8.4.1 at `compatibilityMode` 12 and 15.
             bool keepsSpaceHere =
-                column == 0
+                (startsColumn && column > 0)
+                || column == 0
                 && (pages.Count == 0
-                    || (paragraph.Format.StartsNewPage && !_options.CollapsesUpperAtPageTop)
+                    || ((paragraph.Format.StartsNewPage || startsColumn) && !_options.CollapsesUpperAtPageTop)
                     || (pageIsSectionFirst
                         && geometry.Break is not (SectionBreak.Continuous or SectionBreak.NewColumn)));
 
@@ -2081,6 +2099,7 @@ public sealed class Paginator
             if (index <= 0 || index >= blocks.Count) return false;
 
             if (blocks[index] is PageParagraph { Format.StartsNewPage: true }
+                or PageParagraph { Format.StartsNewColumn: true }
                 or PageTable { StartsNewPage: true })
             {
                 return true;
@@ -3879,9 +3898,8 @@ public sealed class Paginator
     /// it, so they are offset separately from the rows that follow.
     /// </para>
     /// <para>
-    /// A continuation whose headings would leave no room for a single ordinary row still gets them: the
-    /// alternative is a page holding a heading and nothing else followed by another just like it, which
-    /// does not terminate.
+    /// A continuation repeats its headings unless its first row fits a page only without them — see
+    /// <see cref="NeedsTheHeadingsRoom"/>. A row that would not fit either way still goes under them.
     /// </para>
     /// <para>
     /// Three things can go on the page, in this order: the rest of a row the previous page broke, the run
@@ -3921,7 +3939,10 @@ public sealed class Paginator
 
         // The headings, moved from the top of the table to the top of this part. Only on a continuation:
         // on the table's own first part they are the rows about to be placed.
-        int headings = Math.Min(Math.Max(table.HeaderRowCount, 0), from);
+        int headings =
+            drawn <= Length.Zero && NeedsTheHeadingsRoom(table, heights, from, body.Height)
+                ? 0
+                : Math.Min(Math.Max(table.HeaderRowCount, 0), from);
         Length placed = Length.Zero;
 
         for (int row = 0; row < headings; row++) placed += heights[row];
@@ -4273,6 +4294,32 @@ public sealed class Paginator
         => row >= Math.Max(table.HeaderRowCount, 0)
            && !table.Rows[row].HasExactHeight
            && (table.Rows[row].CanSplit || rowHeight > columnHeight);
+
+    /// <summary>
+    /// Whether a row fits a page of its own but not one that repeats the headings first.
+    /// </summary>
+    /// <remarks>
+    /// Such a row, when it may not break, reached past the bottom of the page under the repeated headings
+    /// and lost what lay there. It gets a page without them, as in Word, and they come back on the page
+    /// after it: <c>SwTabFrame::RowFitsUnderHeadline</c>. LibreOffice does this from 27.2 (f0e78f28ee6);
+    /// 26.8 still loses the text. A row taller than the page itself is broken instead, so it keeps them.
+    /// </remarks>
+    /// <param name="table">The table.</param>
+    /// <param name="heights">Its row heights.</param>
+    /// <param name="row">The first row of a continuation.</param>
+    /// <param name="columnHeight">The height of a whole column.</param>
+    private static bool NeedsTheHeadingsRoom(
+        PageTable table, List<Length> heights, int row, Length columnHeight)
+    {
+        int headings = Math.Max(table.HeaderRowCount, 0);
+        if (headings == 0 || row < headings || row >= heights.Count) return false;
+        if (MaySplit(table, row, heights[row], columnHeight) || heights[row] > columnHeight) return false;
+
+        Length needed = heights[row];
+        for (int heading = 0; heading < headings; heading++) needed += heights[heading];
+
+        return needed > columnHeight;
+    }
 
     /// <summary>
     /// Whether a cell merged down past a row may be divided when that row is broken.

@@ -7,6 +7,7 @@ using XRay.Office.Core.Extraction;
 using XRay.Office.Core.Numbering;
 using XRay.Office.Ooxml;
 using XRay.Office.Ooxml.DrawingML;
+using XRay.Office.Ooxml.OfficeMath;
 using XRay.Office.Core.Threading;
 
 namespace XRay.Office.WordProcessing.Ooxml;
@@ -351,8 +352,10 @@ public sealed partial class DocxContentReader
         }
 
         if (numId is null or "0") return (null, null);
+        if (WordNumbering.LevelOf(level) is not { } listed) return (null, null);
 
-        string? marker = _numbering.Advance(numId, Math.Clamp(level, 0, WordNumbering.LevelCount - 1));
+        level = listed;
+        string? marker = _numbering.Advance(numId, level);
         return (headingLevel is null ? level : null, marker);
     }
 
@@ -365,6 +368,12 @@ public sealed partial class DocxContentReader
 
         foreach (XElement child in container.Elements())
         {
+            if (child.Name.NamespaceName == OoxmlNamespaces.OfficeMath)
+            {
+                ReadFormula(child, paragraph, paragraphStyleId, hyperlink);
+                continue;
+            }
+
             if (child.Name.NamespaceName != OoxmlNamespaces.WordprocessingML) continue;
 
             switch (child.Name.LocalName)
@@ -428,6 +437,59 @@ public sealed partial class DocxContentReader
         }
 
         _depth--;
+    }
+
+    /// <summary>
+    /// Reads a formula as one line of text (see <see cref="OfficeMathLine"/>), then the comments on it.
+    /// </summary>
+    /// <remarks>
+    /// The characters are the ones the layout draws, so extraction holds what the page shows. Writer dropped a
+    /// <c>w:commentReference</c> inside a formula with the formula's own markup, and now anchors the comment
+    /// behind it (tdf#170236).
+    /// </remarks>
+    private void ReadFormula(
+        XElement formula, ContentParagraph paragraph, string? paragraphStyleId, string? hyperlink)
+    {
+        XElement? runProperties = null;
+        bool? isSubscript = null;
+
+        OfficeMathLine.Write(
+            formula,
+            text =>
+            {
+                WordCharacterFormat format =
+                    WordCharacterFormat.Resolve(_styles, runProperties, paragraphStyleId, _file.Theme);
+                if (format.IsHidden) return;
+
+                if (isSubscript is { } lowered)
+                {
+                    format = format with { IsSubscript = lowered, IsSuperscript = !lowered };
+                }
+
+                Emit(
+                    paragraph, text, format,
+                    _styles.DisplayName(Word.Value(runProperties, "rStyle"), WordStyleType.Character), hyperlink);
+            },
+            (run, content) =>
+            {
+                XElement? outer = runProperties;
+                runProperties = Word.Child(run, "rPr") ?? outer;
+                content();
+                runProperties = outer;
+            },
+            (lowered, content) =>
+            {
+                bool? outer = isSubscript;
+                isSubscript = lowered;
+                content();
+                isSubscript = outer;
+            });
+
+        foreach (XElement reference in formula.Descendants(
+            XName.Get("commentReference", OoxmlNamespaces.WordprocessingML)))
+        {
+            HoistComment(Word.Attribute(reference, "id"));
+        }
     }
 
     private void ReadRun(

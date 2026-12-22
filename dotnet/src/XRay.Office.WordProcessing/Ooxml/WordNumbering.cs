@@ -117,6 +117,22 @@ public sealed class WordNumbering
     /// </summary>
     public const int LevelCount = 9;
 
+    /// <summary>
+    /// The list level a <c>w:ilvl</c> puts a paragraph at, or null when it takes the paragraph out of its list.
+    /// </summary>
+    /// <remarks>
+    /// One past the last level is how Word writes "not numbered" beside a <c>w:numId</c> that still names a
+    /// list: no label and no list indent. Any other value outside the nine is no level at all and leaves
+    /// the first, as in Writer (<c>DomainMapper_Impl::finishParagraph</c>, 18d836b3ed1).
+    /// </remarks>
+    /// <param name="stated">What the file states, or null for nothing.</param>
+    internal static int? LevelOf(int? stated) => stated switch
+    {
+        LevelCount => null,
+        >= 0 and < LevelCount => stated,
+        _ => 0,
+    };
+
     private readonly Dictionary<string, Dictionary<int, WordNumberingLevel>> _abstractNumbering =
         new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _instanceToAbstract = new(StringComparer.Ordinal);

@@ -163,7 +163,7 @@ public static class DiagramParts
     /// <remarks>
     /// Some older decks, apparently Office 2008 for Mac's, write the element in the main DrawingML
     /// namespace, <c>a:relIds</c>; the attributes are the same. LibreOffice accepts both from
-    /// 49bd7e314bd.
+    /// 49bd7e314bd (PPTX) and cda42b8ab22 (DOCX).
     /// </remarks>
     private static XElement? Part(
         DiagramPartSource source, string partName, XElement graphicData, string attribute)

@@ -182,7 +182,8 @@ public sealed partial class DocxLayoutSource
         }
 
         if (numId is null or "0") return null;
-        return (numId, Math.Clamp(level ?? 0, 0, WordNumbering.LevelCount - 1));
+        if (WordNumbering.LevelOf(level) is not { } listed) return null;
+        return (numId, listed);
     }
 
     /// <summary>

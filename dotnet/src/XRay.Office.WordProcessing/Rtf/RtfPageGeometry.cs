@@ -420,6 +420,8 @@ internal sealed class RtfPageGeometry
                 HeaderDistance is { } hd ? Length.FromTwips(hd) : Core.Units.Length.Zero;
             Core.Units.Length footerDistance =
                 FooterDistance is { } fd ? Length.FromTwips(fd) : Core.Units.Length.Zero;
+            (top, bottom) = Model.PageMarginFit.Apply(
+                Height is { } stated ? Length.FromTwips(stated) : PageGeometry.Letter.Size.Height, top, bottom);
 
             return new WritingSection
             {

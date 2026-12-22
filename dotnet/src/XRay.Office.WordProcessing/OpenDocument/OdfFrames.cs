@@ -245,7 +245,7 @@ internal static class OdfFrames
             HorizontalAlignment = HorizontalAlignmentOf(style.HorizontalPosition),
             HorizontalOffset = Measure(element, "x") ?? Translation(element).X,
             VerticalOrigin = VerticalOriginOf(style.VerticalRelative),
-            VerticalAlignment = VerticalAlignmentOf(style.VerticalPosition),
+            VerticalAlignment = VerticalAlignmentOf(style.VerticalPosition, style.VerticalRelative),
             VerticalOffset = Measure(element, "y") ?? Translation(element).Y,
             Spacing = style.Spacing,
             Padding = style.Padding,
@@ -531,12 +531,19 @@ internal static class OdfFrames
     {
         "page" => FrameVerticalOrigin.Page,
         "page-content" => FrameVerticalOrigin.PageMargin,
-        "line" or "char" or "baseline" or "text" => FrameVerticalOrigin.Line,
+        "line" => FrameVerticalOrigin.Line,
+        "char" or "baseline" or "text" => FrameVerticalOrigin.LineToParagraphEnd,
         _ => FrameVerticalOrigin.Paragraph,
     };
 
-    private static FrameVerticalAlignment VerticalAlignmentOf(string? value) => value switch
+    /// <remarks>
+    /// Against the line, ODF's words are the other way round from Word's: <c>top</c> is above the line's top
+    /// edge and <c>bottom</c> below it (<c>LINE_TOP</c> and <c>LINE_BOTTOM</c>).
+    /// </remarks>
+    private static FrameVerticalAlignment VerticalAlignmentOf(string? value, string? relative) => value switch
     {
+        "top" when relative == "line" => FrameVerticalAlignment.Bottom,
+        "bottom" when relative == "line" => FrameVerticalAlignment.Top,
         "top" => FrameVerticalAlignment.Top,
         "middle" => FrameVerticalAlignment.Middle,
         "bottom" or "below" => FrameVerticalAlignment.Bottom,

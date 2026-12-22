@@ -373,6 +373,8 @@ public sealed partial class DocxLayoutSource
         _pendingBelowTarget = -1;
         _indexFieldDepth = 0;
         _sectionLeftMargins = LeftMargins(body);
+        _sectionsInColumns = [.. body.Descendants(Word.Name("sectPr"))
+            .Select(section => DocxPageGeometry.ColumnCount(Word.Child(section, "cols")) > 1)];
         _sectionGrids = SectionGrids(body);
         _textWidth = TextWidthOf(body);
 
@@ -933,17 +935,15 @@ public sealed partial class DocxLayoutSource
     /// section that follows onto page four. Nine of the corpus's 200 documents change with this rule.
     /// </para>
     /// <para>
-    /// Column breaks are not guarded here because the reader does not model one: only
-    /// <c>w:br w:type="page"</c> reaches <see cref="ParagraphFormat.StartsNewPage"/>, so the flag this
-    /// test used to read can never have meant a column break. That is a real gap in the other direction —
-    /// 26.2.4.2 keeps a mark carrying a column break and gives it a page, and we drop it — and it is
-    /// recorded in <c>dotnet/probes/words-e-01/results.md</c> rather than guessed at here.
+    /// A column break does save it, as <c>bIsColumnBreak</c> says — see
+    /// <see cref="ParagraphFormat.StartsNewColumn"/>.
     /// </para>
     /// </remarks>
     private static bool IsSectionMarkOnly(PageParagraph paragraph)
         => paragraph.Text.Length == 0
            && paragraph.Frames.Count == 0
-           && paragraph.Notes.Count == 0;
+           && paragraph.Notes.Count == 0
+           && !paragraph.Format.StartsNewColumn;
 
     /// <summary>
     /// The break each section begins with, indexed as <see cref="_sectionIndex"/> counts them.
@@ -1092,7 +1092,11 @@ public sealed partial class DocxLayoutSource
                 // behind for the paragraph after it, and that bookkeeping lives in `Paragraph`.
                 if (Paragraph(child) is { } paragraph)
                 {
-                    if (endsSection && _blocksInSection > 0 && IsSectionMarkOnly(paragraph))
+                    List<PageParagraph> brokenOff = _brokenOff;
+                    _brokenOff = [];
+
+                    if (endsSection && _blocksInSection > 0 && brokenOff.Count == 0
+                        && IsSectionMarkOnly(paragraph))
                     {
                         // Dropped — but its space-after is not dropped with it. See BelowSpacing.
                         _pendingBelowSpacing = paragraph.DeclaredFormat.SpaceAfter;
@@ -1102,6 +1106,7 @@ public sealed partial class DocxLayoutSource
                     {
                         HandOnBelowSpacing(into, paragraph.Format.StartsNewPage);
                         into.Add(block);
+                        into.AddRange(brokenOff.OfType<T>());
                     }
                 }
 
@@ -1198,10 +1203,17 @@ public sealed partial class DocxLayoutSource
         bool breaksPage = _pageBreakPending;
         _pageBreakPending = false;
 
+        // Writer ignores a break of either kind in a note or a text box, and a page break in a table
+        // (`DomainMapper_Impl::deferBreak`).
+        bool mayBreak = citation is null && _inBody && !InHeaderFooter
+            && _frameDepth == 0 && _noteDepth == 0 && _tableDepth == 0;
+        bool opensSection = _blocksInSection == 0;
+
         RunWalker walker = new(
             CitationOf, Symbol, _constants, _footnoteNumber, _endnoteNumber, StyleReferenceText,
             _indexFieldDepth,
-            linkTarget: LinksResolvable && citation is null ? LinkTarget : null);
+            linkTarget: LinksResolvable && citation is null ? LinkTarget : null,
+            breaksColumns: mayBreak);
         walker.Walk(element, citation);
 
         // Carried to the paragraph after this one, exactly as the note counters are: a `TOC` field's
@@ -1230,6 +1242,7 @@ public sealed partial class DocxLayoutSource
         //
         // The mark's style rather than the body's, because a list label takes the formatting of the
         // paragraph mark — which is what `w:pPr/w:rPr` is for, and the one place it is visible.
+        ParagraphFormat unlisted = format;
         (PageLabel? label, format) = ListFormatting(properties, format, mark, markFace ?? face);
 
         // The runs first, then the text they map: `Apply` rewrites both together, and the offsets it
@@ -1243,7 +1256,33 @@ public sealed partial class DocxLayoutSource
         // text — see the `case "drawing"` in the walk below — so this is the same test.
         bool empty = walker.Text.Length == 0;
         WordTextStyle text = empty ? mark : body;
+        OpenTypeFace textFace = face;
         if (empty) face = markFace ?? face;
+
+        // What the breaks do: one behind everything carries a page break on to the next paragraph, one in
+        // front of everything is this paragraph's own, and the rest cut it. A section's first paragraph is cut
+        // even by a leading break, which leaves an empty line in front of it.
+        List<RunWalker.Break> cuts = mayBreak ? [.. walker.Breaks] : [];
+        bool carriesPageBreak = cuts.Count > 0 && !cuts[^1].IsColumn && cuts[^1].At == mapped.Length;
+        if (carriesPageBreak) cuts.RemoveAt(cuts.Count - 1);
+
+        bool startsPage = breaksPage;
+
+        // The paragraph after a trailing page break has no space above whatever the compatibility mode.
+        if (breaksPage) format = format with { SpaceBefore = Length.Zero };
+
+        bool startsColumn = false;
+        if (cuts.Count > 0 && cuts[0].At == 0 && !opensSection)
+        {
+            startsPage |= !cuts[0].IsColumn;
+            startsColumn = cuts[0].IsColumn;
+            cuts.RemoveAt(0);
+
+            if (startsColumn && _compatibilityMode >= 15) format = format with { SpaceBefore = Length.Zero };
+        }
+
+        int headEnd = cuts.Count > 0 ? cuts[0].At : mapped.Length;
+        int headFrames = cuts.Count > 0 ? cuts[0].FramesBefore : walker.Frames.Count;
 
         PageParagraph read = new()
         {
@@ -1254,8 +1293,12 @@ public sealed partial class DocxLayoutSource
             Colour = text.Colour ?? Colour.Transparent,
             Shading = ShadeColour(WordParagraphFormats.ShadingOf(_styles, properties)),
             Borders = ParagraphBorders(properties),
-            Format = (breaksPage || walker.BreaksPageHere
-                ? format with { StartsNewPage = true }
+            Format = (startsPage || startsColumn
+                ? format with
+                {
+                    StartsNewPage = startsPage || format.StartsNewPage,
+                    StartsNewColumn = startsColumn,
+                }
                 : format) with { TextGrid = TextGridOf(properties) },
             Label = label,
 
@@ -1293,7 +1336,10 @@ public sealed partial class DocxLayoutSource
             Runs = runs,
             Fields = walker.Fields,
             Notes = NotesOf(walker.Notes),
-            Frames = FramesOf(walker.Frames, walker.CheckBoxes, properties),
+            Frames = FramesOf(
+                walker.Frames[..headFrames],
+                cuts.Count == 0 ? walker.CheckBoxes : [.. walker.CheckBoxes.Where(box => box.Offset < headEnd)],
+                properties),
             Anchors = walker.Anchors,
             OutlineLevel = OutlineLevelOf(properties),
             Source = element,
@@ -1304,7 +1350,7 @@ public sealed partial class DocxLayoutSource
         // one only when it is not in a footnote, a shape or a comment — and overwriting here is what
         // makes that true here too: whatever a nested flow left behind is replaced by this paragraph's
         // own answer, so a break inside a caption cannot push the paragraph after the caption's frame.
-        _pageBreakPending = walker.BreaksPage;
+        _pageBreakPending = carriesPageBreak;
 
         // After the walk, so a STYLEREF in *this* paragraph still quotes the one before it. Word's own
         // search runs backwards from the field, and a heading whose own text is what a caption inside it
@@ -1314,8 +1360,139 @@ public sealed partial class DocxLayoutSource
             _styleText[styled] = mapped;
         }
 
-        return read;
+        if (cuts.Count == 0) return read;
+
+        // Writer finishes the paragraph at the break and starts another with the same properties, less the
+        // ones that belong to a paragraph's beginning: its label and list, its space above and its first
+        // line's indent (`DomainMapper_Impl::PushProperties`). A section's leading break has nothing in front
+        // of it, so both halves keep them.
+        List<PageParagraph> pieces = [];
+        for (int piece = 0; piece < cuts.Count; piece++)
+        {
+            RunWalker.Break cut = cuts[piece];
+            bool isLast = piece == cuts.Count - 1;
+            int end = isLast ? mapped.Length : cuts[piece + 1].At;
+            int endFrame = isLast ? walker.Frames.Count : cuts[piece + 1].FramesBefore;
+
+            (PageLabel? ownLabel, ParagraphFormat ownFormat) = cut.At == 0
+                ? ListFormatting(properties, unlisted, mark, markFace ?? textFace)
+                : (null, unlisted with { SpaceBefore = Length.Zero, FirstLineIndent = Length.Zero });
+
+            if (cut.At == 0)
+            {
+                ownFormat = ownFormat with
+                {
+                    SpaceBefore = cut.IsColumn ? AboveLeadingColumnBreak(ownFormat) : Length.Zero,
+                };
+            }
+
+            PageParagraph part = Cut(read, cut.At, end, isLast) with
+            {
+                Label = ownLabel,
+                Format = ownFormat with
+                {
+                    StartsNewPage = !cut.IsColumn,
+                    StartsNewColumn = cut.IsColumn,
+                    TextGrid = read.Format.TextGrid,
+                },
+                Frames =
+                [
+                    .. FramesOf(
+                        walker.Frames[cut.FramesBefore..endFrame],
+                        [.. walker.CheckBoxes.Where(box => box.Offset >= cut.At && (isLast || box.Offset < end))],
+                        properties)
+                    .Select(frame => frame with { AnchorOffset = Math.Max(0, frame.AnchorOffset - cut.At) }),
+                ],
+            };
+
+            pieces.Add(part.Text.Length == 0 ? AsMark(part) : part);
+        }
+
+        PageParagraph head = Cut(read, 0, headEnd, isLast: false);
+        _brokenOff = pieces;
+        return head.Text.Length == 0 ? AsMark(head) : head;
+
+        PageParagraph AsMark(PageParagraph part) => part with
+        {
+            Face = markFace ?? textFace,
+            Font = _references.GetValueOrDefault(mark.FaceKey),
+            Colour = mark.Colour ?? Colour.Transparent,
+            Item = mark.FontItem,
+            EmSize = mark.Size,
+            Language = mark.Language,
+            Shaping = new ShapingOptions(Language: mark.Language, DisableKerning: !mark.AutoKerning),
+            Tracking = mark.Tracking,
+            WidthPerCent = mark.WidthPerCent,
+        };
     }
+
+    /// <summary>
+    /// The space above a section's first paragraph when a column break opens it.
+    /// </summary>
+    /// <remarks>
+    /// In the second column LibreOffice puts the paragraph's own space above on top of what any other
+    /// paragraph gets there: nothing at <c>compatibilityMode</c> 15, and before it what exceeds the space
+    /// after the empty line in front of it. In a section of one column there is no such addition. Read off
+    /// 26.8.4.1 at spacings of 10, 40 and 50 pt in both modes.
+    /// <para>
+    /// The empty line's space after is added because the paginator takes it off again.
+    /// </para>
+    /// </remarks>
+    private Length AboveLeadingColumnBreak(ParagraphFormat format)
+    {
+        bool inColumns = _sectionIndex < _sectionsInColumns.Count && _sectionsInColumns[_sectionIndex];
+        if (!inColumns) return format.SpaceBefore;
+
+        Length excess = _compatibilityMode < 15 && format.SpaceBefore > format.SpaceAfter
+            ? format.SpaceBefore - format.SpaceAfter
+            : Length.Zero;
+
+        return format.SpaceBefore + excess + format.SpaceAfter;
+    }
+
+    /// <summary>Whether each section of the body has more than one column, in order.</summary>
+    private List<bool> _sectionsInColumns = [];
+
+    /// <summary>What a paragraph's breaks cut off it, waiting for <see cref="Walk{T}"/> to add after it.</summary>
+    private List<PageParagraph> _brokenOff = [];
+
+    /// <summary>The part of a paragraph between two breaks, with everything its text carries but its frames.</summary>
+    private static PageParagraph Cut(PageParagraph whole, int start, int end, bool isLast) => whole with
+    {
+        Text = whole.Text[start..end],
+        Runs =
+        [
+            .. whole.Runs
+                .Where(run => run.Start < end && run.Start + run.Length > start)
+                .Select(run => run with
+                {
+                    Start = Math.Max(run.Start, start) - start,
+                    Length = Math.Min(run.Start + run.Length, end) - Math.Max(run.Start, start),
+                }),
+        ],
+        Fields =
+        [
+            .. whole.Fields
+                .Where(field => field.Start >= start && field.Start < end)
+                .Select(field => field with
+                {
+                    Start = field.Start - start,
+                    Length = Math.Min(field.End, end) - field.Start,
+                }),
+        ],
+        Notes =
+        [
+            .. whole.Notes
+                .Where(note => note.Offset >= start && note.Offset < end)
+                .Select(note => note with { Offset = note.Offset - start }),
+        ],
+        Anchors =
+        [
+            .. whole.Anchors
+                .Where(anchor => anchor.Offset >= start && (isLast || anchor.Offset < end))
+                .Select(anchor => anchor with { Offset = anchor.Offset - start }),
+        ],
+    };
 
     /// <summary>
     /// The text last read in each paragraph style, which is what a <c>STYLEREF</c> quotes.
@@ -1980,6 +2157,10 @@ public sealed partial class DocxLayoutSource
         /// without this the suppression below would reach only the entry that shares a paragraph with
         /// the field's own <c>fldChar begin</c>. See <see cref="_indexResults"/>.
         /// </param>
+        /// <param name="breaksColumns">
+        /// Whether a column break is recorded in <see cref="Breaks"/>; elsewhere than in the body it is read
+        /// as a line break.
+        /// </param>
         internal RunWalker(
             Func<bool, int, string> citation,
             Func<string?, char, (string Text, OpenTypeFace Face, FontReference? Font)?> symbol,
@@ -1988,9 +2169,11 @@ public sealed partial class DocxLayoutSource
             int endnote = 0,
             Func<string, string?>? styleReference = null,
             int indexFieldDepth = 0,
-            Func<string, string?>? linkTarget = null)
+            Func<string, string?>? linkTarget = null,
+            bool breaksColumns = false)
         {
             _linkTarget = linkTarget;
+            _breaksColumns = breaksColumns;
             _citationOf = citation;
             _symbolOf = symbol;
             _constants = constants;
@@ -2055,26 +2238,33 @@ public sealed partial class DocxLayoutSource
         /// <summary>How many endnotes it cited.</summary>
         internal int EndnotesSeen { get; private set; }
 
-        /// <summary>Where in the text the last <c>w:br w:type="page"</c> fell, or −1 for none.</summary>
-        private int _pageBreakAt = -1;
+        /// <summary>A page or column break, which contributes no character.</summary>
+        /// <param name="At">Where in the text it fell.</param>
+        /// <param name="FramesBefore">How many of <see cref="Frames"/> came before it.</param>
+        /// <param name="IsColumn">Whether it only ends the column.</param>
+        internal readonly record struct Break(int At, int FramesBefore, bool IsColumn);
 
-        /// <summary>
-        /// True when a <c>w:br w:type="page"</c> ended the paragraph, so the <em>next</em> one starts a page.
-        /// </summary>
+        private readonly List<Break> _breaks = [];
+
+        private readonly bool _breaksColumns;
+
+        /// <summary>The page and column breaks, in order and at most one to a place.</summary>
         /// <remarks>
-        /// A page break is written at the point in the text where the page ends, and the layout model says
-        /// "this paragraph starts a page" — the same shape Writer's <c>BreakType_PAGE_BEFORE</c> has, and
-        /// the same shape the DOC and RTF forms state directly. Which paragraph it lands on is decided by
-        /// what follows the break rather than by the paragraph boundary: LibreOffice defers the break and
-        /// applies it at the next run of text (<c>DomainMapper::lcl_utext</c>, which calls
-        /// <c>deferBreak(PAGE_BREAK)</c> for U+000C and inserts <c>BreakType_PAGE_BEFORE</c> into the
-        /// <em>current</em> paragraph context on the next text it sees). So a break with text after it in
-        /// the same paragraph breaks before that paragraph, and only one with nothing after it carries over.
+        /// LibreOffice defers a break and applies it at the next text (<c>DomainMapper::lcl_utext</c>), so
+        /// several with nothing between them are one, and a page break outranks a column break.
         /// </remarks>
-        internal bool BreaksPage => _pageBreakAt >= 0 && _pageBreakAt >= _builder.Length;
+        internal IReadOnlyList<Break> Breaks => _breaks;
 
-        /// <summary>True when the break fell before this paragraph's own text, so this one starts a page.</summary>
-        internal bool BreaksPageHere => _pageBreakAt >= 0 && _pageBreakAt < _builder.Length;
+        private void AddBreak(bool isColumn)
+        {
+            if (_breaks.Count > 0 && _breaks[^1].At == _builder.Length)
+            {
+                if (!isColumn) _breaks[^1] = _breaks[^1] with { IsColumn = false };
+                return;
+            }
+
+            _breaks.Add(new Break(_builder.Length, _frames.Count, isColumn));
+        }
 
         private bool _inInstruction;
 
@@ -2418,7 +2608,7 @@ public sealed partial class DocxLayoutSource
                         _frames.Add(new FrameAnchor(_builder.Length, child));
                     }
 
-                    AppendMath(child, depth + 1);
+                    AppendMath(child);
                     continue;
                 }
 
@@ -2677,8 +2867,13 @@ public sealed partial class DocxLayoutSource
                     // and then *defers* it, applying it to the paragraph that follows as
                     // `BreakType_PAGE_BEFORE` (`dmapper/DomainMapper.cxx:4379`).
                     case "br" when !Suppressed:
-                        if (Word.Attribute(child, "type") == "page") _pageBreakAt = _builder.Length;
-                        else Emit(LineSeparator.ToString());
+                        switch (Word.Attribute(child, "type"))
+                        {
+                            case "page": AddBreak(isColumn: false); break;
+                            case "column" when _breaksColumns: AddBreak(isColumn: true); break;
+                            default: Emit(LineSeparator.ToString()); break;
+                        }
+
                         break;
 
                     case "footnoteReference" or "endnoteReference":
@@ -2880,264 +3075,37 @@ public sealed partial class DocxLayoutSource
         }
 
         /// <summary>
-        /// Walks a formula, emitting the characters it states and the characters it generates.
+        /// Emits a formula's characters in reading order — see <see cref="OfficeMathLine"/>.
         /// </summary>
         /// <remarks>
-        /// <para>
-        /// OMML states a formula structurally: a fraction is a <c>m:f</c> holding a numerator and a
-        /// denominator and nothing says "draw a rule between them", a radical is a <c>m:rad</c> and
-        /// nothing says <c>U+221A</c>, a delimiter pair is a <c>m:d</c> whose brackets live in
-        /// <em>attributes</em>. So a reader that emits only the <c>m:t</c> leaves draws
-        /// <c>a1b2</c> for a fraction of two subscripted terms and <c>i=1nxi</c> for a sum. Measured
-        /// against 26.2.4.2 on a fifteen-construct ladder
-        /// (<c>tests/corpus/features/words-formula-complexity.docx</c>): fifteen of fifteen wrong, and
-        /// the page's alphanumeric count identical on both sides throughout, so no gate column could
-        /// see it.
-        /// </para>
         /// <para>
         /// <strong>This is the one-dimensional half.</strong> The reference builds a StarMath object per
-        /// <c>m:oMath</c> and lays it out in two dimensions — a stacked fraction, limits above and below
-        /// an n-ary, a vinculum over a radicand. Reproducing that needs a box model with its own
-        /// baseline, which this does not have; what it does is put every generated mark on the line in
-        /// reading order, so the formula is legible, searchable and roughly the right width. The
-        /// vertical half is the height reservation, which gives the line the reference's own height for
-        /// the line even though we draw the content flat.
+        /// <c>m:oMath</c> and lays it out in two dimensions; drawing that needs a box model with its own
+        /// baseline, which this does not have. The vertical half is the height reservation in
+        /// <see cref="MathFrame"/>, which gives the line the reference's own height even though the content
+        /// is drawn flat.
         /// </para>
         /// <para>
-        /// The defaults are the specification's and each costs a formula when it is missed: a
-        /// <c>m:d</c> with no <c>m:begChr</c> is a parenthesis rather than nothing, an <c>m:nary</c>
-        /// with no <c>m:chr</c> is an integral rather than nothing.
+        /// A script is drawn as an ordinary subscript or superscript, through <see cref="ScriptProperties"/>.
+        /// The reference sets one at 60 % (<c>SIZ_INDEX</c>) and drops it by
+        /// <c>max(0.20·em, ascent·0.60·em − 0.30·em)</c>, where <c>w:vertAlign</c> is 58 % and a fixed
+        /// fraction of the font's height: a fraction of a point apart at body size.
         /// </para>
         /// </remarks>
-        /// <param name="element">A node of the formula's subtree.</param>
-        /// <param name="depth">Recursion depth, against the same bound the ordinary walk uses.</param>
-        private void AppendMath(XElement element, int depth)
+        /// <param name="formula">The formula.</param>
+        private void AppendMath(XElement formula)
+            => OfficeMathLine.Write(
+                formula,
+                text => { if (!Suppressed) Emit(text); },
+                (run, content) => Under(Word.Child(run, "rPr") ?? _runProperties, content),
+                (isSubscript, content) => Under(ScriptProperties(_runProperties, isSubscript), content));
+
+        /// <summary>Does something with other run properties in force.</summary>
+        private void Under(XElement? properties, Action content)
         {
-            if (depth > MaxDepth) return;
-
-            switch (element.Name.LocalName)
-            {
-                // Properties and the control run that carries a construct's own formatting. Neither is
-                // drawn, and `m:ctrlPr` holds a `w:rPr` that would otherwise be read as a run's.
-                case "argPr" or "ctrlPr" or "accPr" or "barPr" or "boxPr" or "dPr" or "eqArrPr"
-                    or "fPr" or "funcPr" or "groupChrPr" or "limLowPr" or "limUppPr" or "mPr"
-                    or "mcPr" or "mcs" or "mc" or "naryPr" or "phantPr" or "radPr" or "sPrePr"
-                    or "sSubPr" or "sSubSupPr" or "sSupPr" or "oMathParaPr":
-                    return;
-
-                case "t":
-                    if (!Suppressed) Emit(element.Value);
-                    return;
-
-                case "r":
-                {
-                    // `m:r` carries a `w:rPr` exactly as `w:r` does — that half really is
-                    // WordprocessingML — so the run formatting in force is saved and restored the same
-                    // way. Its `m:t` children are reached by the recursion below.
-                    XElement? outer = _runProperties;
-                    if (Word.Child(element, "rPr") is { } properties) _runProperties = properties;
-                    AppendMathChildren(element, depth);
-                    _runProperties = outer;
-                    return;
-                }
-
-                case "sSub":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "sub", subscript: true, depth);
-                    return;
-
-                case "sSup":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "sup", subscript: false, depth);
-                    return;
-
-                case "sSubSup":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "sub", subscript: true, depth);
-                    AppendScript(element, "sup", subscript: false, depth);
-                    return;
-
-                case "sPre":
-                    // A pre-script states its scripts before the base and draws them to its left.
-                    AppendScript(element, "sub", subscript: true, depth);
-                    AppendScript(element, "sup", subscript: false, depth);
-                    AppendMathChild(element, "e", depth);
-                    return;
-
-                case "f":
-                    // Until there is a box model to stack them in, a fraction reads as a solidus. The
-                    // *height* the reference gives it is reserved regardless — see `DocxMathHeight`.
-                    AppendMathChild(element, "num", depth);
-                    Emit("/");
-                    AppendMathChild(element, "den", depth);
-                    return;
-
-                case "rad":
-                {
-                    if (!MathFlag(MathChild(element, "radPr"), "degHide"))
-                    {
-                        AppendScript(element, "deg", subscript: false, depth);
-                    }
-
-                    Emit("√");
-                    AppendMathChild(element, "e", depth);
-                    return;
-                }
-
-                case "nary":
-                {
-                    XElement? properties = MathChild(element, "naryPr");
-                    Emit(MathValue(properties, "chr") is { Length: > 0 } sign ? sign : "\u222B");
-                    if (!MathFlag(properties, "subHide"))
-                    {
-                        AppendScript(element, "sub", subscript: true, depth);
-                    }
-
-                    if (!MathFlag(properties, "supHide"))
-                    {
-                        AppendScript(element, "sup", subscript: false, depth);
-                    }
-
-                    AppendMathChild(element, "e", depth);
-                    return;
-                }
-
-                case "d":
-                {
-                    // The brackets are attributes rather than elements, and their defaults are real: a
-                    // `m:d` stating nothing is a parenthesised group, not a bare one.
-                    XElement? properties = MathChild(element, "dPr");
-                    Emit(Delimiter(properties, "begChr", "("));
-
-                    bool first = true;
-                    foreach (XElement argument in element.Elements())
-                    {
-                        if (argument.Name.LocalName != "e") continue;
-                        if (!first) Emit(Delimiter(properties, "sepChr", "|"));
-                        AppendMath(argument, depth + 1);
-                        first = false;
-                    }
-
-                    Emit(Delimiter(properties, "endChr", ")"));
-                    return;
-                }
-
-                case "func":
-                    AppendMathChild(element, "fName", depth);
-                    AppendMathChild(element, "e", depth);
-                    return;
-
-                case "acc":
-                    // The accent follows its base as a combining mark, which is where Unicode puts it.
-                    AppendMathChild(element, "e", depth);
-                    Emit(MathValue(MathChild(element, "accPr"), "chr") is { Length: > 0 } accent
-                        ? accent
-                        : "̂");
-                    return;
-
-                case "limLow":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "lim", subscript: true, depth);
-                    return;
-
-                case "limUpp":
-                    AppendMathChild(element, "e", depth);
-                    AppendScript(element, "lim", subscript: false, depth);
-                    return;
-
-                case "m":
-                    // A matrix reads row by row: cells separated by a space, rows by a line break, which
-                    // is what a one-dimensional rendering of a grid can honestly offer.
-                    foreach (XElement row in element.Elements())
-                    {
-                        if (row.Name.LocalName != "mr") continue;
-
-                        bool opening = true;
-                        foreach (XElement cell in row.Elements())
-                        {
-                            if (cell.Name.LocalName != "e") continue;
-                            if (!opening) Emit(" ");
-                            AppendMath(cell, depth + 1);
-                            opening = false;
-                        }
-
-                        Emit("\n");
-                    }
-
-                    return;
-
-                default:
-                    AppendMathChildren(element, depth);
-                    return;
-            }
-        }
-
-        /// <summary>Walks a math element's children, staying inside the math walk.</summary>
-        private void AppendMathChildren(XElement element, int depth)
-        {
-            foreach (XElement child in element.Elements())
-            {
-                // A `w:` element inside a formula — the `w:rPr` of an `m:r` is the common one — belongs
-                // to the ordinary walk, which is what reads run formatting.
-                if (child.Name.NamespaceName == OoxmlNamespaces.OfficeMath) AppendMath(child, depth + 1);
-            }
-        }
-
-        /// <summary>Walks one named child of a math element, if it has one.</summary>
-        private void AppendMathChild(XElement element, string name, int depth)
-        {
-            foreach (XElement child in element.Elements())
-            {
-                if (child.Name.LocalName == name
-                    && child.Name.NamespaceName == OoxmlNamespaces.OfficeMath)
-                {
-                    AppendMath(child, depth + 1);
-                    return;
-                }
-            }
-        }
-
-        /// <summary>
-        /// Walks a script — a subscript, a superscript, a radical's degree or an n-ary's limit — with the
-        /// run properties a raised or lowered run would carry.
-        /// </summary>
-        /// <remarks>
-        /// A synthesised <c>w:rPr</c> is the carrier because it is what the rest of this reader already
-        /// understands: <see cref="WordCharacterFormat"/> turns <c>w:vertAlign</c> into the same
-        /// escapement an ordinary superscript gets, so the script is drawn smaller and off the baseline
-        /// without a second formatting path existing to disagree with the first.
-        /// <para>
-        /// It is not StarMath's own arithmetic, and the residual is measured rather than guessed. The
-        /// reference sets a script at 60 % (<c>SIZ_INDEX</c>) and drops it by
-        /// <c>max(0.20·em, ascent·0.60·em − 0.30·em)</c> — the second arm, a clamp to the delimiter line
-        /// in <c>SmSubSupNode::Arrange</c>, winning for every Latin face — where an ordinary
-        /// <c>w:vertAlign</c> subscript is 58 % and a fixed fraction of the font's height. The gap is a
-        /// fraction of a point at body size and the structure is right; closing it needs the script's
-        /// own escapement computed from the face, which this does not yet do.
-        /// </para>
-        /// </remarks>
-        /// <param name="element">The construct holding the script.</param>
-        /// <param name="name">Which child of it is the script.</param>
-        /// <param name="subscript">True to lower it, false to raise it.</param>
-        /// <param name="depth">Recursion depth.</param>
-        private void AppendScript(XElement element, string name, bool subscript, int depth)
-        {
-            XElement? script = null;
-            foreach (XElement child in element.Elements())
-            {
-                if (child.Name.LocalName == name
-                    && child.Name.NamespaceName == OoxmlNamespaces.OfficeMath)
-                {
-                    script = child;
-                    break;
-                }
-            }
-
-            if (script is null) return;
-
             XElement? outer = _runProperties;
-            _runProperties = ScriptProperties(outer, subscript);
-            AppendMath(script, depth + 1);
+            _runProperties = properties;
+            content();
             _runProperties = outer;
         }
 
@@ -3174,49 +3142,6 @@ public sealed partial class DocxLayoutSource
 
         /// <summary>One synthesised script `w:rPr` per (outer properties, direction) pair.</summary>
         private readonly Dictionary<(XElement?, bool), XElement> _scriptProperties = [];
-
-        /// <summary>A delimiter character stated on <c>m:dPr</c>, or the specification's default.</summary>
-        private static string Delimiter(XElement? properties, string name, string fallback)
-            => MathValue(properties, name) is { Length: > 0 } stated ? stated : fallback;
-
-        /// <summary>
-        /// The <c>m:val</c> of a formula property's named child, or null.
-        /// </summary>
-        /// <remarks>
-        /// <strong>Not <see cref="Word.Value"/>.</strong> That resolves the child and the attribute in
-        /// the WordprocessingML namespace, and a formula states both in its own: <c>&lt;m:chr
-        /// m:val="∑"/&gt;</c>. Asking the `w:` question of an `m:` element does not fail — it answers
-        /// null, which every caller here reads as "not stated" and replaces with a default. Measured:
-        /// the ladder fixture's summation drew <c>∫</c>, because `m:naryPr/m:chr` was invisible and the
-        /// n-ary default is the integral.
-        /// </remarks>
-        private static string? MathValue(XElement? element, string name)
-        {
-            if (element is null) return null;
-
-            XElement? child = element.Element(XName.Get(name, OoxmlNamespaces.OfficeMath));
-            return child?.Attribute(XName.Get("val", OoxmlNamespaces.OfficeMath))?.Value;
-        }
-
-        /// <summary>A formula element's named child, in the math namespace.</summary>
-        private static XElement? MathChild(XElement? element, string name)
-            => element?.Element(XName.Get(name, OoxmlNamespaces.OfficeMath));
-
-        /// <summary>True when a formula property's named flag is on.</summary>
-        /// <remarks>
-        /// An OMML boolean is on when it is present and its <c>m:val</c> is not a false token — the
-        /// same three-valued shape <c>w:val</c> has, so a bare <c>&lt;m:degHide/&gt;</c> means hidden.
-        /// </remarks>
-        private static bool MathFlag(XElement? element, string name)
-        {
-            if (element is null) return false;
-
-            XElement? child = element.Element(XName.Get(name, OoxmlNamespaces.OfficeMath));
-            if (child is null) return false;
-
-            string? value = child.Attribute(XName.Get("val", OoxmlNamespaces.OfficeMath))?.Value;
-            return value is not ("0" or "false" or "off");
-        }
 
         /// <summary>Appends text under the run properties currently in force.</summary>
         private void Emit(string text)
