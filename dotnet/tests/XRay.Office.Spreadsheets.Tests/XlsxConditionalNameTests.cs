@@ -95,4 +95,37 @@ public class XlsxConditionalNameTests
         Painted(Read(string.Empty, Expression(new string('(', 200_000) + "1"))[0]).ShouldBe([false, false]);
         Painted(Read(string.Empty, Expression(new string('-', 200_000) + "1"))[0]).ShouldBe([false, false]);
     }
+
+    /// <summary>A long chain, and names that nest inside names: neither may use up a small stack.</summary>
+    [Fact]
+    public void ADeepRuleDoesNotOverflowTheStack()
+    {
+        string brackets = new('(', 120);
+        string names = string.Concat(Enumerable.Range(0, 15).Select(at =>
+            $"<definedName name=\"deep_{at}\">{brackets}{(at == 14 ? "1" : $"deep_{at + 1}")}{new string(')', 120)}</definedName>"));
+
+        Exception? thrown = null;
+        Thread thread = new(
+            () => thrown = Record.Exception(() =>
+            {
+                Read("", Expression("1" + string.Concat(Enumerable.Repeat("+1", 2000))));
+                Read(names, Expression("A1&gt;deep_0"));
+            }),
+            512 * 1024);
+        thread.Start();
+        thread.Join();
+
+        thrown.ShouldBeNull();
+    }
+
+    [Fact]
+    public void JoinedTextIsNoLongerThanACellHolds()
+    {
+        string Doubled(int times) => string.Concat(
+            Enumerable.Range(0, times).Select(at => $"<definedName name=\"text_{at}\">text_{at + 1}&amp;text_{at + 1}</definedName>"))
+            + $"<definedName name=\"text_{times}\">\"{new string('x', 100)}\"</definedName>";
+
+        Painted(Read(Doubled(4), Expression("LEN(text_0)=1600"))[0]).ShouldBe([true, true]);
+        Painted(Read(Doubled(9), Expression("ISERROR(text_0)"))[0]).ShouldBe([true, true]);
+    }
 }

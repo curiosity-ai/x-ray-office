@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace XRay.Office.Spreadsheets.Layout;
 
@@ -34,6 +35,9 @@ internal static class SheetFormula
     private const int MaxNesting = 128;
 
     private const int MaxNodes = 4096;
+
+    /// <summary>The longest text a cell holds in Excel, past which joining two is an error.</summary>
+    private const int MaxText = 32767;
 
     /// <summary>A parsed expression.</summary>
     internal abstract record Node;
@@ -157,6 +161,9 @@ internal static class SheetFormula
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(sheet);
 
+        // A chain such as 1+1+1 is a tree as deep as it is long, and the caller's stack may be small.
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+
         switch (node)
         {
             case NumberNode number:
@@ -217,7 +224,13 @@ internal static class SheetFormula
                 SheetConditions.Value.Compare(left, right, node.Operator) ? 1 : 0);
         }
 
-        if (node.Operator == "&") return SheetConditions.Value.OfText(Text(left) + Text(right));
+        if (node.Operator == "&")
+        {
+            string first = Text(left), second = Text(right);
+            return first.Length + (long)second.Length > MaxText
+                ? SheetConditions.Value.Error
+                : SheetConditions.Value.OfText(first + second);
+        }
 
         if (Number(left) is not { } a || Number(right) is not { } b) return SheetConditions.Value.Error;
 
@@ -565,7 +578,6 @@ internal static class SheetFormula
            ?? value.Number?.ToString("R", CultureInfo.InvariantCulture)
            ?? string.Empty;
 
-    /// <summary>A recursive-descent parser over one formula's text.</summary>
     /// <summary>What one rule has left of <see cref="MaxNodes"/>, across every name it expands.</summary>
     private sealed class Budget
     {
@@ -577,6 +589,7 @@ internal static class SheetFormula
         }
     }
 
+    /// <summary>A recursive-descent parser over one formula's text.</summary>
     private sealed class Parser
     {
         private readonly string _text;
@@ -625,7 +638,9 @@ internal static class SheetFormula
         /// <param name="minimum">The lowest binding power this call may consume.</param>
         public Node Expression(int minimum)
         {
-            if (_nesting >= MaxNesting) throw new FormatException();
+            // Counted per name, and names nest too, so the stack is asked as well.
+            if (_nesting >= MaxNesting || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+                throw new FormatException();
             _nesting++;
 
             Node left = Unary();
@@ -814,7 +829,8 @@ internal static class SheetFormula
         /// wrote absolutely is already where it belongs and is left alone.
         /// </para>
         /// </remarks>
-        private static Node Rebased(Node node, int anchorRow, int anchorColumn) => node switch
+        private static Node Rebased(Node node, int anchorRow, int anchorColumn)
+            => !RuntimeHelpers.TryEnsureSufficientExecutionStack() ? throw new FormatException() : node switch
         {
             ReferenceNode reference => reference with
             {

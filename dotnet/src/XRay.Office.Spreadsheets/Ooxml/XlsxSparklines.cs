@@ -57,10 +57,22 @@ internal static class XlsxSparklines
                     columns.Add(((Xlsx.Integer(run, "min") ?? 0) - 1, (Xlsx.Integer(run, "max") ?? 0) - 1));
             }
 
+            // Kept once found: a range asks about the same column for each of its cells.
+            Dictionary<int, bool> known = [];
             return new Source(
                 XlsxConditionalStyles.ReadSheet(worksheet, shared),
-                (row, column) => rows.Contains(row)
-                                 || columns.Exists(run => column >= run.First && column <= run.Last));
+                (row, column) => rows.Contains(row) || IsHidden(column));
+
+            bool IsHidden(int column)
+            {
+                if (!known.TryGetValue(column, out bool hidden))
+                {
+                    hidden = columns.Exists(run => column >= run.First && column <= run.Last);
+                    known[column] = hidden;
+                }
+
+                return hidden;
+            }
         }
     }
 
