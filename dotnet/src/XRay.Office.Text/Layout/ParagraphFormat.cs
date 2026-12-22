@@ -712,6 +712,12 @@ public sealed record ParagraphFormat
     /// <summary>True when the paragraph starts a new page.</summary>
     public bool StartsNewPage { get; init; }
 
+    /// <summary>
+    /// True when the paragraph starts a new column, which in the last column of a page, or on a page that has
+    /// only one, is a new page.
+    /// </summary>
+    public bool StartsNewColumn { get; init; }
+
     /// <summary>The width the paragraph's first line has, given the text area's.</summary>
     public Length FirstLineWidth(Length textAreaWidth)
         => Clamp(textAreaWidth - StartIndent - EndIndent - FirstLineIndent);

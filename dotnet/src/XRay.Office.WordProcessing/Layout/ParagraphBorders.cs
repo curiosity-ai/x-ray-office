@@ -224,8 +224,8 @@ public static class ParagraphBorderJoin
             if (stated[i] is not { } borders || !borders.JoinsWith(stated[i + 1])) continue;
             if (blocks[i] is not PageParagraph upper || blocks[i + 1] is not PageParagraph lower) continue;
 
-            // Two paragraphs with a page break between them never share an edge.
-            if (lower.Format.StartsNewPage) continue;
+            // Two paragraphs with a page or column break between them never share an edge.
+            if (lower.Format.StartsNewPage || lower.Format.StartsNewColumn) continue;
 
             (ParagraphBorderSet above, ParagraphBorderSet below) = ParagraphBorderSet.Join(borders);
 

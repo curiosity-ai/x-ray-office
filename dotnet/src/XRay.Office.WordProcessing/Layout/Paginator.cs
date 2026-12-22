@@ -1693,6 +1693,17 @@ public sealed class Paginator
                 continue;
             }
 
+            // The same for a column break, which moves on from whatever the column already holds. `EmitPage`
+            // ends the page instead when the column is the last.
+            bool startsColumn = lineIndex == 0 && paragraph.Format.StartsNewColumn;
+            if (startsColumn && !columnIsEmpty)
+            {
+                int broke = pages.Count;
+                EmitPage();
+                if (pages.Count != broke) TakeDeferredRestart(broke);
+                continue;
+            }
+
             // Writer's `HasParaSpaceAtPages`, which is what decides whether the top-of-frame rule applies
             // at all: the document's first page keeps a paragraph's space-before, an explicit page break
             // keeps it, and an automatic break in the body drops it. Only asked where the rule can bite —
@@ -1717,8 +1728,12 @@ public sealed class Paginator
             // **all eight**, mode and geometry alike, where we put it at 81.4. This supersedes the note
             // on `CollapsesUpperAtPageTop` claiming a plain section break sets no page description and
             // collapses like any other; that was measured against 24.2.7.2.
+            //
+            // A column break keeps the space at the top of the column it opens in both modes: measured on
+            // 26.8.4.1 at `compatibilityMode` 12 and 15.
             bool keepsSpaceHere =
-                column == 0
+                (startsColumn && column > 0)
+                || column == 0
                 && (pages.Count == 0
                     || (paragraph.Format.StartsNewPage && !_options.CollapsesUpperAtPageTop)
                     || (pageIsSectionFirst
@@ -2081,6 +2096,7 @@ public sealed class Paginator
             if (index <= 0 || index >= blocks.Count) return false;
 
             if (blocks[index] is PageParagraph { Format.StartsNewPage: true }
+                or PageParagraph { Format.StartsNewColumn: true }
                 or PageTable { StartsNewPage: true })
             {
                 return true;

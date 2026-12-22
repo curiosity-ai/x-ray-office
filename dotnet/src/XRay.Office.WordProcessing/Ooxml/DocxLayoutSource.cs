@@ -933,17 +933,15 @@ public sealed partial class DocxLayoutSource
     /// section that follows onto page four. Nine of the corpus's 200 documents change with this rule.
     /// </para>
     /// <para>
-    /// Column breaks are not guarded here because the reader does not model one: only
-    /// <c>w:br w:type="page"</c> reaches <see cref="ParagraphFormat.StartsNewPage"/>, so the flag this
-    /// test used to read can never have meant a column break. That is a real gap in the other direction —
-    /// 26.2.4.2 keeps a mark carrying a column break and gives it a page, and we drop it — and it is
-    /// recorded in <c>dotnet/probes/words-e-01/results.md</c> rather than guessed at here.
+    /// A column break does save it, as <c>bIsColumnBreak</c> says — see
+    /// <see cref="ParagraphFormat.StartsNewColumn"/>.
     /// </para>
     /// </remarks>
     private static bool IsSectionMarkOnly(PageParagraph paragraph)
         => paragraph.Text.Length == 0
            && paragraph.Frames.Count == 0
-           && paragraph.Notes.Count == 0;
+           && paragraph.Notes.Count == 0
+           && !paragraph.Format.StartsNewColumn;
 
     /// <summary>
     /// The break each section begins with, indexed as <see cref="_sectionIndex"/> counts them.
@@ -1203,7 +1201,7 @@ public sealed partial class DocxLayoutSource
         bool breaksPage = _pageBreakPending;
         _pageBreakPending = false;
 
-        // Writer ignores a page break in a note, a text box or a table
+        // Writer ignores a break of either kind in a note or a text box, and a page break in a table
         // (`DomainMapper_Impl::deferBreak`).
         bool mayBreak = citation is null && _inBody && !InHeaderFooter
             && _frameDepth == 0 && _noteDepth == 0 && _tableDepth == 0;
@@ -1212,7 +1210,8 @@ public sealed partial class DocxLayoutSource
         RunWalker walker = new(
             CitationOf, Symbol, _constants, _footnoteNumber, _endnoteNumber, StyleReferenceText,
             _indexFieldDepth,
-            linkTarget: LinksResolvable && citation is null ? LinkTarget : null);
+            linkTarget: LinksResolvable && citation is null ? LinkTarget : null,
+            breaksColumns: mayBreak);
         walker.Walk(element, citation);
 
         // Carried to the paragraph after this one, exactly as the note counters are: a `TOC` field's
@@ -1262,14 +1261,18 @@ public sealed partial class DocxLayoutSource
         // front of everything is this paragraph's own, and the rest cut it. A section's first paragraph is cut
         // even by a leading break, which leaves an empty line in front of it.
         List<RunWalker.Break> cuts = mayBreak ? [.. walker.Breaks] : [];
-        bool carriesPageBreak = cuts.Count > 0 && cuts[^1].At == mapped.Length;
+        bool carriesPageBreak = cuts.Count > 0 && !cuts[^1].IsColumn && cuts[^1].At == mapped.Length;
         if (carriesPageBreak) cuts.RemoveAt(cuts.Count - 1);
 
         bool startsPage = breaksPage;
+        bool startsColumn = false;
         if (cuts.Count > 0 && cuts[0].At == 0 && !opensSection)
         {
-            startsPage = true;
+            startsPage |= !cuts[0].IsColumn;
+            startsColumn = cuts[0].IsColumn;
             cuts.RemoveAt(0);
+
+            if (startsColumn && _compatibilityMode >= 15) format = format with { SpaceBefore = Length.Zero };
         }
 
         int headEnd = cuts.Count > 0 ? cuts[0].At : mapped.Length;
@@ -1284,8 +1287,12 @@ public sealed partial class DocxLayoutSource
             Colour = text.Colour ?? Colour.Transparent,
             Shading = ShadeColour(WordParagraphFormats.ShadingOf(_styles, properties)),
             Borders = ParagraphBorders(properties),
-            Format = (startsPage
-                ? format with { StartsNewPage = true }
+            Format = (startsPage || startsColumn
+                ? format with
+                {
+                    StartsNewPage = startsPage || format.StartsNewPage,
+                    StartsNewColumn = startsColumn,
+                }
                 : format) with { TextGrid = TextGridOf(properties) },
             Label = label,
 
@@ -1370,7 +1377,8 @@ public sealed partial class DocxLayoutSource
                 Label = ownLabel,
                 Format = ownFormat with
                 {
-                    StartsNewPage = true,
+                    StartsNewPage = !cut.IsColumn,
+                    StartsNewColumn = cut.IsColumn,
                     TextGrid = read.Format.TextGrid,
                 },
                 Frames =
@@ -2108,6 +2116,10 @@ public sealed partial class DocxLayoutSource
         /// without this the suppression below would reach only the entry that shares a paragraph with
         /// the field's own <c>fldChar begin</c>. See <see cref="_indexResults"/>.
         /// </param>
+        /// <param name="breaksColumns">
+        /// Whether a column break is recorded in <see cref="Breaks"/>; elsewhere than in the body it is read
+        /// as a line break.
+        /// </param>
         internal RunWalker(
             Func<bool, int, string> citation,
             Func<string?, char, (string Text, OpenTypeFace Face, FontReference? Font)?> symbol,
@@ -2116,9 +2128,11 @@ public sealed partial class DocxLayoutSource
             int endnote = 0,
             Func<string, string?>? styleReference = null,
             int indexFieldDepth = 0,
-            Func<string, string?>? linkTarget = null)
+            Func<string, string?>? linkTarget = null,
+            bool breaksColumns = false)
         {
             _linkTarget = linkTarget;
+            _breaksColumns = breaksColumns;
             _citationOf = citation;
             _symbolOf = symbol;
             _constants = constants;
@@ -2183,25 +2197,32 @@ public sealed partial class DocxLayoutSource
         /// <summary>How many endnotes it cited.</summary>
         internal int EndnotesSeen { get; private set; }
 
-        /// <summary>A page break, which contributes no character.</summary>
+        /// <summary>A page or column break, which contributes no character.</summary>
         /// <param name="At">Where in the text it fell.</param>
         /// <param name="FramesBefore">How many of <see cref="Frames"/> came before it.</param>
-        internal readonly record struct Break(int At, int FramesBefore);
+        /// <param name="IsColumn">Whether it only ends the column.</param>
+        internal readonly record struct Break(int At, int FramesBefore, bool IsColumn);
 
         private readonly List<Break> _breaks = [];
 
-        /// <summary>The page breaks, in order and at most one to a place.</summary>
+        private readonly bool _breaksColumns;
+
+        /// <summary>The page and column breaks, in order and at most one to a place.</summary>
         /// <remarks>
         /// LibreOffice defers a break and applies it at the next text (<c>DomainMapper::lcl_utext</c>), so
-        /// several with nothing between them are one.
+        /// several with nothing between them are one, and a page break outranks a column break.
         /// </remarks>
         internal IReadOnlyList<Break> Breaks => _breaks;
 
-        private void AddBreak()
+        private void AddBreak(bool isColumn)
         {
-            if (_breaks.Count > 0 && _breaks[^1].At == _builder.Length) return;
+            if (_breaks.Count > 0 && _breaks[^1].At == _builder.Length)
+            {
+                if (!isColumn) _breaks[^1] = _breaks[^1] with { IsColumn = false };
+                return;
+            }
 
-            _breaks.Add(new Break(_builder.Length, _frames.Count));
+            _breaks.Add(new Break(_builder.Length, _frames.Count, isColumn));
         }
 
         private bool _inInstruction;
@@ -2807,7 +2828,8 @@ public sealed partial class DocxLayoutSource
                     case "br" when !Suppressed:
                         switch (Word.Attribute(child, "type"))
                         {
-                            case "page": AddBreak(); break;
+                            case "page": AddBreak(isColumn: false); break;
+                            case "column" when _breaksColumns: AddBreak(isColumn: true); break;
                             default: Emit(LineSeparator.ToString()); break;
                         }
 
