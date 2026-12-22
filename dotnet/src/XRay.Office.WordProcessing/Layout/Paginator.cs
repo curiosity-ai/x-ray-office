@@ -4013,6 +4013,36 @@ public sealed class Paginator
             return new TablePart(null, Length.Zero, from, drawn);
         }
 
+        // A row that keeps with the one below it is not broken, and where the break falls after such rows it
+        // moves up over them.
+        TableLayouter.RowSlice? head = null;
+        if (end < heights.Count)
+        {
+            bool keeps = RowsKeepAt(table, start, columnIsEmpty);
+
+            if (MaySplit(table, end, heights[end], body.Height)
+                && !(keeps && KeepsWithTheRowBelow(table.Rows[end]) && (end > start || drawn > Length.Zero || !columnIsEmpty)))
+            {
+                head = SliceOf(end, placed + whole);
+            }
+
+            if (head is null && keeps && BreakAboveKeptRows(table, start, end, from, drawn) is { } moved && moved < end)
+            {
+                for (int row = moved; row < end; row++) whole -= heights[row];
+                end = moved;
+            }
+        }
+
+        TableLayouter.RowSlice? SliceOf(int row, Length above)
+            => TableLayouter.SliceRow(
+                table.Rows[row],
+                RowCells(laid, row),
+                Length.Zero,
+                room - above,
+                SpansMayBeCut(heights[row], body.Height),
+                _options.KeepsSpacingAtTopOfPage,
+                TableLayouter.BoundaryBand(table, row));
+
         if (end > start)
         {
             Length skipped = Length.Zero;
@@ -4031,34 +4061,29 @@ public sealed class Paginator
         // `RowCells` filters on `cell.Row == end`, and the covering cell's row is above that — so its
         // `RowSpan > 1` guard is not tripped by the cover, and `ClampSpans` has already cut the covering
         // rectangle to the rows this part holds.
-        if (end < heights.Count
-            && MaySplit(table, end, heights[end], body.Height))
+        if (head is { } first)
         {
-            List<PlacedTableCell> rowCells = RowCells(laid, end);
+            // A cell the merge carries into the row that was just cut reaches the foot of the part,
+            // not the foot of the last whole row — `ClampSpans` could not know that, because the
+            // slice had not been attempted when it ran. Writer recomputes the same height after its
+            // own split for the same reason.
+            ExtendSpansOverTheCut(cells, end, first.Height);
 
-            if (TableLayouter.SliceRow(
-                    table.Rows[end],
-                    rowCells,
-                    Length.Zero,
-                    room - placed,
-                    SpansMayBeCut(heights[end], body.Height),
-                    _options.KeepsSpacingAtTopOfPage,
-                    TableLayouter.BoundaryBand(table, end))
-                is { } head)
-            {
-                // A cell the merge carries into the row that was just cut reaches the foot of the part,
-                // not the foot of the last whole row — `ClampSpans` could not know that, because the
-                // slice had not been attempted when it ran. Writer recomputes the same height after its
-                // own split for the same reason.
-                ExtendSpansOverTheCut(cells, end, head.Height);
+            cells.AddRange(TableLayouter.Offset(first.Cells, body.X, body.Y + top + placed));
+            placed += first.Height;
 
-                cells.AddRange(TableLayouter.Offset(head.Cells, body.X, body.Y + top + placed));
-                placed += head.Height;
+            return new TablePart(
+                Part(table, cells, body, top, column, placed, from, end + 1),
+                placed, end, first.Cut);
+        }
 
-                return new TablePart(
-                    Part(table, cells, body, top, column, placed, from, end + 1),
-                    placed, end, head.Cut);
-            }
+        // No more than the least fitted, and the row under it could not be cut. `SwTabFrame::Split` then
+        // answers false (`tabfrm.cxx`:1332-1350) and the second attempt asks for one row more, so headings
+        // are not left at the foot of a page by themselves, nor rows cut off the one they keep with.
+        if (from == 0 && drawn <= Length.Zero && !columnIsEmpty
+            && end < heights.Count && end <= MinimumRowsBeforeASplit(table, laid))
+        {
+            return new TablePart(null, Length.Zero, from, drawn);
         }
 
         // Nothing at all fitted. An empty column would leave the same problem, so the first row is placed
@@ -4117,8 +4142,8 @@ public sealed class Paginator
     /// </para>
     /// <para>
     /// The <c>!bTryToSplit</c> increment is Writer's <em>second</em> attempt, made only after the first
-    /// reported a split error; a single pass here is the <c>bTryToSplit == true</c> one, so that term is
-    /// deliberately absent.
+    /// reported a split error. The count here is the first attempt's; the second's one row more is applied
+    /// in <see cref="PlaceTablePart"/>, where it is known that no part of the next row could be cut off.
     /// </para>
     /// </remarks>
     private int MinimumRowsBeforeASplit(PageTable table, LaidBlock laid)
@@ -4134,6 +4159,41 @@ public sealed class Paginator
         while (minimum < table.Rows.Count && KeepsWithTheRowBelow(table.Rows[minimum])) minimum++;
 
         return minimum;
+    }
+
+    /// <summary>Whether rows keep with the next one where this part of a table ends.</summary>
+    /// <remarks>
+    /// <c>bEffectiveTableRowKeep</c> (<c>sw/source/core/layout/tabfrm.cxx</c>:3115-3125): not in a floating
+    /// table (:2333-2338), and not in one with nothing above it whose every row keeps, which has nowhere to
+    /// take them (:2942).
+    /// </remarks>
+    private bool RowsKeepAt(PageTable table, int start, bool columnIsEmpty)
+        => _options.KeepsTableRowsWithNext
+           && !table.IsPositioned
+           && !(columnIsEmpty
+                && table.Rows.Skip(Math.Max(start, table.HeaderRowCount)).All(KeepsWithTheRowBelow));
+
+    /// <summary>
+    /// The row a part of a table ends above when rows over the break keep with the one below them, or null
+    /// when they keep all the way up.
+    /// </summary>
+    /// <remarks>
+    /// <c>SwTabFrame::Split</c> (<c>tabfrm.cxx</c>:1270-1315). A row that may break and holds a merged cell
+    /// ends the search, since that cell is split anyway.
+    /// </remarks>
+    private static int? BreakAboveKeptRows(PageTable table, int start, int end, int from, Length drawn)
+    {
+        // The rest of a row the page before broke is a row like another, so the break may fall right under it.
+        int first = drawn > Length.Zero ? start : Math.Max(from, Math.Max(table.HeaderRowCount, 0)) + 1;
+
+        int row = end;
+        while (row >= first && row > 0 && KeepsWithTheRowBelow(table.Rows[row - 1])
+               && !(table.Rows[row - 1].CanSplit && table.Rows[row - 1].Cells.Any(cell => cell.RowSpan > 1)))
+        {
+            row--;
+        }
+
+        return row >= first ? row : null;
     }
 
     /// <summary>
