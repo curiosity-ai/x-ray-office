@@ -236,8 +236,11 @@ public static class NumberFormatter
         int exponent = IndexOf(tokens, FormatTokenKind.Exponent);
         int point = IndexOf(tokens, FormatTokenKind.DecimalPoint);
 
+        bool signed = negative && !suppressSign;
+        if (slash >= 0 && !signed && Math.Floor(magnitude) > MaximumFractionWhole) return FormatError;
+
         StringBuilder output = new();
-        if (negative && !suppressSign) output.Append('-');
+        if (signed) output.Append('-');
 
         if (slash >= 0) RenderFraction(tokens, slash, magnitude, output);
         else if (exponent >= 0) RenderScientific(tokens, exponent, point, magnitude, output);
@@ -392,6 +395,24 @@ public static class NumberFormatter
             }
         }
     }
+
+    /// <summary>What a value a format cannot show reads as, <c>ImpSvNumberformatScan::sErrStr</c>.</summary>
+    private const string FormatError = "#FMT";
+
+    /// <summary>The largest integral part a fraction format shows, <c>D_MAX_U_INT32</c>.</summary>
+    /// <remarks>
+    /// <para>
+    /// <c>SvNumberformat::ImpGetFractionOutput</c> (<c>svl/source/numbers/zformat.cxx</c>:2947-2954)
+    /// writes <c>#FMT</c> past it, with the format's literals and the sign gone too.
+    /// </para>
+    /// <para>
+    /// A negative value that writes its own minus is exempt. 26.8 compares the signed value, so
+    /// -5000000000 under <c># ?/?</c> is written out in full; upstream's 9d756584c00 compares the
+    /// magnitude, and 26.8.4.1 does not have it. A negative value under a subformat of its own
+    /// reaches the check already unsigned and does read <c>#FMT</c>.
+    /// </para>
+    /// </remarks>
+    private const double MaximumFractionWhole = uint.MaxValue;
 
     private static void RenderFraction(
         IReadOnlyList<FormatToken> tokens, int slash, double magnitude, StringBuilder output)

@@ -96,6 +96,23 @@ public class NumberFormatterTests
         string code, double value, string expected)
         => Format(code, value).ShouldBe(expected);
 
+    /// <summary>An integral part above 4294967295 has no fraction; the cell reads #FMT.</summary>
+    /// <remarks>
+    /// Every row is what 26.8.3.1 and 26.8.4.1 both export for the cell. The two signed rows are
+    /// 26.8's: it compares the signed value, so only a subformat of its own sends a negative there.
+    /// </remarks>
+    [Theory]
+    [InlineData("# ?/?", 4294967295.5, "4294967295 1/2")]
+    [InlineData("# ?/?", 4294967296.0, "#FMT")]
+    [InlineData("?/?", 5e9, "#FMT")]
+    [InlineData("# ?/4", 1e300, "#FMT")]
+    [InlineData("\"a \"# ?/?\" b\"", 5e9, "#FMT")]
+    [InlineData("# ?/?;(# ?/?)", -5e9, "#FMT")]
+    [InlineData("?/4", -5e9, "-20000000000/4")]
+    [InlineData("0 0/0", -2.25, "-2 1/4")]
+    public void AFractionOutOfRangeIsAFormatError(string code, double value, string expected)
+        => Format(code, value).ShouldBe(expected);
+
     [Fact]
     public void TheNumeratorPadsLeftAndTheDenominatorPadsRight()
     {
