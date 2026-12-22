@@ -1601,12 +1601,13 @@ its face indirectly and the second naming Times New Roman. LibreOffice's own PDF
 `Carlito-Regular`, `LiberationSerif` and `LiberationSans` and wraps each box after "the" and "run";
 we now produce the same three faces and the same two breaks.
 
-### `orbus_togaf_tool_csq.xls`: the reference invents a sheet, and it is 42 pages of it
+### `orbus_togaf_tool_csq.xls`: a pivot cache's own sheet is hidden
 
-**33 pages against 75, and the 42 missing ones are a sheet the file does not contain.** The
-reference's pages 34 to 75 are headed `DPCache`; the workbook's BOUNDSHEET records name six sheets
-— `Instructions`, `Vendor Product Information`, `KTCs & TCRs`, `Evaluation Summary`,
-`Audit Checklist`, `Additional Features ` — and none of them is it.
+`XclImpPivotCache::ReadPivotCacheStream` makes a sheet named `DPCache` for a cache whose source is
+another file or a deleted sheet (`sc/source/filter/excel/xipivot.cxx:717-733`) and hides it
+(`SetVisible(nScTab, false)`). LibreOffice 26.2 printed it all the same, 42 pages of it, and this
+reader followed; 26.8 prints the workbook's own 33 pages and so do we. The sheet is still
+extracted, flagged hidden.
 
 `XclImpPivotCache::ReadPivotCacheStream` creates it: a pivot cache whose source is an external or
 deleted sheet has no range to point at, so the filter calls `rDoc.MakeTable`, names the new sheet

@@ -246,6 +246,31 @@ public class XlsPivotCacheTests
     }
 
     [Fact]
+    public void TheGeneratedSheetIsExtractedAndHidden()
+    {
+        // LibreOffice 26.8 does not print it. The one workbook of the corpus that has one printed
+        // 42 pages of saved pivot data after its own 33.
+        byte[] cache = Concat(
+            Header(1, 1),
+            Field("Part", visible: 1, original: 1, postponed: false),
+            String("one"),
+            Record(0x00C8, 0x00),
+            Record(0x000A));
+        byte[] globals = Concat(
+            Record(0x0809, 0x00, 0x06, 0x05, 0x00, 0, 0, 0, 0),
+            Record(0x00D5, 0x01, 0x00),
+            Record(0x00E3, 0x02, 0x00),
+            Record(0x000A));
+
+        XlsWorkbookReader reader = new(globals, []) { OpenStorageStream = _ => cache };
+        List<XRay.Office.Core.Extraction.ContentSection> sheets = reader.Read();
+
+        sheets.Single().Name.ShouldBe("DPCache");
+        sheets.Single().IsHidden.ShouldBeTrue();
+        reader.Layouts.Single().IsHidden.ShouldBeTrue();
+    }
+
+    [Fact]
     public void ACacheNamingAnotherFileAlwaysGeneratesASheet()
     {
         XlsPivotCacheSource source = new();

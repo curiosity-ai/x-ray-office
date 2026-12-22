@@ -1354,11 +1354,10 @@ internal sealed class XlsWorkbookReader
     /// (<c>sc/source/filter/excel/xipivot.cxx:748</c>).
     /// </para>
     /// <para>
-    /// <strong>The generated sheet is visible and it prints.</strong> The current C++ tree calls
-    /// <c>SetVisible(nScTab, false)</c> on it (<c>xipivot.cxx:731</c>); the 26.2 release this
-    /// project measures against does not, and its own <c>.ods</c> conversion of a workbook with a
-    /// cache carries the sheet with <c>table:display="true"</c>. The conversion is the ground
-    /// truth here, not the newer source.
+    /// <strong>The generated sheet is hidden</strong>, so it is extracted, flagged as any hidden sheet
+    /// is, and does not print: <c>SetVisible(nScTab, false)</c> (<c>xipivot.cxx:731</c>). It is the
+    /// importer's own storage and not a sheet of the workbook. LibreOffice 26.2 printed it all the
+    /// same and 26.8 does not.
     /// </para>
     /// </remarks>
     /// <param name="index">The index the next sheet takes.</param>
@@ -1451,6 +1450,7 @@ internal sealed class XlsWorkbookReader
             Kind = SectionKind.Sheet,
             Index = index,
             Name = cache.Name,
+            IsHidden = true,
         };
 
         ContentTable table = builder.Build();
@@ -1463,6 +1463,7 @@ internal sealed class XlsWorkbookReader
         {
             Name = cache.Name,
             Index = index,
+            IsHidden = true,
             DateSystem = DateSystem,
             Setup = _page.ToSetup(),
             Grid = grid,

@@ -282,7 +282,7 @@ internal sealed class XlsPivotCacheSheet
 /// pivot cache of its own, so its importer materialises the snapshot as a real sheet named
 /// <c>DPCache</c> and points the pivot table at that
 /// (<c>XclImpPivotCache::ReadPivotCacheStream</c>, <c>sc/source/filter/excel/xipivot.cxx:680</c>).
-/// The sheet prints, and on a large cache it can be most of the workbook's pages.
+/// The sheet is hidden, so it is extracted and does not print.
 /// </para>
 /// <para>
 /// <strong>The storage layout.</strong> One <c>SXDB</c> header, then one <c>SXFIELD</c> per
