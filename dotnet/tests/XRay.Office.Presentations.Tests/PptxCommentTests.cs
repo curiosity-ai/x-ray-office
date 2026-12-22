@@ -107,6 +107,32 @@ public class PptxCommentTests
         Normalise(ooxml).ShouldBe(Normalise(odf));
     }
 
+    /// <remarks>
+    /// <c>comment-deck-modern.pptx</c> is hand-written: a thread with one reply and a second
+    /// thread whose author the list does not name, in PowerPoint 365's <c>p188:</c> part and with
+    /// no legacy part, which is how PowerPoint writes one. LibreOffice reads these from 27.2
+    /// (f5ab315c4de) and its own test, <c>testModernCommentImport</c>, expects the root before
+    /// its replies.
+    /// </remarks>
+    [Fact]
+    public void ThreadedCommentsAreReadRootFirstWithTheirAuthors()
+    {
+        using IDocument document = Open("comment-deck-modern.pptx");
+        List<ContentSection> comments = Sections(document, SectionKind.Comment);
+
+        comments.Select(c => c.Name).ShouldBe(["Ada Lovelace", "Grace Hopper", null]);
+        comments.Select(c => c.Index).ShouldBe([0, 1, 2]);
+
+        // The root's body follows its replies in the file and must not swallow them.
+        comments[0].Children.OfType<ContentParagraph>().Select(p => p.GetText().Trim())
+            .ShouldBe(["Tighten this heading.", "Second paragraph."]);
+        comments[1].GetText().Trim().ShouldBe("Agreed.");
+        comments[2].GetText().Trim().ShouldBe("From an author the list does not name.");
+
+        document.Content.Children.OfType<ContentSection>().Select(s => s.Kind).ShouldBe(
+            [SectionKind.Slide, SectionKind.Comment, SectionKind.Comment, SectionKind.Comment, SectionKind.Slide]);
+    }
+
     [Fact]
     public void ADeckWithNoCommentsPartReportsNoComments()
     {

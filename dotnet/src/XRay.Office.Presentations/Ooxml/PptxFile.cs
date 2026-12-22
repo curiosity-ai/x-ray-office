@@ -191,12 +191,18 @@ internal sealed class PptxFile : IDisposable
     /// LibreOffice's <c>getFragmentPathFromFirstTypeFromOfficeDoc</c> does.
     /// </remarks>
     public string? TargetOfType(string partName, string relationshipSuffix)
+        => TargetOfFullType(partName, RelationshipBase + relationshipSuffix);
+
+    /// <summary>
+    /// The target of a part's first internal relationship of a type stated whole, for the types
+    /// Microsoft added outside the transitional <c>officeDocument</c> base.
+    /// </summary>
+    public string? TargetOfFullType(string partName, string relationshipType)
     {
         foreach (OpcXml.Relationship relationship in RelationshipsOf(partName).Values)
         {
             if (!relationship.IsExternal
-                && string.Equals(relationship.Type, RelationshipBase + relationshipSuffix,
-                                 StringComparison.Ordinal))
+                && string.Equals(relationship.Type, relationshipType, StringComparison.Ordinal))
                 return relationship.Target;
         }
         return null;

@@ -160,14 +160,20 @@ public static class DiagramParts
     }
 
     /// <summary>One of the four parts a <c>dgm:relIds</c> names, loaded, or null.</summary>
+    /// <remarks>
+    /// Some older decks, apparently Office 2008 for Mac's, write the element in the main DrawingML
+    /// namespace, <c>a:relIds</c>; the attributes are the same. LibreOffice accepts both from
+    /// 49bd7e314bd.
+    /// </remarks>
     private static XElement? Part(
         DiagramPartSource source, string partName, XElement graphicData, string attribute)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(graphicData);
 
-        string? id = graphicData.Element(XName.Get("relIds", Uri))
-            ?.Attribute(XName.Get(attribute, OoxmlNamespaces.Relationships))?.Value;
+        XElement? relIds = graphicData.Element(XName.Get("relIds", Uri))
+                           ?? graphicData.Element(XName.Get("relIds", OoxmlNamespaces.DrawingML));
+        string? id = relIds?.Attribute(XName.Get(attribute, OoxmlNamespaces.Relationships))?.Value;
 
         return source.Target(partName, id) is { } target ? source.Load(target) : null;
     }

@@ -193,6 +193,8 @@ internal static class OdfTableGeometry
             Right = Edge(file, style, "right"),
             Top = Edge(file, style, "top"),
             Bottom = Edge(file, style, "bottom"),
+            Falling = Pen(Diagonal(file, style, "diagonal-tl-br")),
+            Rising = Pen(Diagonal(file, style, "diagonal-bl-tr")),
         };
     }
 
@@ -257,6 +259,13 @@ internal static class OdfTableGeometry
         string? value = Border(file, style, $"border-{side}").Value ?? Border(file, style, "border").Value;
         return Pen(value);
     }
+
+    // The format has a diagonal in the cell's own properties. A drawing table's borders are in the
+    // style's paragraph properties instead, so both are asked.
+    private static string? Diagonal(OdfFile file, OdfStyleReference style, string name)
+        => file.Styles.ResolveProperty(
+               style.Name, style.Family, OdfPropertyKind.Paragraph, OdfNamespaces.Style, name).Value
+           ?? Cellwise(file, style, OdfNamespaces.Style, name).Value;
 
     private static OdfProperty Border(OdfFile file, OdfStyleReference style, string name)
         => file.Styles.ResolveProperty(

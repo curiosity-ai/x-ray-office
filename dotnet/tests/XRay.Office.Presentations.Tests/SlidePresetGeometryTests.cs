@@ -128,6 +128,16 @@ public class SlidePresetGeometryTests
     }
 
     [Fact]
+    public void APiesTextRectangleIsTheBoxInscribedInItsWholeEllipse()
+    {
+        // ISO's own definitions exchange the top and the right here, which puts the text outside
+        // the shape. LibreOffice corrected its copy in 5044a9a5719 (tdf#149918, 27.2), and its
+        // testPieTextArea puts the text inside the underlying ellipse, where PowerPoint has it.
+        SlidePresetGeometry.TextRectangle("pie", Box)
+            .ShouldBe(SlidePresetGeometry.TextRectangle("ellipse", Box));
+    }
+
+    [Fact]
     public void AConnectorIsStrokedAndNotFilled()
     {
         // straightConnector1 is one open subpath declaring fill="none", so filling the outline

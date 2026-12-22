@@ -1033,6 +1033,7 @@ internal sealed class PptSlideLayout
             Name = shape.Name,
             Outline = outline,
             FillOutline = painted.Fill,
+            FillRule = painted.Rule,
             StrokeOutline = painted.Stroke,
             ShadedParts = painted.ShadedParts,
             Bounds = bounds,

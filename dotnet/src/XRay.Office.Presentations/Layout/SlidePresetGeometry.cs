@@ -119,7 +119,22 @@ public static class SlidePresetGeometry
             ? placed
             : ShapeTransform.Apply(placement, geometry.StrokeOutline);
 
-        if (everyPartPlain) return new PaintedGeometry(placed, stroke);
+        // LibreOffice fills each path as one polypolygon, by the even-odd rule whichever way its
+        // contours run, and paints the paths one over another. So one path is filled by that rule,
+        // several are not — where they overlap they do not cut each other out — and where one of
+        // several has a second contour to cut out, each is filled on its own.
+        if (everyPartPlain)
+        {
+            return subpaths.Count > 1 && subpaths.Any(HasSeveralContours)
+                ? new PaintedGeometry(
+                    ShapeTransform.Apply(placement, subpaths[0].Outline),
+                    stroke,
+                    [.. subpaths.Skip(1).Select(subpath => new SlideShadedPart(
+                        ShapeTransform.Apply(placement, subpath.Outline), 0))],
+                    FillRule.EvenOdd)
+                : new PaintedGeometry(
+                    placed, stroke, null, subpaths.Count == 1 ? FillRule.EvenOdd : FillRule.NonZero);
+        }
 
         GraphicsPath plain = new();
         List<SlideShadedPart> shaded = [];
@@ -140,6 +155,9 @@ public static class SlidePresetGeometry
 
         return new PaintedGeometry(plain, stroke, shaded);
     }
+
+    private static bool HasSeveralContours(PresetSubpath subpath)
+        => subpath.Outline.Commands.Count(command => command.Verb is PathVerb.MoveTo) > 1;
 
     /// <summary>
     /// How far towards white or black a subpath's own fill mode takes the shape's fill.
@@ -201,10 +219,12 @@ public static class SlidePresetGeometry
 /// — which is paint order, and which is why they are a list rather than a path per mode. Empty for
 /// all but 27 of the 187 presets.
 /// </param>
+/// <param name="Rule">How the contours of <paramref name="Fill"/> combine.</param>
 public readonly record struct PaintedGeometry(
     GraphicsPath Fill,
     GraphicsPath Stroke,
-    IReadOnlyList<SlideShadedPart>? Shaded = null)
+    IReadOnlyList<SlideShadedPart>? Shaded = null,
+    FillRule Rule = FillRule.NonZero)
 {
     /// <summary>The shaded subpaths, never null.</summary>
     public IReadOnlyList<SlideShadedPart> ShadedParts => Shaded ?? [];

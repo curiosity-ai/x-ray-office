@@ -222,6 +222,75 @@ public class SlideTablePlacementTests
         merged.Right.Points.ShouldBe(432, TolerancePoints);
     }
 
+    /// <summary>
+    /// A cell's diagonals run corner to corner over the whole of the cell, after the grid.
+    /// </summary>
+    /// <remarks>
+    /// LibreOffice c59b85647d2 (tdf#163758), on master only, so the numbers are the hand-written
+    /// file's own: two-inch columns and one-inch rows at one inch in. The first cell states both
+    /// diagonals, the second takes one from the table style, the third takes that back with an
+    /// <c>a:noFill</c>, and the last row is one cell merged over all three columns.
+    /// </remarks>
+    [Fact]
+    public void ACellsDiagonalsRunFromCornerToCorner()
+    {
+        List<(string Line, Colour? Colour, double Width)> strokes = [.. Strokes(
+            Layout("slide-table-diagonals.pptx").Slides[0]).Select(shape =>
+            {
+                (DocPoint from, DocPoint to) = Ends(shape);
+                return (
+                    $"{from.X.Points:0},{from.Y.Points:0} {to.X.Points:0},{to.Y.Points:0}",
+                    (shape.Line!.Paint as SolidPaint)?.Colour,
+                    Math.Round(shape.Line!.Width.Points, 1));
+            })];
+
+        Colour red = Colour.FromRgb(0xC00000), blue = Colour.FromRgb(0x0070C0), grey = Colour.FromRgb(0x808080);
+        double hair = strokes[0].Width;
+
+        strokes.Select(stroke => (stroke.Line, stroke.Colour)).ShouldBe(
+        [
+            ("72,72 216,144", red),
+            ("72,144 216,72", blue),
+            ("216,72 360,144", grey),
+            ("72,144 504,216", red),
+        ]);
+        strokes[1].Width.ShouldBe(hair * 3, 0.25);
+    }
+
+    /// <summary>ODF states the same two lines on the cell's style.</summary>
+    [Theory]
+    [InlineData("<style:paragraph-properties style:diagonal-tl-br=\"1pt solid #ff0000\" ")]
+    [InlineData("<style:table-cell-properties style:diagonal-tl-br=\"1pt solid #ff0000\"/><style:paragraph-properties ")]
+    public void AnOpenDocumentCellDrawsItsDiagonal(string stated)
+    {
+        using MemoryStream package = new();
+        package.Write(File.ReadAllBytes(Corpus.Require("odp-table-grid.odp")));
+        using (System.IO.Compression.ZipArchive zip =
+               new(package, System.IO.Compression.ZipArchiveMode.Update, leaveOpen: true))
+        {
+            System.IO.Compression.ZipArchiveEntry entry = zip.GetEntry("content.xml")!;
+            string xml;
+            using (StreamReader reader = new(entry.Open())) xml = reader.ReadToEnd();
+
+            int style = xml.IndexOf("style:name=\"ce1\"", StringComparison.Ordinal);
+            int at = xml.IndexOf("<style:paragraph-properties ", style, StringComparison.Ordinal);
+            entry.Delete();
+            using StreamWriter writer = new(zip.CreateEntry("content.xml").Open());
+            writer.Write(xml[..at] + stated + xml[(at + "<style:paragraph-properties ".Length)..]);
+        }
+
+        using IDocument read = new PresentationReader().Read(
+            DocumentSource.FromBytes(package.ToArray(), "diagonal.odp"));
+        PlacedShape line = Strokes(((SlidePages)((IPaginatedDocument)read).Layout()).Slides[0])
+            .Where(shape => (shape.Line!.Paint as SolidPaint)?.Colour == Colour.FromRgb(0xFF0000))
+            .ShouldHaveSingleItem();
+
+        (DocPoint from, DocPoint to) = Ends(line);
+        from.X.Points.ShouldBe(72, TolerancePoints);
+        to.X.Points.ShouldBe(252, TolerancePoints);
+        to.Y.ShouldBeGreaterThan(from.Y);
+    }
+
     private static DocRect Bounds(PlacedShape shape)
     {
         Length left = Length.FromEmu(long.MaxValue);

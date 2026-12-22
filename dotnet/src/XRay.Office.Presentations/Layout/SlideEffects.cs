@@ -227,7 +227,9 @@ internal static class SlideEffects
 
         return new EffectContent
         {
-            Fill = filled ? [shape.FillOutline] : [],
+            Fill = filled
+                ? [shape.FillOutline, .. shape.ShadedParts.Where(part => part.Brightness == 0).Select(part => part.Outline)]
+                : [],
             Stroke = shape.Line is not null ? [shape.StrokeOutline] : [],
             StrokeWidth = shape.Line?.Width ?? Length.Zero,
             SolidColour = solid ? ((SolidPaint)shape.Fill!).Colour : null,
