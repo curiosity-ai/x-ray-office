@@ -55,6 +55,27 @@ public class ChartHistogramTests
         bins.Categories.Skip(3).ShouldAllBe(label => label == null);
     }
 
+    /// <summary>
+    /// A width or a count past the cap divides the range evenly over the capped bins, rather than
+    /// leaving every value past the cap in the last one.
+    /// </summary>
+    /// <remarks>Upstream's 3aa0160c310, <c>MAX_HISTOGRAM_BINS</c>.</remarks>
+    [Theory]
+    [InlineData(ChartBinningMode.Width)]
+    [InlineData(ChartBinningMode.Count)]
+    public void AnAbsurdBinningIsCappedAndStillSpansTheRange(ChartBinningMode mode)
+    {
+        ChartHistogramBins bins = ChartHistogram.Compute(
+            [0, 250, 500, 1000], new ChartBinning(mode, Width: 0.000001, Count: 1_000_000));
+
+        bins.Frequencies.Count.ShouldBe(10000);
+
+        int[] filled = [.. Enumerable.Range(0, 10000).Where(at => bins.Frequencies[at] > 0)];
+        filled.Length.ShouldBe(4);
+        filled[1].ShouldBeInRange(2499, 2500);
+        filled[2].ShouldBeInRange(4999, 5000);
+    }
+
     /// <summary>One bin count keeps only the first label, centred under one bar.</summary>
     [Fact]
     public void OneBinKeepsOnlyTheFirstLabel()
