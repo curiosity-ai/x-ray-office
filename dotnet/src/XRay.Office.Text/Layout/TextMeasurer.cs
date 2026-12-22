@@ -592,6 +592,26 @@ public sealed class LineFiller
                 probe = nextOpportunity;
             }
 
+            // A tab stays with the word behind it: when that word is what did not fit, the tab opens the
+            // next line. `SwTextPortion::Format_`'s case C1 (`portxt.cxx`) under TAB_COMPAT, which
+            // Writer sets for every document but an old one of its own. A blank behind the tab, or the
+            // tab standing at the line's start, leaves the break where it is.
+            if (!hyphenated && tabs is { ClampsTabsAtLineEdge: true }
+                && chosen > lineStart + 1 && chosen < text.Length
+                && text[chosen - 1] == '\t'
+                && text[chosen] is not (' ' or '\u3000' or '\u2006' or '\t')
+                && !mandatory.Contains(chosen))
+            {
+                chosen--;
+                chosenVisibleEnd = TrimTrailingSpaces(text, lineStart, chosen);
+                chosenWidth = Measure(
+                    text, lineStart, chosenVisibleEnd, widthBetween, tabs, lines.Count == 0, limit);
+                chosenAllowance = shrinks
+                    ? JustificationShrink.AllowanceFor(text, lineStart, chosenVisibleEnd, widthBetween)
+                    : Length.Zero;
+                probe = nextOpportunity;
+            }
+
             // Everything above fitted the line, so it left out the blank a trailing right, centred or
             // decimal stop advances across — Writer settles that blank in PostFormat, once the text
             // after the tab is already on the line. The line's own width is the drawn one, and it is
