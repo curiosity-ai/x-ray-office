@@ -1160,7 +1160,7 @@ public static class PageDrawing
 
         if (frame.Frame.FillOutline is { } custom)
         {
-            return (Placed(custom, area), Placed(frame.Frame.StrokeOutline, area));
+            return (Placed(custom, frame), Placed(frame.Frame.StrokeOutline, frame));
         }
 
         if (frame.Frame.Preset is not { Length: > 0 } preset) return (null, null);
@@ -1172,14 +1172,17 @@ public static class PageDrawing
             return (null, null);
         }
 
-        return (Placed(geometry.FillOutline, area), Placed(geometry.StrokeOutline, area));
+        return (Placed(geometry.FillOutline, frame), Placed(geometry.StrokeOutline, frame));
     }
 
-    /// <summary>A path in shape coordinates, moved to where the frame was placed.</summary>
-    private static GraphicsPath? Placed(GraphicsPath? path, DocRect area)
+    /// <summary>A path in shape coordinates, turned over as the shape states and moved to where the frame was placed.</summary>
+    private static GraphicsPath? Placed(GraphicsPath? path, PlacedFrame frame)
     {
         if (path is null) return null;
 
+        DocRect area = frame.Ink;
+        bool across = frame.Frame.MirrorsOutlineAcross;
+        bool down = frame.Frame.MirrorsOutlineDown;
         GraphicsPath placed = new();
         foreach (PathCommand command in path.Commands)
         {
@@ -1198,7 +1201,9 @@ public static class PageDrawing
 
         return placed;
 
-        DocPoint Shift(DocPoint point) => new(area.X + point.X, area.Y + point.Y);
+        DocPoint Shift(DocPoint point) => new(
+            across ? area.Right - point.X : area.X + point.X,
+            down ? area.Bottom - point.Y : area.Y + point.Y);
     }
 
     /// <summary>Fills a rectangle, which is what a shade and a rule both are.</summary>

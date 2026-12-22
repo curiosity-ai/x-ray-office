@@ -344,6 +344,9 @@ internal static class DocxFrames
 
         if (warp.SuppressesText) blocks = [];
 
+        // The glyphs of a WordArt body are not turned over with the shape they are bent along.
+        (bool across, bool down) = warp.IsWarped ? default : Mirrors(shapeProperties);
+
         return new PageFrame
         {
             Size = new DocSize(width, height),
@@ -361,6 +364,8 @@ internal static class DocxFrames
             ZOrder = ZOrder(anchor),
             Preset = preset,
             Adjustments = adjustments,
+            MirrorsOutlineAcross = across,
+            MirrorsOutlineDown = down,
             Glow = Glow(placed, shapeProperties, context),
             SoftEdge = SoftEdge(placed, shapeProperties),
             FillOutline = fillOutline,
@@ -708,9 +713,8 @@ internal static class DocxFrames
         {
             PageFrame frame = frames[index];
 
-            double turned = orientation.Mirrors
-                ? Modulo(orientation.TurnDegrees - frame.RotationDegrees, 180)
-                : orientation.TurnDegrees + frame.RotationDegrees;
+            (double turned, bool across, bool down) = orientation.Orient(
+                frame.RotationDegrees, frame.MirrorsOutlineAcross, frame.MirrorsOutlineDown);
 
             DocRect placed = orientation.Turn(
                 new DocRect(frame.GroupOffset.X, frame.GroupOffset.Y,
@@ -723,6 +727,8 @@ internal static class DocxFrames
                 Size = new DocSize(placed.Width, placed.Height),
                 GroupOffset = new DocPoint(placed.X, placed.Y),
                 RotationDegrees = turned,
+                MirrorsOutlineAcross = across,
+                MirrorsOutlineDown = down,
             };
         }
     }
@@ -846,12 +852,9 @@ internal static class DocxFrames
         if (offset is null || extent is null) return null;
 
         // The member's own turn, and the turn it ends up with once the groups above it are added.
-        // A group that mirrors what is in it reverses the member's own turn, since a mirror and a
-        // rotation do not commute: `R(phi) . Fh . R(r)` is `R(phi - r) . Fh`.
         double stated = Rotation(properties);
-        double rotation = transform.Mirrors
-            ? Modulo(transform.TurnDegrees - stated, 180)
-            : transform.TurnDegrees + stated;
+        (bool ownAcross, bool ownDown) = Mirrors(properties);
+        (double rotation, bool across, bool down) = transform.Orient(stated, ownAcross, ownDown);
 
         DocRect within = transform.Map(
             Raw(offset, "x"), Raw(offset, "y"), Raw(extent, "cx"), Raw(extent, "cy"),
@@ -891,6 +894,8 @@ internal static class DocxFrames
             Adjustments = adjustments,
             FillOutline = fillOutline,
             StrokeOutline = strokeOutline,
+            MirrorsOutlineAcross = across,
+            MirrorsOutlineDown = down,
 
             // The member's own, not the envelope's: a group states one rotation per shape and none
             // of its own beyond the child transform, which is a scale and a translation.
@@ -979,15 +984,32 @@ internal static class DocxFrames
         /// </para>
         /// <para>
         /// A mirroring map is factored as <c>R(φ) ∘ Fh</c>, which leaves φ free by 180° — the same
-        /// map is also <c>R(φ+180) ∘ Fv</c> — so the smaller of the two is taken. Nothing here can
-        /// mirror a frame, and LibreOffice does not mirror a shape's text either, so dropping the
-        /// mirror and keeping the turn is the closer of the two available answers.
+        /// map is also <c>R(φ+180) ∘ Fv</c> — so the smaller of the two is taken, and
+        /// <see cref="Orient"/> carries the mirror that goes with it. A shape's text is not mirrored,
+        /// here or in LibreOffice.
         /// </para>
         /// </remarks>
         public double TurnDegrees
             => Swaps
                 ? (M12 < 0 ? 90 : 270)
                 : ((Mirrors ? -M11 : M11) < 0 ? 180 : 0);
+
+        /// <summary>
+        /// How something inside these groups ends up turned and mirrored, from its own turn and mirrors.
+        /// </summary>
+        /// <remarks>
+        /// A mirror and a rotation do not commute: <c>R(φ) ∘ Fh ∘ R(r)</c> is <c>R(φ - r) ∘ Fh</c>. The
+        /// angle is then brought within a quarter turn of upright, since a shape's text turns with it and is
+        /// never mirrored; taking a half turn off <c>R(α) ∘ Fh</c> leaves <c>Fv</c> in the place of
+        /// <c>Fh</c>.
+        /// </remarks>
+        public (double Degrees, bool Across, bool Down) Orient(double degrees, bool across, bool down)
+        {
+            if (!Mirrors) return (TurnDegrees + degrees, across, down);
+
+            double turned = Modulo(TurnDegrees - degrees, 360);
+            return turned is > 90 and <= 270 ? (turned - 180, across, !down) : (turned, !across, down);
+        }
 
         /// <summary>
         /// A nested group's transform, composed inside this one — <em>including where the nested group
@@ -1715,6 +1737,16 @@ internal static class DocxFrames
     private static double Rotation(XElement? properties)
         => Angle((properties is null ? null : Child(properties, "xfrm"))?.Attribute("rot")?.Value) ?? 0;
 
+    /// <summary>A shape's <c>flipH</c> and <c>flipV</c>.</summary>
+    private static (bool Across, bool Down) Mirrors(XElement? properties)
+        => properties is not null && Child(properties, "xfrm") is { } transformation
+            ? (IsSet(transformation, "flipH"), IsSet(transformation, "flipV"))
+            : default;
+
+    /// <summary>A positive remainder, for an angle that a mirror has left free by a half turn.</summary>
+    private static double Modulo(double value, double by)
+        => ((value % by) + by) % by;
+
     /// <summary>
     /// The angle a shape's own text is drawn at, which its <c>wps:bodyPr</c> may state
     /// independently of the shape's.
@@ -1738,10 +1770,6 @@ internal static class DocxFrames
     /// The tolerance is a hundredth of a degree rather than exact equality because the angle comes
     /// from an integer count of sixtieths and a file may state 5399999 as readily as 5400000.
     /// </remarks>
-    /// <summary>A positive remainder, for an angle that a mirror has left free by a half turn.</summary>
-    private static double Modulo(double value, double by)
-        => ((value % by) + by) % by;
-
     private static bool IsQuarterTurn(double degrees)
         => Math.Abs((((degrees % 180) + 180) % 180) - 90) < 0.01;
 

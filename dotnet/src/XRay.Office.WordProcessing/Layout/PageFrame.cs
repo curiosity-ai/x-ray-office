@@ -929,6 +929,19 @@ public sealed record PageFrame
     public IReadOnlyDictionary<string, double>? Adjustments { get; init; }
 
     /// <summary>
+    /// Whether the shape's own outline is turned over left to right inside its rectangle, before
+    /// <see cref="RotationDegrees"/> turns it.
+    /// </summary>
+    /// <remarks>
+    /// The outline and nothing else: a text box's words are not mirrored with it, in Word or in Writer.
+    /// It is what points a callout's tail the other way.
+    /// </remarks>
+    public bool MirrorsOutlineAcross { get; init; }
+
+    /// <summary>The same, top to bottom.</summary>
+    public bool MirrorsOutlineDown { get; init; }
+
+    /// <summary>
     /// How far the shape is turned about its own centre, clockwise, in degrees.
     /// </summary>
     /// <remarks>
