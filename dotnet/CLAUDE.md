@@ -704,7 +704,10 @@ Before this the target was 26.2.4.2, then from 2026-10-21 a daily of the 26.8 br
 about the reference of their day. 26.8.4 took back two things the daily did: a notched arrowhead
 shortens its shaft by its whole length again (`573985f6972`), and a hyperlink field that does not fit
 moves whole to the next line (`ea13a92b008`). `9688844b510` (tdf#171555, a Writer non-breaking hyphen
-drawn as a plain one) is **not to be ported**, nor is anything giving the same result.
+drawn as a plain one) is followed since 2026-12-22, by the owner's decision, and in Calc and Impress too:
+`ShapingControls.Drawn` shapes U+2011 as the hyphen of the text's own face and the PDF text says `-`,
+so that a search finds it. LibreOffice's PDF of a sheet or a slide keeps U+2011 in its text there, which
+is a deliberate difference. The text itself keeps the character, so no line breaks after it.
 
 **The reference runs under a generated font configuration, and without it every installed LibreOffice
 is refused.** This container's `/etc/fonts` prefers Inter for `sans-serif`, `Aptos` and `Helvetica

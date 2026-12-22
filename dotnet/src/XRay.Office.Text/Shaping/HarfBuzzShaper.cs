@@ -166,7 +166,10 @@ public sealed class HarfBuzzShaper : ITextShaper, IDisposable
         if (start + length == text.Length) flags |= BufferFlags.EndOfText;
         buffer.Flags = flags;
 
-        buffer.AddUtf16(text[start..(start + length)]);
+        ReadOnlySpan<char> segment = text.Slice(start, length);
+        buffer.AddUtf16(segment.Contains(ShapingControls.NonBreakingHyphen)
+            ? segment.ToString().Replace(ShapingControls.NonBreakingHyphen, '-')
+            : segment);
 
         // Guessing fills in whatever was not set: the script from the text, and the direction if the
         // caller had no opinion. Then the caller's explicit choices are put back on top.

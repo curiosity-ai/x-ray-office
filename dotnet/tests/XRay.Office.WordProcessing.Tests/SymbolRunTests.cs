@@ -69,7 +69,7 @@ public sealed class SymbolRunTests
         PageParagraph paragraph = pages.Paragraphs.First(p => p.Text.StartsWith("alpha", StringComparison.Ordinal));
 
         // Symbol's 0xB4 and Wingdings' 0xFC, through the tables ConvertChar::RecodeChar uses.
-        paragraph.Text.ShouldBe("alpha  beta  gamma-600");
+        paragraph.Text.ShouldBe("alpha  beta  gamma‑600");
 
         List<PageRun> symbols =
         [
@@ -90,28 +90,9 @@ public sealed class SymbolRunTests
     /// A <c>w:noBreakHyphen</c> is drawn as an ordinary hyphen, not as U+2011.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// The importer carries it as U+2011 (<c>OOXMLFastContextHandler.cxx:54</c>) and the layout then
-    /// swaps the character out — <c>case CHAR_HARDHYPHEN: pPor = new SwBlankPortion('-')</c>,
-    /// <c>sw/source/core/text/itrform2.cxx:1881-1882</c>. Both reference PDFs agree: this fixture's
-    /// reads <c>gamma-600</c> with a U+002D, and so does the corpus's
-    /// <c>Company-profile-2022-EN.docx</c>.
-    /// </para>
-    /// <para>
-    /// It matters beyond the code point. U+2011 is in neither Carlito nor any Liberation face, so
-    /// keeping it draws a fallback face's glyph in the middle of a word — measured on the <c>.doc</c>
-    /// path, which still does that and pulls DejaVu Sans into the PDF for one character.
-    /// </para>
-    /// <para>
-    /// What this deliberately does not assert is that the hyphen refuses to break: U+002D is UAX #14
-    /// class HY and a <c>SwBlankPortion</c> is unbreakable, so that half is not reproduced and a test
-    /// claiming it would fail.
-    /// </para>
-    /// <para>
-    /// Reintroducing the bug to check this fails: delete the <c>case "noBreakHyphen"</c> from
-    /// <c>DocxLayoutSource.RunWalker.Append</c> and the text reads <c>gamma600</c>; change its
-    /// <c>Emit("-")</c> to <c>Emit("‑")</c> and it reads <c>gamma‑600</c>. Both fail here.
-    /// </para>
+    /// The text keeps U+2011, so that no line breaks after it, and the glyph is the hyphen of the text's
+    /// own face: U+2011 is in neither Carlito nor any Liberation face, and drawing it as itself put a
+    /// fallback face's glyph in the middle of a word. Both reference PDFs read <c>gamma-600</c>.
     /// </remarks>
     [Fact]
     public void ANonBreakingHyphenIsDrawnAsAnOrdinaryHyphen()
@@ -123,7 +104,12 @@ public sealed class SymbolRunTests
 
         PageParagraph paragraph = pages.Paragraphs.First(p => p.Text.StartsWith("alpha", StringComparison.Ordinal));
 
-        paragraph.Text.ShouldEndWith("gamma-600");
-        paragraph.Text.ShouldNotContain('‑');
+        paragraph.Text.ShouldEndWith("gamma‑600");
+
+        PageRun hyphen = paragraph.Runs.Single(run =>
+            paragraph.Text.AsSpan(run.Start, run.Length).Contains('‑'));
+        PageRun beta = paragraph.Runs.First(run =>
+            paragraph.Text.AsSpan(run.Start, run.Length).Contains("beta", StringComparison.Ordinal));
+        hyphen.Font?.FamilyName.ShouldBe(beta.Font?.FamilyName);
     }
 }
