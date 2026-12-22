@@ -114,7 +114,7 @@ internal static class XlsxConditionalStyles
         if (differences.Count == 0) return text;
 
         List<Rule> rules = ReadRules(worksheet, differences, sheetName ?? string.Empty,
-                                    DefinedNames(workbook));
+                                    DefinedNames(workbook, sheetName));
         if (rules.Count == 0) return text;
 
         Sheet sheet = ReadSheet(worksheet, shared);
@@ -269,37 +269,45 @@ internal static class XlsxConditionalStyles
     }
 
     /// <summary>
-    /// The workbook-level defined names, by name, as the text they expand to.
+    /// The defined names a rule on one sheet can use, by name, as the text they expand to.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// A conditional-format rule may be written entirely in terms of names — the corpus's Gantt
-    /// planner states <c>Plan</c>, <c>Actual</c> and six more, each of which refers to others —
-    /// so a reader that stops at a bare identifier evaluates the whole chart as nothing.
-    /// </para>
-    /// <para>
-    /// <strong>Sheet-scoped names are skipped.</strong> A <c>localSheetId</c> name resolves
-    /// against the sheet that declares it, which this does not model, and taking one for a
-    /// workbook name would resolve a rule against the wrong sheet's cells. The corpus's are all
-    /// workbook scope.
-    /// </para>
+    /// A conditional-format rule may be written entirely in terms of names, and a Gantt planner is
+    /// the usual example: <c>Plan</c>, <c>task_start</c>. A name is the whole workbook's or, with a
+    /// <c>localSheetId</c>, one sheet's own, which is the position of that sheet and not its
+    /// <c>sheetId</c>. A sheet's own name hides the workbook's of the same spelling, and another
+    /// sheet's is not visible at all (ECMA-376 18.2.5).
     /// </remarks>
-    private static Dictionary<string, string> DefinedNames(XElement? workbook)
+    private static Dictionary<string, string> DefinedNames(XElement? workbook, string? sheetName)
     {
         Dictionary<string, string> names = new(StringComparer.OrdinalIgnoreCase);
         if (workbook is null) return names;
 
+        int own = -1;
+        int position = 0;
+        foreach (XElement sheet in Xlsx.Children(Xlsx.Child(workbook, "sheets"), "sheet"))
+        {
+            if (Xlsx.Attribute(sheet, "name") is { } name
+                && string.Equals(name, sheetName, StringComparison.OrdinalIgnoreCase)) own = position;
+            position++;
+        }
+
+        HashSet<string> local = new(StringComparer.OrdinalIgnoreCase);
         foreach (XElement element in Xlsx.Children(
                      Xlsx.Child(workbook, "definedNames"), "definedName"))
         {
-            if (Xlsx.Attribute(element, "localSheetId") is not null) continue;
+            bool isLocal = Xlsx.Attribute(element, "localSheetId") is not null;
+            if (isLocal && Xlsx.Integer(element, "localSheetId") != own) continue;
             if (Xlsx.Attribute(element, "name") is not { Length: > 0 } name) continue;
 
             // `_xlnm.Print_Area` and its siblings are ranges rather than expressions and are read
             // by `XlsxPrintNames`; letting one through here would make a rule naming it parse.
             if (name.StartsWith("_xlnm.", StringComparison.Ordinal)) continue;
 
-            if (element.Value.Trim() is { Length: > 0 } body) names[name] = body;
+            if (element.Value.Trim() is not { Length: > 0 } body) continue;
+            if (isLocal) local.Add(name);
+            else if (local.Contains(name)) continue;
+            names[name] = body;
         }
 
         return names;
