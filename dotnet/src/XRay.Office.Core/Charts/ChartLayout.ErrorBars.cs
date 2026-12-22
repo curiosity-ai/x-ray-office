@@ -60,11 +60,18 @@ public static partial class ChartLayout
                 ? ChartErrorBars.Statistics(values)?.Mean
                 : null;
 
+            // Every other source gives all the points one length, some of them out of the whole
+            // series.
+            (double? Plus, double? Minus)? common =
+                bars.Source is ChartErrorSource.Percentage or ChartErrorSource.Custom
+                    ? null
+                    : bars.LengthsAt(values, 0);
+
             GraphicsPath path = new();
 
             foreach ((double across, double level, int index) in points)
             {
-                (double? plus, double? minus) = bars.LengthsAt(values, index);
+                (double? plus, double? minus) = common ?? bars.LengthsAt(values, index);
                 if (plus is null && minus is null) continue;
 
                 double centre;

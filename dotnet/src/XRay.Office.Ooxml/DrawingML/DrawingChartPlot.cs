@@ -1542,7 +1542,8 @@ public static partial class DrawingChartPlot
     {
         List<ChartErrorBars>? sets = null;
 
-        foreach (XElement element in Children(series, "errBars"))
+        // One for each direction is all the format allows.
+        foreach (XElement element in Children(series, "errBars").Take(2))
         {
             XElement? properties = Child(element, "spPr");
             string? type = Value(Child(element, "errBarType"));

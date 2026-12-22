@@ -663,11 +663,17 @@ public static partial class ChartLayout
             while (from < word.Length)
             {
                 int length = word.Length - from;
-                while (length > 1
-                       && measurer.Measure(word.Substring(from, length), size, bold).Width > maxWidth)
+
+                // Lengthened from one character: shortened from the end, a word of thousands
+                // of characters would be measured whole once for every one of them.
+                if (length > 1 && !Fits(length))
                 {
-                    length--;
+                    length = 1;
+                    while (Fits(length + 1)) length++;
                 }
+
+                bool Fits(int characters)
+                    => measurer.Measure(word.Substring(from, characters), size, bold).Width <= maxWidth;
 
                 yield return word.Substring(from, length);
                 from += length;

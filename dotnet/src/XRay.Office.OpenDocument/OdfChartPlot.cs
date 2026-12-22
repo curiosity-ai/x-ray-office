@@ -821,7 +821,7 @@ public static class OdfChartPlot
     {
         List<ChartErrorBars>? sets = null;
 
-        foreach (XElement element in Children(series, OdfNamespaces.Chart, "error-indicator"))
+        foreach (XElement element in Children(series, OdfNamespaces.Chart, "error-indicator").Take(2))
         {
             string? style = Attribute(element, OdfNamespaces.Chart, "style-name");
 

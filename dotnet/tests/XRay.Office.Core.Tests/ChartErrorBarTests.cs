@@ -173,4 +173,80 @@ public class ChartErrorBarTests
         sorted.Values.ShouldBe([1.0, 2.0]);
         sorted.ErrorBars![0].Plus.ShouldBe([10.0, 20.0]);
     }
+
+    /// <summary>A sequence that counts how often it is read from end to end.</summary>
+    private sealed class Counted(int count) : IReadOnlyList<double?>
+    {
+        public int Passes { get; private set; }
+
+        public int Count => count;
+
+        public double? this[int index] => index % 7;
+
+        public IEnumerator<double?> GetEnumerator()
+        {
+            Passes++;
+            return Enumerable.Range(0, count).Select(at => (double?)(at % 7)).GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Theory]
+    [InlineData(ChartErrorSource.StandardDeviation)]
+    [InlineData(ChartErrorSource.StandardError)]
+    [InlineData(ChartErrorSource.Margin)]
+    public void AStatisticIsTakenOnceAndNotForEveryPoint(ChartErrorSource source)
+    {
+        Counted values = new(2000);
+
+        Place(new ChartPlot
+        {
+            ValueScale = new ChartScaleRequest(-100.0, 100.0, 50.0),
+            Series =
+            [
+                new ChartSeries("s", values, Red)
+                {
+                    ErrorBars = [new ChartErrorBars { Source = source, Value = 1.0, Line = Blue }],
+                },
+            ],
+        }).Shapes.ShouldContain(shape => shape.Line == Blue);
+
+        values.Passes.ShouldBeLessThan(200);
+    }
+
+    private sealed class CountingRuler : IChartTextMeasurer
+    {
+        public long Characters { get; private set; }
+
+        public DocSize Measure(string text, Length size, string? family, bool bold)
+        {
+            Characters += text.Length;
+            return new(size * (0.5 * text.Length), size * 1.15);
+        }
+    }
+
+    /// <summary>A category that is one word of eight thousand characters, beside a slice.</summary>
+    [Fact]
+    public void ALongWordInAPieLabelIsNotMeasuredOncePerCharacter()
+    {
+        CountingRuler ruler = new();
+
+        ChartLayout.Place(
+            new ChartPlot
+            {
+                Kind = ChartPlotKind.Pie,
+                Categories = [new string('x', 8000), "b"],
+                Series =
+                [
+                    new ChartSeries("s", [1.0, 1.0], Red)
+                    {
+                        Label = new ChartDataLabel { ShowCategory = true, Placement = ChartLabelPlacement.BestFit },
+                    },
+                ],
+            },
+            Frame, ruler);
+
+        ruler.Characters.ShouldBeLessThan(5_000_000);
+    }
 }
