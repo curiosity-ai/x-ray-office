@@ -113,7 +113,7 @@ public readonly record struct ChartLabelPart(ChartLabelField Field, string Text)
 /// <c>0.585714…</c>, which is only explicable by the substitution.
 /// </para>
 /// </remarks>
-public sealed record ChartDataLabel
+public sealed partial record ChartDataLabel
 {
     /// <summary>Whether the point's own value is shown — <c>c:showVal</c>.</summary>
     public bool ShowValue { get; init; }

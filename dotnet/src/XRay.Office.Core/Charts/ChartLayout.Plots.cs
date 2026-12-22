@@ -103,7 +103,10 @@ public static partial class ChartLayout
             for (int at = 0; at < categories && at < series.Values.Count; at++)
             {
                 if (series.Values[at] is not { } value || !double.IsFinite(value)) continue;
-                points.Add((RadarPoint(web, at, categories, scale.Fraction(value)), at, value));
+                points.Add((
+                    RadarPoint(
+                        web, at, categories, scale.Fraction(value), plot.CategoriesReversed),
+                    at, value));
             }
 
             if (points.Count == 0) continue;
@@ -113,7 +116,7 @@ public static partial class ChartLayout
             // never both (NetChart.cxx:49-56).
             bool filled = plot.RadarStyle is ChartRadarStyle.Filled;
 
-            if (points.Count > 1)
+            if (points.Count > 1 && (filled || series.HasLine))
             {
                 GraphicsPath path = new();
                 path.MoveTo(points[0].At);
@@ -122,18 +125,13 @@ public static partial class ChartLayout
 
                 shapes.Add(filled
                     ? new ChartShape(path, series.Fill, series.Line, series.LineWidth)
-                    : new ChartShape(path, null, series.Line ?? series.Fill, series.LineWidth));
+                    : new ChartShape(
+                        path, null, series.Line ?? series.Fill, series.LineWidth,
+                        series.DashPattern, series.LineCap));
             }
 
-            if (series.Marker is not ChartMarker.None)
-            {
-                Length size = series.MarkerSize ?? plot.LabelSize * MarkerSize;
-                Colour fill = series.MarkerFill ?? series.Fill ?? series.Line ?? AxisColour;
-                Colour stroke = series.MarkerLine ?? series.Line ?? fill;
-
-                foreach ((DocPoint at, _, _) in points)
-                    shapes.Add(Marker(series.Marker, at, size, fill, stroke));
-            }
+            Colour marker = series.MarkerFill ?? series.Fill ?? series.Line ?? AxisColour;
+            AddMarkers(plot, series, points, marker, series.MarkerLine ?? series.Line ?? marker, shapes);
 
             AddPointLabels(plot, series, points, ChartLabelPlacement.Top, area, labels);
         }
@@ -143,11 +141,11 @@ public static partial class ChartLayout
     /// A radar chart's two axes: the web at each major tick and a spoke per category.
     /// </summary>
     /// <remarks>
-    /// <c>VPolarGrid</c> and <c>VPolarAngleAxis</c>. The web is the value axis' major gridlines
-    /// bent into closed polygons — one per tick, the outermost of which is also the plot area's
-    /// boundary — and the spokes are the category axis, one line from the centre to each vertex.
-    /// The value axis itself is the spoke of the <em>first</em> category, drawn straight up, and
-    /// its tick labels sit along it.
+    /// <c>VPolarGrid</c> and <c>VPolarRadiusAxis</c>. The web is the value axis' gridlines bent
+    /// into closed polygons, one per tick, so a chart that states no gridlines has none. The
+    /// spokes are the value axis repeated at every category, in that axis' own line, and the
+    /// category axis' gridlines when it has them. The tick labels sit along the first category's
+    /// spoke, straight up.
     /// </remarks>
     private static void AddRadarAxis(
         ChartPlot plot,
@@ -160,32 +158,58 @@ public static partial class ChartLayout
         if (categories <= 0) return;
         if (RadiusOf(area) is not { } web) return;
 
-        Colour grid = plot.ValueGrid?.Colour ?? plot.CategoryGrid?.Colour ?? AxisColour;
+        bool reversed = plot.CategoriesReversed;
+        List<double> ticks = [.. scale.MajorTicks()];
 
-        foreach (double tick in scale.MajorTicks())
+        void Web(double along, ChartGrid grid)
         {
-            double along = scale.Fraction(tick);
-            if (along <= 0.0) continue;
+            if (along <= 0.0) return;
 
             for (int at = 0; at < categories; at++)
             {
                 lines.Add(new ChartLine(
-                    RadarPoint(web, at, categories, along),
-                    RadarPoint(web, at + 1, categories, along),
-                    grid));
+                    RadarPoint(web, at, categories, along, reversed),
+                    RadarPoint(web, at + 1, categories, along, reversed),
+                    grid.Colour, grid.Width, grid.Dash));
             }
         }
 
-        if (!plot.CategoryAxisVisible && !plot.ValueAxisVisible) return;
+        if (plot.ValueMinorGrid is { } minor && plot.ValueMinorIntervals > 1)
+        {
+            for (int at = 0; at + 1 < ticks.Count; at++)
+            {
+                double low = scale.Fraction(ticks[at]);
+                double high = scale.Fraction(ticks[at + 1]);
+
+                for (int step = 1; step < plot.ValueMinorIntervals; step++)
+                    Web(low + ((high - low) * step / plot.ValueMinorIntervals), minor);
+            }
+        }
+
+        if (plot.ValueGrid is { } major)
+        {
+            foreach (double tick in ticks) Web(scale.Fraction(tick), major);
+        }
+
+        // One spoke per category, twice over: the category axis' gridlines, which run from the
+        // centre outwards, and the value axis, which VPolarRadiusAxis repeats at every angle and
+        // labels at the first. The category axis has no line of its own here
+        // (axisconverter.cxx, "no X axis line in radar charts").
+        ChartGrid? across = plot.CategoryGrid;
+        ChartGrid? spoke = plot.ValueAxisVisible && !plot.ValueAxisLine.IsHidden
+            ? plot.ValueAxisLine
+            : null;
 
         for (int at = 0; at < categories; at++)
         {
-            DocPoint rim = RadarPoint(web, at, categories, 1.0);
+            DocPoint rim = RadarPoint(web, at, categories, 1.0, reversed);
 
-            if (plot.CategoryAxisVisible || at == 0)
-                lines.Add(new ChartLine(web.Centre, rim, AxisColour));
+            if (across is { } grid)
+                lines.Add(new ChartLine(web.Centre, rim, grid.Colour, grid.Width, grid.Dash));
+            if (spoke is { } axis)
+                lines.Add(new ChartLine(web.Centre, rim, axis.Colour, axis.Width, axis.Dash));
 
-            if (!plot.CategoryAxisVisible) continue;
+            if (!plot.CategoryAxisVisible || !plot.CategoryLabelsVisible) continue;
             if (at >= plot.Categories.Count) continue;
             if (ChartDataLabel.WriteCategory(plot.Categories[at], plot.CategoryFormat)
                 is not { Length: > 0 } text)
@@ -196,20 +220,22 @@ public static partial class ChartLayout
             // The label sits just beyond its own vertex, on the same ray. Anchoring every one of
             // them centred is what LibreOffice does for a polar category axis, whose labels are
             // placed by the ray and not by a side of the plot area.
-            DocPoint beyond = RadarPoint(web, at, categories, 1.0 + RadarLabelReach);
+            DocPoint beyond = RadarPoint(web, at, categories, 1.0 + RadarLabelReach, reversed);
             labels.Add(new ChartLabel(
                 text, beyond, ChartLabelAnchor.Centre, plot.LabelSize, plot.LabelColour));
         }
 
-        if (!plot.ValueAxisVisible) return;
+        if (!plot.ValueAxisVisible || !plot.ValueLabelsVisible) return;
 
-        foreach (double tick in scale.MajorTicks())
+        // The labels stand on the side the categories run away from, so they swap sides with
+        // the direction.
+        foreach (double tick in ticks)
         {
             DocPoint at = RadarPoint(web, 0, categories, scale.Fraction(tick));
             labels.Add(new ChartLabel(
                 ChartDataLabel.Write(tick, plot.ValueFormat),
-                new DocPoint(at.X - LabelSpacing, at.Y),
-                ChartLabelAnchor.RightMiddle,
+                new DocPoint(reversed ? at.X + LabelSpacing : at.X - LabelSpacing, at.Y),
+                reversed ? ChartLabelAnchor.LeftMiddle : ChartLabelAnchor.RightMiddle,
                 plot.LabelSize,
                 plot.LabelColour));
         }
@@ -229,9 +255,11 @@ public static partial class ChartLayout
 
     /// <summary>Where one category's point sits at a given fraction of the radius.</summary>
     private static DocPoint RadarPoint(
-        (DocPoint Centre, Length Radius) web, int index, int categories, double along)
+        (DocPoint Centre, Length Radius) web, int index, int categories, double along,
+        bool reversed = false)
     {
-        double angle = Math.PI / 2 - (2 * Math.PI * index / categories);
+        double turn = 2 * Math.PI * index / categories;
+        double angle = Math.PI / 2 - (reversed ? -turn : turn);
         Length reach = web.Radius * along;
 
         return new DocPoint(
@@ -741,11 +769,12 @@ public static partial class ChartLayout
             double sweep = Value(at) / mainTotal * (2 * Math.PI);
             if (sweep <= 0.0) continue;
 
+            (Colour? outline, Length outlineWidth) = series.LineAt(at);
             shapes.Add(new ChartShape(
                 Wedge(mainCentre, mainRadius, start, -sweep),
                 series.FillAt(at),
-                series.Line,
-                series.LineWidth));
+                outline,
+                outlineWidth));
 
             start -= sweep;
         }
@@ -797,11 +826,12 @@ public static partial class ChartLayout
                 double sweep = Value(at) / total * (2 * Math.PI);
                 if (sweep <= 0.0) continue;
 
+                (Colour? outline, Length outlineWidth) = series.LineAt(at);
                 shapes.Add(new ChartShape(
                     Wedge(centre, radius, angle, -sweep),
                     series.FillAt(at),
-                    series.Line,
-                    series.LineWidth));
+                    outline,
+                    outlineWidth));
 
                 AddWedgeLabel(plot, series, at, total, centre, radius, angle, sweep, labels);
                 angle -= sweep;
@@ -853,21 +883,19 @@ public static partial class ChartLayout
                 top -= height;
 
                 DocRect segment = new(left, top, right - left, height);
+                (Colour? outline, Length outlineWidth) = series.LineAt(at);
                 shapes.Add(new ChartShape(
-                    Rectangle(segment), series.FillAt(at), series.Line, series.LineWidth));
+                    Rectangle(segment), series.FillAt(at), outline, outlineWidth));
 
                 if (series.LabelAt(at) is { Draws: true } label
                     && label.Compose(
                         CategoryTextAt(plot, at), series.Name, Value(at), total)
                         is { Length: > 0 } text)
                 {
-                    labels.Add(new ChartLabel(
-                        text,
+                    labels.Add(DataLabel(
+                        plot, label, text,
                         new DocPoint(left + (right - left) / 2, top + height / 2),
-                        ChartLabelAnchor.Centre,
-                        plot.DataLabelFont,
-                        plot.DataLabelColour,
-                        IsBold: plot.IsDataLabelBold));
+                        ChartLabelAnchor.Centre));
                 }
             }
 
@@ -912,14 +940,11 @@ public static partial class ChartLayout
         double middle = start - sweep / 2;
         double reach = label.Placement is ChartLabelPlacement.Outside ? 1.1 : 0.5;
 
-        labels.Add(new ChartLabel(
-            text,
+        labels.Add(DataLabel(
+            plot, label, text,
             new DocPoint(
                 centre.X + radius * (reach * Math.Cos(middle)),
                 centre.Y - radius * (reach * Math.Sin(middle))),
-            ChartLabelAnchor.Centre,
-            plot.DataLabelFont,
-            plot.DataLabelColour,
-            IsBold: plot.IsDataLabelBold));
+            ChartLabelAnchor.Centre));
     }
 }

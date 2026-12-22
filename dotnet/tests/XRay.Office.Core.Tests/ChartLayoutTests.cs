@@ -230,15 +230,13 @@ public class ChartLayoutTests
         half.Labels.ShouldAllBe(label => label.Size <= Length.FromPoints(7));
     }
 
-    /// <summary>A pie whose data labels are single unbreakable tokens of a stated width.</summary>
+    /// <summary>A pie whose data labels are single tokens of a stated width.</summary>
     /// <remarks>
-    /// One token and no spaces on purpose: <c>LinesOf</c> leaves a word wider than the whole
-    /// allowance whole rather than breaking it, so the label's block width is the same at both
-    /// candidate first-pass radii and the *only* thing that decides whether it fits inside its
-    /// slice is the radius. A label with spaces re-wraps as the radius changes and hides exactly
-    /// the difference these tests are about.
+    /// One token and no spaces on purpose: a label with spaces re-wraps as the radius changes and
+    /// hides the difference these tests are about. A token is broken only in the first pass, and
+    /// only when it is wider than its allowance there.
     /// </remarks>
-    private static ChartPlot TokenLabelPie(int glyphs) => new()
+    private static ChartPlot TokenLabelPie(int glyphs, double size = 10.0) => new()
     {
         Kind = ChartPlotKind.Pie,
         Categories = ["A", "B", "C", "D"],
@@ -250,6 +248,7 @@ public class ChartLayoutTests
                 {
                     Text = new string('A', glyphs),
                     Placement = ChartLabelPlacement.BestFit,
+                    Face = new ChartLabelFace(Length.FromPoints(size)),
                 },
             },
         ],
@@ -266,10 +265,12 @@ public class ChartLayoutTests
     /// around a radius of 63.7 pt on this 400x300 frame, not 140.1.
     /// </para>
     /// <para>
-    /// <strong>This is a discriminator and not a golden number.</strong> A twenty-glyph token is
-    /// 100 pt wide under the <see cref="Ruler"/>: its diagonal clears
-    /// <c>0.975 x 140.1 = 136.6</c> and so would fit inside its own quarter slice at the full
-    /// radius, and does not clear <c>0.975 x 63.7 = 62.1</c> at the reduced one. Modelling pass 1
+    /// <strong>This is a discriminator and not a golden number.</strong> An eight-glyph token in
+    /// 20 pt is 80 pt wide under the <see cref="Ruler"/>. At the full radius it fits its quarter
+    /// slice on one line. At the reduced one it is wider than four fifths of the radius, is broken
+    /// in two, and the two lines' diagonal does not clear <c>0.975 x 63.7 = 62.1</c>. (It was
+    /// twenty glyphs in 10 pt while pass 1 left a long word whole; 26.8.4.1 breaks it, which
+    /// <c>ALargePercentageDoesNotShrinkThePie</c> pins, and broken that one fits.) Modelling pass 1
     /// at full size therefore consumes exactly the diagram and shrinks nothing; modelling it at
     /// the reduced size pushes all four labels outside and the pie comes out materially smaller.
     /// The four-glyph control is the same chart with a label that fits at either radius, and it
@@ -286,13 +287,13 @@ public class ChartLayoutTests
     public void APiesFirstPassIsLaidOutAtOneTwoPointTwothOfTheDiagram()
     {
         ChartDrawing control = Place(TokenLabelPie(4));
-        ChartDrawing shrunk = Place(TokenLabelPie(20));
+        ChartDrawing shrunk = Place(TokenLabelPie(8, 20.0));
 
         // The control's labels fit inside their slices at either radius, so nothing is consumed
         // outside the diagram and the pie keeps the whole square.
         control.PlotArea.Height.ShouldBe(control.DiagramArea.Height);
 
-        // The twenty-glyph one does not fit at the reduced radius. Under a full-sized first pass
+        // The large one does not fit at the reduced radius. Under a full-sized first pass
         // it would fit, and this assertion would read `ShouldBe` rather than `ShouldBeLessThan`.
         shrunk.PlotArea.Height.ShouldBeLessThan(control.PlotArea.Height);
 
@@ -302,6 +303,39 @@ public class ChartLayoutTests
         // A pie stays square through the shrink — `calculateNewSizeRespectingAspectRatio` takes
         // the smaller factor and `Squared` re-centres what is left.
         shrunk.PlotArea.Width.ShouldBe(shrunk.PlotArea.Height);
+    }
+
+    /// <summary>
+    /// A two-digit percentage in large type is wider than its allowance in the first pass, and is
+    /// broken there rather than put outside, so the pie keeps its size.
+    /// </summary>
+    /// <remarks>
+    /// <c>3495.pptx</c> slide 5: a 28 pt "55%" on half a pie, which 26.8.4.1 draws at the full
+    /// size of the diagram and this drew at three quarters of it.
+    /// </remarks>
+    [Fact]
+    public void ALargePercentageDoesNotShrinkThePie()
+    {
+        ChartDrawing drawing = Place(new ChartPlot
+        {
+            Kind = ChartPlotKind.Pie,
+            Categories = ["a", "b"],
+            Series =
+            [
+                new ChartSeries("s", [1.0, 1.0], Colour.Black)
+                {
+                    Label = new ChartDataLabel
+                    {
+                        ShowPercent = true,
+                        Placement = ChartLabelPlacement.BestFit,
+                        Face = new ChartLabelFace(Length.FromPoints(36)),
+                    },
+                },
+            ],
+        });
+
+        drawing.PlotArea.Height.ShouldBe(drawing.DiagramArea.Height);
+        drawing.Labels.Count(label => label.Text == "50%").ShouldBe(2);
     }
 
     /// <summary>The reduced first pass is centred on the diagram, not offset with it.</summary>
@@ -316,7 +350,7 @@ public class ChartLayoutTests
     [Fact]
     public void AShrunkPieStaysInsideTheDiagramItWasReducedFrom()
     {
-        ChartDrawing shrunk = Place(TokenLabelPie(20));
+        ChartDrawing shrunk = Place(TokenLabelPie(8, 20.0));
 
         shrunk.PlotArea.Left.ShouldBeGreaterThanOrEqualTo(shrunk.DiagramArea.Left);
         shrunk.PlotArea.Top.ShouldBeGreaterThanOrEqualTo(shrunk.DiagramArea.Top);

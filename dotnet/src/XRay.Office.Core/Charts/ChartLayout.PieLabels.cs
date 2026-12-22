@@ -90,6 +90,7 @@ public static partial class ChartLayout
     private const double CompatWidthFraction = 0.2;
 
     /// <summary>Where one pie data label ends up, and what it is made of.</summary>
+    /// <param name="Label">What the label states, for its face and its box.</param>
     /// <param name="Lines">Its text, already wrapped.</param>
     /// <param name="Block">
     /// The whole label's rectangle — key, gap and text — which is what the best-fit test measures
@@ -102,6 +103,7 @@ public static partial class ChartLayout
     /// remarks.
     /// </param>
     private readonly record struct PiePlacedLabel(
+        ChartDataLabel Label,
         string[] Lines,
         DocRect Block,
         DocRect? Key,
@@ -139,6 +141,13 @@ public static partial class ChartLayout
     /// <c>createOneRing</c> deliberately gives no label (<c>:1346-1350</c>), so the labels stop
     /// there while the shares stay fractions of the whole series.
     /// </param>
+    /// <param name="breaksWords">
+    /// Whether the inner attempt breaks a word wider than its allowance. The pass that sizes the
+    /// diagram does: it runs at under half the size, where a two-digit percentage in large type
+    /// is wider than four fifths of the radius, and the reference's text engine breaks it there,
+    /// finds that it fits its slice and leaves the pie at full size. The pass that draws does not,
+    /// so that no label is drawn in pieces.
+    /// </param>
     private static List<PiePlacedLabel> PieLabels(
         ChartPlot plot,
         ChartSeries series,
@@ -148,20 +157,18 @@ public static partial class ChartLayout
         DocRect available,
         ChartText measurer,
         double startDegrees = 90.0,
-        int? limit = null)
+        int? limit = null,
+        bool breaksWords = false)
     {
         List<PiePlacedLabel> placed = [];
 
         double total = series.Total();
         if (!(total > 0.0) || radius <= Length.Zero) return placed;
 
-        Length size = plot.DataLabelFont;
-        bool bold = plot.DataLabelBold;
-
         // int(fontHeight × 0.6) and max(100, fontHeight × 0.22), both truncated in hundredths of a
         // millimetre exactly as VSeriesPlotter does — 5.98 pt and 8.818 pt at 10 pt, measured.
-        Length key = Length.FromMm100((int)(size.Mm100 * LabelKeyHeight));
-        Length keyGap = key + Length.FromMm100((int)Math.Max(
+        static Length KeyFor(Length size) => Length.FromMm100((int)(size.Mm100 * LabelKeyHeight));
+        static Length KeyGapFor(Length size) => KeyFor(size) + Length.FromMm100((int)Math.Max(
             LabelKeyGapFloor.Mm100, size.Mm100 * LabelKeyGap));
 
         double start = startDegrees;
@@ -185,17 +192,34 @@ public static partial class ChartLayout
             if (text is not { Length: > 0 }) continue;
 
             ChartLabelPlacement placement = label.Placement ?? ChartLabelPlacement.BestFit;
-            Length gap = label.ShowLegendKey ? keyGap : Length.Zero;
+
+            // A best-fit label that was dragged is placed from the outside position, not from
+            // wherever the fit would have put it (DataPointLabelConverter's CUSTOM, which
+            // PieChart::createTextLabelShape reads as OUTSIDE).
+            if (placement is ChartLabelPlacement.BestFit && label.Offset is not null)
+                placement = ChartLabelPlacement.Outside;
+
+            (Length size, bool bold, _, string? family) = DataFace.Of(plot, label);
+            ChartText face = measurer.For(family);
+            Length key = KeyFor(size);
+            Length gap = label.ShowLegendKey ? KeyGapFor(size) : Length.Zero;
+
+            // An exploded slice's label is measured from the pie's own centre with the slice's
+            // displacement added to both radii (PieChart::createTextLabelShape), so its rim is
+            // further out and its middle moves by the whole displacement.
+            double pulled = series.ExplosionAt(at);
+            Length rim = radius * (1.0 + pulled);
+            Length verticalRim = verticalRadius * (1.0 + pulled);
 
             // The inner attempt, which is also the whole of the CENTER case: wrapped at 80% of the
             // radius and centred on the middle of the ring.
             string[] lines = LinesOf(
-                measurer, text, size, bold, radius * BestFitWidthFraction);
-            DocSize block = BlockOf(measurer, lines, size, bold, gap);
+                face, text, size, bold, rim * BestFitWidthFraction, breaksWords);
+            DocSize block = BlockOf(face, lines, size, bold, gap);
 
             DocPoint at05 = new(
-                centre.X + (radius * 0.5 * Math.Cos(Radians(bisector))),
-                centre.Y - (verticalRadius * 0.5 * Math.Sin(Radians(bisector))));
+                centre.X + (radius * (0.5 + pulled) * Math.Cos(Radians(bisector))),
+                centre.Y - (verticalRadius * (0.5 + pulled) * Math.Sin(Radians(bisector))));
 
             // CENTER and everything that is not INSIDE or OUTSIDE take the middle of the ring
             // and LABEL_ALIGN_CENTER: `bCenter` is exactly
@@ -206,7 +230,7 @@ public static partial class ChartLayout
                                   or ChartLabelPlacement.Outside
                                   or ChartLabelPlacement.Inside))
             {
-                placed.Add(Assemble(lines, Centred(at05, block), block, gap, key,
+                placed.Add(Assemble(label, lines, Centred(at05, block), block, gap, key,
                                     label.ShowLegendKey ? series.FillAt(at) : null, null));
                 continue;
             }
@@ -215,14 +239,14 @@ public static partial class ChartLayout
 
             if (placement is ChartLabelPlacement.BestFit)
             {
-                if (BestFitInner(bisector, sweep, radius.Points, block.Width.Points,
+                if (BestFitInner(bisector, sweep, rim.Points, block.Width.Points,
                                  block.Height.Points) is { } inner)
                 {
                     DocPoint fitted = new(
                         centre.X + Length.FromPoints(inner.X),
                         centre.Y - Length.FromPoints(inner.Y));
 
-                    placed.Add(Assemble(lines, Centred(fitted, block), block, gap, key,
+                    placed.Add(Assemble(label, lines, Centred(fitted, block), block, gap, key,
                                         label.ShowLegendKey ? series.FillAt(at) : null, null));
                     continue;
                 }
@@ -237,10 +261,10 @@ public static partial class ChartLayout
             // a wrapping width taken from the room between that point and the diagram's own edge.
             // INSIDE is the same rim point less the same 150, with the alignment mirrored.
             (DocRect outside, string[] outLines, DocSize outBlock) = OutsidePlacement(
-                plot, measurer, text, size, bold, gap, centre, radius, verticalRadius,
+                plot, face, text, size, bold, gap, centre, rim, verticalRim,
                 bisector, available, placement is ChartLabelPlacement.Inside);
 
-            placed.Add(Assemble(outLines, outside, outBlock, gap, key,
+            placed.Add(Assemble(label, outLines, outside, outBlock, gap, key,
                                 label.ShowLegendKey ? series.FillAt(at) : null, ghost));
         }
 
@@ -281,6 +305,7 @@ public static partial class ChartLayout
         => new(block.X, block.Y + (size.Height / 4), key, key);
 
     private static PiePlacedLabel Assemble(
+        ChartDataLabel label,
         string[] lines,
         DocRect block,
         DocSize size,
@@ -288,7 +313,7 @@ public static partial class ChartLayout
         Length key,
         Colour? fill,
         DocRect? ghost)
-        => new(lines, block, fill is null ? null : KeyOf(block, size, key), fill, ghost);
+        => new(label, lines, block, fill is null ? null : KeyOf(block, size, key), fill, ghost);
 
     /// <summary>
     /// An <c>OUTSIDE</c> label: where its block goes and how its text wraps.
@@ -370,8 +395,8 @@ public static partial class ChartLayout
         bool right = angle <= 5 || angle >= 355 || angle < 85 || angle > 275;
         bool left = (angle > 95 && angle < 175) || angle is >= 175 and <= 185
                     || (angle > 185 && angle < 265);
-        bool up = angle is (< 85 and > 5) or (> 95 and < 175);
-        bool down = angle is (> 185 and < 265) or (> 275 and < 355);
+        bool up = angle is > 5 and < 175;
+        bool down = angle is > 185 and < 355;
 
         if (inside)
         {
@@ -589,6 +614,13 @@ public static partial class ChartLayout
         Length radius = solid?.A ?? (Length.Min(area.Width, area.Height) / 2);
         Length verticalRadius = solid?.B ?? radius;
 
+        if (!split && !plot.Rings)
+        {
+            double room = 1.0 + pie[0].GreatestExplosion();
+            radius /= room;
+            verticalRadius /= room;
+        }
+
         Length left = area.Left, top = area.Top, right = area.Right, bottom = area.Bottom;
 
         // The of-pie's own drawn extent, which AddOfPie composes from the same constants. Below
@@ -604,7 +636,7 @@ public static partial class ChartLayout
         // against 26.2.4.2's 135.5.
         DocPoint ring = centre;
         Length ringRadius = radius;
-        double ringStart = 90.0;
+        double ringStart = plot.PieStartDegrees;
         int? ringPoints = null;
 
         if (split && pie[0].Values.Count >= OfPieMinimumPoints)
@@ -627,7 +659,8 @@ public static partial class ChartLayout
         {
             foreach (PiePlacedLabel placed in PieLabels(
                          plot, pie[0], ring, ringRadius, split ? ringRadius : verticalRadius,
-                         available, measurer, ringStart, ringPoints))
+                         available, measurer, ringStart, ringPoints,
+                         breaksWords: true))
             {
                 left = Length.Min(left, placed.Block.Left);
                 top = Length.Min(top, placed.Block.Top);
