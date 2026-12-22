@@ -3898,8 +3898,9 @@ public sealed class Paginator
     /// it, so they are offset separately from the rows that follow.
     /// </para>
     /// <para>
-    /// A continuation repeats its headings unless its first row fits a page only without them — see
-    /// <see cref="NeedsTheHeadingsRoom"/>. A row that would not fit either way still goes under them.
+    /// A continuation whose headings would leave no room for a single ordinary row still gets them: the
+    /// alternative is a page holding a heading and nothing else followed by another just like it, which
+    /// does not terminate.
     /// </para>
     /// <para>
     /// Three things can go on the page, in this order: the rest of a row the previous page broke, the run
@@ -3939,10 +3940,7 @@ public sealed class Paginator
 
         // The headings, moved from the top of the table to the top of this part. Only on a continuation:
         // on the table's own first part they are the rows about to be placed.
-        int headings =
-            drawn <= Length.Zero && NeedsTheHeadingsRoom(table, heights, from, body.Height)
-                ? 0
-                : Math.Min(Math.Max(table.HeaderRowCount, 0), from);
+        int headings = Math.Min(Math.Max(table.HeaderRowCount, 0), from);
         Length placed = Length.Zero;
 
         for (int row = 0; row < headings; row++) placed += heights[row];
@@ -4294,32 +4292,6 @@ public sealed class Paginator
         => row >= Math.Max(table.HeaderRowCount, 0)
            && !table.Rows[row].HasExactHeight
            && (table.Rows[row].CanSplit || rowHeight > columnHeight);
-
-    /// <summary>
-    /// Whether a row fits a page of its own but not one that repeats the headings first.
-    /// </summary>
-    /// <remarks>
-    /// Such a row, when it may not break, reached past the bottom of the page under the repeated headings
-    /// and lost what lay there. It gets a page without them, as in Word, and they come back on the page
-    /// after it: <c>SwTabFrame::RowFitsUnderHeadline</c>. LibreOffice does this from 27.2 (f0e78f28ee6);
-    /// 26.8 still loses the text. A row taller than the page itself is broken instead, so it keeps them.
-    /// </remarks>
-    /// <param name="table">The table.</param>
-    /// <param name="heights">Its row heights.</param>
-    /// <param name="row">The first row of a continuation.</param>
-    /// <param name="columnHeight">The height of a whole column.</param>
-    private static bool NeedsTheHeadingsRoom(
-        PageTable table, List<Length> heights, int row, Length columnHeight)
-    {
-        int headings = Math.Max(table.HeaderRowCount, 0);
-        if (headings == 0 || row < headings || row >= heights.Count) return false;
-        if (MaySplit(table, row, heights[row], columnHeight) || heights[row] > columnHeight) return false;
-
-        Length needed = heights[row];
-        for (int heading = 0; heading < headings; heading++) needed += heights[heading];
-
-        return needed > columnHeight;
-    }
 
     /// <summary>
     /// Whether a cell merged down past a row may be divided when that row is broken.
