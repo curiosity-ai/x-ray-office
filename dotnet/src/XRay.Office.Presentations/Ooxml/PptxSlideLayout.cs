@@ -1902,7 +1902,10 @@ internal sealed partial class PptxSlideLayout
         if (!blip.Tile)
         {
             return new BitmapPaint(image, box.Size, box.Origin, Stretch: true)
-                { Opacity = opacity };
+            {
+                Opacity = opacity,
+                Insets = StretchInsets(blip.FillRect, blip.SourceRect),
+            };
         }
 
         DocSize natural = SlideImages.NaturalSize(image.EncodedBytes.Span) ?? box.Size;
@@ -1920,6 +1923,29 @@ internal sealed partial class PptxSlideLayout
                 origin.Y + Length.FromEmu(blip.TileOffsetY)),
             Stretch: false)
             { Opacity = opacity };
+    }
+
+    /// <summary>
+    /// Where a stretched fill's whole image lies in the shape: <c>a:fillRect</c> grown by whatever
+    /// <c>a:srcRect</c> throws away.
+    /// </summary>
+    /// <remarks>
+    /// ECMA-376 Part 1, 20.1.8.30 and 20.1.8.55: the fill rectangle is where the image goes, a
+    /// negative edge putting it past the shape, and the source rectangle is the part of the image
+    /// that goes there. LibreOffice crops the image by the first
+    /// (<c>oox/source/drawingml/fillproperties.cxx</c>:652-740) and ignores the second on a shape.
+    /// </remarks>
+    private static BitmapInsets StretchInsets(DrawingRelativeRect fill, DrawingRelativeRect source)
+    {
+        double width = 1 - source.Left - source.Right;
+        double height = 1 - source.Top - source.Bottom;
+        if (width <= 0 || height <= 0) return new BitmapInsets(fill.Left, fill.Top, fill.Right, fill.Bottom);
+
+        double x = (1 - fill.Left - fill.Right) / width;
+        double y = (1 - fill.Top - fill.Bottom) / height;
+        return new BitmapInsets(
+            fill.Left - (source.Left * x), fill.Top - (source.Top * y),
+            fill.Right - (source.Right * x), fill.Bottom - (source.Bottom * y));
     }
 
     /// <summary>

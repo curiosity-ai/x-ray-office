@@ -636,9 +636,7 @@ internal sealed class SkiaDrawingSink : IDrawingSink, IDisposable
 
         try
         {
-            DocRect cell = bitmap.Stretch
-                ? region
-                : Fills.Tiles.Cover(bitmap, region).FirstOrDefault();
+            DocRect cell = Fills.Tiles.Cover(bitmap, region).FirstOrDefault();
 
             if (cell.Width.Emu <= 0 || cell.Height.Emu <= 0) return null;
 
@@ -649,8 +647,12 @@ internal sealed class SkiaDrawingSink : IDrawingSink, IDisposable
                 placed.Left,
                 placed.Top);
 
-            SKShaderTileMode mode = bitmap.Stretch ? SKShaderTileMode.Clamp : SKShaderTileMode.Repeat;
-            return SKShader.CreateImage(image, mode, mode, local);
+            // An image that does not cover the region leaves the rest of it unpainted, so its edge
+            // pixels must not be smeared over it the way clamping would.
+            SKShaderTileMode mode = !bitmap.Stretch ? SKShaderTileMode.Repeat
+                : bitmap.Insets.IsWhole ? SKShaderTileMode.Clamp
+                : SKShaderTileMode.Decal;
+            return SKShader.CreateImage(image, mode, mode, Sampling(image, placed), local);
         }
         finally
         {

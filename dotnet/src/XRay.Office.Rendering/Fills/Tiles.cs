@@ -87,7 +87,13 @@ internal static class Tiles
 
         if (bitmap.Stretch)
         {
-            if (!region.IsEmpty) yield return region;
+            if (region.IsEmpty) yield break;
+
+            BitmapInsets insets = bitmap.Insets;
+            DocRect placed = insets.IsWhole
+                ? region
+                : PictureCrop.Inset(region, insets.Left, insets.Top, insets.Right, insets.Bottom);
+            if (placed.Width.Emu > 0 && placed.Height.Emu > 0) yield return placed;
             yield break;
         }
 
