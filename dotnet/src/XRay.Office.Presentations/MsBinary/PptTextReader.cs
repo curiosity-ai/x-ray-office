@@ -662,6 +662,51 @@ public static class PptTextReader
     }
 
     /// <summary>
+    /// The paragraph extensions the document holds for text in its slide list, by slide id and by
+    /// the number of the text on that slide.
+    /// </summary>
+    /// <remarks>
+    /// A placeholder whose text is in the slide list keeps its automatic numbers and picture bullets
+    /// there as well: pairs of an <see cref="PptRecordTypes.ExtendedParagraphHeaderAtom"/> and the
+    /// atom itself, under the <c>___PPT9</c> tag of the document's <see cref="PptRecordTypes.List"/>.
+    /// The first pair for a text is the one that counts
+    /// (<c>filter/source/msfilter/svdfppt.cxx</c>:6594-6634), and a header that no atom follows is none.
+    /// </remarks>
+    /// <param name="stream">The document stream.</param>
+    /// <param name="document">The <c>Document</c> container.</param>
+    public static IReadOnlyDictionary<(uint SlideId, uint Text), IReadOnlyList<PptExtendedParagraph>>
+        ReadOutlineExtensions(DffRecordBuffer stream, DffRecordHeader document)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+
+        Dictionary<(uint, uint), IReadOnlyList<PptExtendedParagraph>> extensions = [];
+
+        foreach (DffRecordHeader list in stream.Children(document))
+        {
+            if (list.Type != PptRecordTypes.List) continue;
+
+            (uint, uint)? announced = null;
+            foreach (DffRecordHeader record in PptProgTags.Content(stream, list))
+            {
+                ReadOnlySpan<byte> content = stream.Content(record);
+
+                if (record.Type == PptRecordTypes.ExtendedParagraphAtom
+                    && announced is { } text
+                    && !extensions.ContainsKey(text))
+                {
+                    extensions.Add(text, ReadExtendedParagraphAtom(content));
+                }
+
+                announced = record.Type == PptRecordTypes.ExtendedParagraphHeaderAtom && content.Length >= 4
+                    ? (DffRecordBuffer.ReadUInt32(content), record.Instance)
+                    : null;
+            }
+        }
+
+        return extensions;
+    }
+
+    /// <summary>
     /// Reads an <c>ExtendedParagraphAtom</c>'s entries, in the order a character run indexes them.
     /// </summary>
     /// <remarks>

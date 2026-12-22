@@ -94,6 +94,13 @@ internal sealed class PptSlideLayout
 
     /// <summary>The document's picture-bullet store, read once for the deck.</summary>
     private PptBulletPictures _bulletPictures = PptBulletPictures.None;
+
+    /// <summary>
+    /// The paragraph extensions of text held in the slide list, by the slide's id and the text's
+    /// number in it. See <see cref="PptTextReader.ReadOutlineExtensions"/>.
+    /// </summary>
+    private IReadOnlyDictionary<(uint SlideId, uint Text), IReadOnlyList<PptExtendedParagraph>> _outlineExtensions =
+        new Dictionary<(uint, uint), IReadOnlyList<PptExtendedParagraph>>();
     private PptHeadersFooters _deckHeadersFooters = PptHeadersFooters.None;
     private bool _titlePlaceholdersOmitted;
 
@@ -144,6 +151,7 @@ internal sealed class PptSlideLayout
         _hyperlinks = PptHyperlinks.Read(_stream, pages.Document, _summary);
         _blips = ReadBlips(pages);
         _bulletPictures = PptBulletPictures.Read(_stream, pages.Document);
+        _outlineExtensions = PptTextReader.ReadOutlineExtensions(_stream, pages.Document);
         _deckHeadersFooters = DeckHeadersFooters(pages);
         _titlePlaceholdersOmitted = TitlePlaceholdersOmitted(pages);
         ReadMasters(pages);
@@ -2077,7 +2085,8 @@ internal sealed class PptSlideLayout
             return OutlineText(context.Entry, reference, context.Fields) is { } outline
                 ? outline with
                   {
-                      Extended = extended ?? outline.Extended,
+                      Extended = extended
+                          ?? _outlineExtensions.GetValueOrDefault((context.Entry.SlideId, reference)),
                       Ruler = ruler ?? outline.Ruler,
                   }
                 : null;
