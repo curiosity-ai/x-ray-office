@@ -827,3 +827,7 @@ first three lines starting at 126.6 pt.
 `character-position.doc` holds a run raised 3 pt and an 18 pt run lowered 4 pt by `sprmCHpsPos`, written
 the same way from a DOCX stating `w:position`. The 26.8 daily draws their baselines at 99.15 and 107.1 pt
 against the line's 102.6.
+
+`comment-deck-modern.pptx` is a hand-written deck whose comments are PowerPoint 365's threaded ones
+(`ppt/comments/modernComment_*.xml`, authors in `ppt/authors.xml`) with no legacy part beside them: a
+two-paragraph root with one reply, and a comment by an author the list does not name.
