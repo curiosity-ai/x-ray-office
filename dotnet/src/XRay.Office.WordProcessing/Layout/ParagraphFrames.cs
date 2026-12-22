@@ -479,8 +479,8 @@ public static class ParagraphFrames
         {
             Borders = borders is null ? null : paragraph.Borders,
             Format = paragraph.Format.StartsNewPage
-                ? paragraph.Format with { StartsNewPage = false }
-                : paragraph.Format,
+                ? paragraph.DeclaredFormat with { StartsNewPage = false }
+                : paragraph.DeclaredFormat,
         }))];
 
         ParagraphBorderJoin.Apply(blocks);

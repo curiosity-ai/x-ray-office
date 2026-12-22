@@ -502,7 +502,7 @@ public sealed partial class DocxLayoutSource
             && WordParagraphFormats.IsAutoSpaced(
                 _styles, Word.Child(first.Source as XElement, "pPr"), _tableStyle, before: true))
         {
-            blocks[0] = first with { Format = first.Format with { SpaceBefore = Length.Zero } };
+            blocks[0] = first with { Format = first.DeclaredFormat with { SpaceBefore = Length.Zero } };
         }
 
         if (blocks.Count > 0 && blocks[^1] is PageParagraph last
@@ -510,7 +510,7 @@ public sealed partial class DocxLayoutSource
             && WordParagraphFormats.IsAutoSpaced(
                 _styles, Word.Child(last.Source as XElement, "pPr"), _tableStyle, before: false))
         {
-            blocks[^1] = last with { Format = last.Format with { SpaceAfter = Length.Zero } };
+            blocks[^1] = last with { Format = last.DeclaredFormat with { SpaceAfter = Length.Zero } };
         }
     }
 
@@ -537,7 +537,7 @@ public sealed partial class DocxLayoutSource
             && WordParagraphFormats.IsAutoSpaced(
                 _styles, Word.Child(first.Source as XElement, "pPr"), _tableStyle, before: true))
         {
-            blocks[0] = first with { Format = first.Format with { SpaceBefore = Length.Zero } };
+            blocks[0] = first with { Format = first.DeclaredFormat with { SpaceBefore = Length.Zero } };
         }
     }
 
@@ -599,13 +599,13 @@ public sealed partial class DocxLayoutSource
 
             if (autoBefore && current.Format.SpaceBefore != Length.Zero)
             {
-                blocks[i] = current with { Format = current.Format with { SpaceBefore = Length.Zero } };
+                blocks[i] = current with { Format = current.DeclaredFormat with { SpaceBefore = Length.Zero } };
             }
 
             if (WordParagraphFormats.GrabBagStatesAutoSpacing(_styles, previousProperties, before: false)
                 && previous.Format.SpaceAfter != Length.Zero)
             {
-                blocks[i - 1] = previous with { Format = previous.Format with { SpaceAfter = Length.Zero } };
+                blocks[i - 1] = previous with { Format = previous.DeclaredFormat with { SpaceAfter = Length.Zero } };
             }
         }
 
