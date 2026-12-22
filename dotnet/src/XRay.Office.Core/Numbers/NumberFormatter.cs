@@ -240,9 +240,9 @@ public static class NumberFormatter
         if (slash >= 0 && !signed && Math.Floor(magnitude) > MaximumFractionWhole) return FormatError;
 
         StringBuilder output = new();
-        if (signed) output.Append('-');
+        if (signed && slash < 0) output.Append('-');
 
-        if (slash >= 0) RenderFraction(tokens, slash, magnitude, output);
+        if (slash >= 0) RenderFraction(tokens, slash, magnitude, signed, output);
         else if (exponent >= 0) RenderScientific(tokens, exponent, point, magnitude, output);
         else RenderFixed(tokens, point, magnitude, output);
 
@@ -414,67 +414,111 @@ public static class NumberFormatter
     /// </remarks>
     private const double MaximumFractionWhole = uint.MaxValue;
 
+    /// <summary>
+    /// Writes a fraction: the integral part, the blank before the numerator, and the fraction.
+    /// </summary>
+    /// <remarks>
+    /// <c>SvNumberformat::ImpGetFractionOutput</c> (<c>svl/source/numbers/zformat.cxx</c>:2931-3075).
+    /// A value with nothing left over hides its fraction only where the format keeps an integral
+    /// part and states no <c>0</c> in the fraction: <c># ?/8</c> on 3 reads <c>3</c> and blanks,
+    /// <c># ?/8</c>'s own 8 included, while <c>0 0/0</c> reads <c>3 0/1</c> and <c>?/4</c> on
+    /// nothing reads <c>0/4</c>. The blanks a hidden fraction leaves are there for a <c>?</c> to
+    /// line up on, so a format of <c>#</c> alone leaves none.
+    /// </remarks>
     private static void RenderFraction(
-        IReadOnlyList<FormatToken> tokens, int slash, double magnitude, StringBuilder output)
+        IReadOnlyList<FormatToken> tokens, int slash, double magnitude, bool signed, StringBuilder output)
     {
         int numeratorIndex = PreviousDigits(tokens, slash);
-        int denominatorIndex = NextDigits(tokens, slash);
         int wholeIndex = numeratorIndex < 0 ? -1 : PreviousDigits(tokens, numeratorIndex);
+        int denominatorIndex = NextDigits(tokens, slash);
+        (int fixedDenominator, int fixedFirst, int fixedLast) = LiteralDenominator(tokens, slash);
+        if (fixedDenominator > 0) denominatorIndex = -1;
 
-        int fixedDenominator = denominatorIndex < 0 ? LiteralDenominator(tokens, slash) : 0;
-        int denominatorDigits = denominatorIndex < 0
-            ? 0
-            : tokens[denominatorIndex].Text.Length;
+        string wholeFormat = wholeIndex < 0 ? string.Empty : tokens[wholeIndex].Text;
+        string numeratorFormat = numeratorIndex < 0 ? string.Empty : tokens[numeratorIndex].Text;
+        string denominatorFormat = denominatorIndex < 0 ? string.Empty : tokens[denominatorIndex].Text;
 
-        double whole = wholeIndex >= 0 ? Math.Truncate(magnitude) : 0;
-        double remainder = magnitude - whole;
+        double whole = Math.Floor(magnitude);
+        (long numerator, long denominator) = fixedDenominator > 0
+            ? (NearestNumerator(magnitude - whole, fixedDenominator), fixedDenominator)
+            : BestFraction(magnitude - whole, (long)Math.Pow(10, Math.Clamp(denominatorFormat.Length, 1, 9)) - 1);
 
-        long numerator;
-        long denominator;
-        if (fixedDenominator > 0)
+        // Rounding can push the fraction to a whole unit: 2.999 over a maximum of 9 is 3.
+        if (numerator >= denominator)
         {
-            denominator = fixedDenominator;
-            numerator = (long)Math.Round(remainder * denominator);
-        }
-        else
-        {
-            long maximum = (long)Math.Pow(10, Math.Max(1, denominatorDigits)) - 1;
-            (numerator, denominator) = BestFraction(remainder, maximum);
-        }
-
-        // Rounding can push the fraction to a whole unit: 0.99 over a maximum of 9 is 1/1.
-        if (denominator > 0 && numerator == denominator)
-        {
-            whole += 1;
+            whole++;
             numerator = 0;
+            if (fixedDenominator == 0) denominator = 1;
         }
 
-        bool afterSlash = false;
+        if (wholeIndex < 0)
+        {
+            numerator += (long)whole * denominator;
+            whole = 0;
+        }
+
+        // Not "-0": the sign goes with a value that rounds to nothing.
+        if (signed && (numerator != 0 || whole != 0)) output.Append('-');
+
+        bool hidden = wholeIndex >= 0 && numerator == 0
+                      && !numeratorFormat.Contains('0')
+                      && (fixedDenominator > 0 || !denominatorFormat.Contains('0'));
+        bool aligned = numeratorFormat.Contains('?') || denominatorFormat.Contains('?');
+        bool blankKept = hidden
+            ? aligned || wholeFormat.Contains('?')
+            : whole != 0 || wholeFormat.Contains('0') || wholeFormat.Contains('?')
+              || numeratorFormat.Contains('?');
+
         for (int i = 0; i < tokens.Count; i++)
         {
             FormatToken token = tokens[i];
+
+            if (i >= fixedFirst && i <= fixedLast)
+            {
+                // What stands around the literal denominator is ordinary text.
+                string text = token.Text;
+                int start = i == fixedFirst ? text.Length - text.TrimStart(' ').Length : 0;
+                int end = start;
+                while (end < text.Length && char.IsAsciiDigit(text[end])) end++;
+
+                output.Append(text, 0, start);
+                if (!hidden) output.Append(text, start, end - start);
+                output.Append(text, end, text.Length - end);
+                continue;
+            }
+
             switch (token.Kind)
             {
+                // The blank between the integral part and the numerator, which goes when either
+                // side of it has gone and no `?` asks for the column to be kept.
+                case FormatTokenKind.Literal when wholeIndex >= 0 && i == numeratorIndex - 1 && !blankKept:
+                    output.Append(token.Text.TrimEnd(' '));
+                    break;
+
                 case FormatTokenKind.Literal or FormatTokenKind.Fill:
                     output.Append(token.Text);
                     break;
 
                 case FormatTokenKind.Slash:
-                    afterSlash = true;
-                    // Excel blanks the whole fraction when there is nothing left over, so a
-                    // "0 ?/?" cell holding 2 reads "2" rather than "2 0/1".
-                    output.Append(numerator == 0 ? ' ' : '/');
+                    if (!hidden) output.Append('/');
+                    else if (aligned) output.Append(' ');
                     break;
 
                 case FormatTokenKind.Digits when i == wholeIndex:
-                    output.Append(FormatIntegerPart(
-                        token, whole.ToString("F0", CultureInfo.InvariantCulture)));
+                {
+                    string laid = FillPlaceholders(
+                        token.Text,
+                        whole == 0 && numerator != 0
+                            ? string.Empty
+                            : whole.ToString("F0", CultureInfo.InvariantCulture));
+                    output.Append(token.Flag ? Group(laid) : laid);
                     break;
+                }
 
                 case FormatTokenKind.Digits when i == numeratorIndex:
-                    output.Append(numerator == 0
-                        ? Blanked(token.Text)
-                        : FormatIntegerPart(token, numerator.ToString(CultureInfo.InvariantCulture)));
+                    output.Append(FillPlaceholders(
+                        token.Text,
+                        hidden ? string.Empty : numerator.ToString(CultureInfo.InvariantCulture)));
                     break;
 
                 // The denominator is the one run padded on the *right*: LibreOffice passes
@@ -482,9 +526,9 @@ public static class NumberFormatter
                 // denominator" (svl/source/numbers/zformat.cxx, ImpNumberFill). So a column
                 // of "# ??/??" lines up on the bar with the denominators hard against it —
                 // "1/4 " rather than "1/ 4".
-                case FormatTokenKind.Digits when afterSlash:
-                    output.Append(numerator == 0
-                        ? Blanked(token.Text)
+                case FormatTokenKind.Digits when i == denominatorIndex:
+                    output.Append(hidden
+                        ? FillPlaceholders(token.Text, string.Empty)
                         : PadDenominator(token, denominator));
                     break;
 
@@ -492,6 +536,36 @@ public static class NumberFormatter
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// Digits laid into a placeholder run from the right: a <c>0</c> left over writes a zero, a
+    /// <c>?</c> a <see cref="BlankDigit"/> and a <c>#</c> nothing.
+    /// </summary>
+    /// <remarks>
+    /// <c>SvNumberformat::ImpNumberFill</c>. Unlike <see cref="FormatIntegerPart"/> it keeps a
+    /// lone zero it is handed, which is what makes a numerator of nothing read <c>0/4</c>.
+    /// </remarks>
+    private static string FillPlaceholders(string placeholders, string digits)
+    {
+        StringBuilder laid = new();
+        for (int i = 0; i < placeholders.Length - digits.Length; i++)
+        {
+            if (placeholders[i] == '0') laid.Append('0');
+            else if (placeholders[i] == '?') laid.Append(BlankDigit);
+        }
+
+        return laid.Append(digits).ToString();
+    }
+
+    /// <summary>The nearest numerator over a stated denominator, a tie going down.</summary>
+    /// <remarks><c>SvNumberformat::ImpGetFractionElements</c>, <c>zformat.cxx</c>:2870-2881.</remarks>
+    private static long NearestNumerator(double fraction, int denominator)
+    {
+        long numerator = (long)Math.Floor(fraction * denominator);
+        double below = fraction - ((double)numerator / denominator);
+        double above = ((double)(numerator + 1) / denominator) - fraction;
+        return below > above ? numerator + 1 : numerator;
     }
 
     /// <summary>
@@ -518,80 +592,100 @@ public static class NumberFormatter
     }
 
     /// <summary>
-    /// A whole placeholder run written as blanks, which is what a fraction with no remainder
-    /// shows in place of its numerator and its denominator.
-    /// </summary>
-    /// <remarks>
-    /// Placeholder by placeholder rather than one repeated character: a <c>?</c> blanks to a
-    /// <see cref="BlankDigit"/> and a <c>0</c> or <c>#</c> to an ordinary space, so
-    /// <c># ?/?</c> on 3 comes out one figure space wide on each side of its blanked bar and
-    /// <c># 0/0</c> is left as it was. Measured on both binaries; see <see cref="BlankDigit"/>.
-    /// </remarks>
-    private static string Blanked(string placeholders)
-        => string.Create(placeholders.Length, placeholders, static (span, source) =>
-        {
-            for (int i = 0; i < source.Length; i++) span[i] = source[i] == '?' ? BlankDigit : ' ';
-        });
-
-    /// <summary>
     /// The closest fraction with a denominator no larger than <paramref name="maximum"/>.
     /// </summary>
     /// <remarks>
     /// A continued-fraction expansion rather than a search: it reaches the best approximation
     /// in a handful of steps where scanning every denominator would take up to 10^n of them,
-    /// and it is the same convergent sequence Excel's own fraction formats land on.
+    /// and a format may ask for four digits. The step that would pass the maximum is replaced by
+    /// the collateral fraction when that is nearer, which is what makes 0.01 over two digits
+    /// 1/99 rather than nothing (<c>SvNumberformat::ImpGetFractionElements</c>,
+    /// <c>svl/source/numbers/zformat.cxx</c>:2882-2925).
     /// </remarks>
+    /// <param name="value">The fractional part, from 0 up to 1.</param>
+    /// <param name="maximum">The largest denominator the format has room for.</param>
     private static (long Numerator, long Denominator) BestFraction(double value, long maximum)
     {
-        if (maximum < 1) maximum = 1;
-        if (value <= 0) return (0, 1);
-
-        long previousNumerator = 0, previousDenominator = 1;
-        long numerator = 1, denominator = 0;
+        long numerator = 0, denominator = 1;
+        long previousNumerator = 1, previousDenominator = 0;
         double remainder = value;
 
-        for (int step = 0; step < 32; step++)
+        while (remainder > 0)
         {
-            long whole = (long)Math.Floor(remainder);
-            long nextNumerator = whole * numerator + previousNumerator;
-            long nextDenominator = whole * denominator + previousDenominator;
-            if (nextDenominator > maximum) break;
+            double inverse = 1.0 / remainder;
+            double partial = Math.Floor(inverse);
+            remainder = inverse - partial;
 
-            previousNumerator = numerator;
-            previousDenominator = denominator;
-            numerator = nextNumerator;
-            denominator = nextDenominator;
+            if ((partial * denominator) + previousDenominator <= maximum)
+            {
+                long term = (long)partial;
+                (numerator, previousNumerator) = ((term * numerator) + previousNumerator, numerator);
+                (denominator, previousDenominator) =
+                    ((term * denominator) + previousDenominator, denominator);
+                continue;
+            }
 
-            double fraction = remainder - whole;
-            if (fraction < 1e-12) break;
-            remainder = 1.0 / fraction;
+            long collateral = (maximum - previousDenominator) / denominator;
+            if (2.0 * collateral >= partial)
+            {
+                long nearNumerator = (collateral * numerator) + previousNumerator;
+                long nearDenominator = (collateral * denominator) + previousDenominator;
+                double sign = numerator > value * denominator ? 1.0 : -1.0;
+                double difference =
+                    ((double)((numerator * nearDenominator) + (denominator * nearNumerator)))
+                    - (2.0 * ((double)(denominator * nearDenominator)) * value);
+
+                if (sign * difference > 0) (numerator, denominator) = (nearNumerator, nearDenominator);
+            }
+
+            break;
         }
 
-        if (denominator == 0) return (0, 1);
         return (numerator, denominator);
     }
 
-    private static int LiteralDenominator(IReadOnlyList<FormatToken> tokens, int slash)
+    /// <summary>
+    /// The denominator a format states in digits, and the tokens it is written across.
+    /// </summary>
+    /// <remarks>
+    /// A <c>0</c> after another digit belongs to the number and is not a placeholder, so
+    /// <c># ??/10</c> is tenths and <c># ??/100</c> hundredths; the tokeniser has already split
+    /// them into the literal <c>1</c> and a run of <c>0</c>.
+    /// </remarks>
+    /// <returns>The denominator with its first and last token, or zero and an empty range.</returns>
+    private static (int Value, int First, int Last) LiteralDenominator(
+        IReadOnlyList<FormatToken> tokens, int slash)
     {
         StringBuilder digits = new();
+        int first = -1, last = -1;
+
         for (int i = slash + 1; i < tokens.Count; i++)
         {
-            if (tokens[i].Kind != FormatTokenKind.Literal) break;
-            foreach (char c in tokens[i].Text)
-            {
-                if (!char.IsAsciiDigit(c)) return Parse(digits);
-                digits.Append(c);
-            }
-        }
-        return Parse(digits);
+            FormatToken token = tokens[i];
+            bool zeros = token.Kind == FormatTokenKind.Digits && digits.Length > 0
+                         && !token.Text.AsSpan().ContainsAnyExcept('0');
+            if (token.Kind != FormatTokenKind.Literal && !zeros) break;
 
-        static int Parse(StringBuilder digits)
-            => digits.Length > 0
-               && int.TryParse(digits.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture,
-                               out int value)
+            ReadOnlySpan<char> text = digits.Length == 0 ? token.Text.AsSpan().TrimStart(' ') : token.Text;
+            int taken = 0;
+            while (taken < text.Length && char.IsAsciiDigit(text[taken])) taken++;
+            if (taken == 0)
+            {
+                // `?/ 8`: the blank before the denominator is a token of its own.
+                if (digits.Length == 0 && text.IsEmpty) continue;
+                break;
+            }
+
+            if (first < 0) first = i;
+            digits.Append(text[..taken]);
+            last = i;
+            if (taken < text.Length) break;
+        }
+
+        return int.TryParse(digits.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out int value)
                && value > 0
-                ? value
-                : 0;
+            ? (value, first, last)
+            : (0, -1, -2);
     }
 
     /// <summary>

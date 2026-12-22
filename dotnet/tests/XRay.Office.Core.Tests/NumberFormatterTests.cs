@@ -136,6 +136,50 @@ public class NumberFormatterTests
         Format("# ?/?", 3.0).ShouldBe("3 \u2007 \u2007");
     }
 
+    /// <summary>What stands where a fraction is nothing, and what a literal denominator does.</summary>
+    /// <remarks>
+    /// Every row is the cell as 26.8.3.1 and 26.8.4.1 export it to CSV as shown; the two agree.
+    /// </remarks>
+    [Theory]
+    [InlineData("# ?/8", 3.0, "3 \u2007 ")]
+    [InlineData("# ?/8", 0.0, "0 \u2007 ")]
+    [InlineData("# ?/8", 0.01, "0 \u2007 ")]
+    [InlineData("# ?/8", -0.01, "0 \u2007 ")]
+    [InlineData("# ?/8", 0.5, " 4/8")]
+    [InlineData("# ???/100", 3.0, "3 \u2007\u2007\u2007 ")]
+    [InlineData("# ???/100", 2.25, "2 \u200725/100")]
+    [InlineData("# ???/100", 0.01, " \u2007\u20071/100")]
+    [InlineData("# ???/100", 0.5, " \u200750/100")]
+    [InlineData("?/4", 0.0, "0/4")]
+    [InlineData("?/4", 2.25, "9/4")]
+    [InlineData("?/4", 0.01, "0/4")]
+    [InlineData("?/4", -0.01, "0/4")]
+    [InlineData("0 0/0", 3.0, "3 0/1")]
+    [InlineData("0 0/0", 0.01, "0 0/1")]
+    [InlineData("# 0/0", 3.0, "3 0/1")]
+    [InlineData("# 0/0", 0.0, "00/1")]
+    [InlineData("# 0/0", 0.5, "1/2")]
+    [InlineData("# #/#", 3.0, "3")]
+    [InlineData("# #/#", 0.0, "0")]
+    [InlineData("# #/#", 0.5, "1/2")]
+    [InlineData("0 00/00", 3.0, "3 00/01")]
+    [InlineData("0 00/00", 0.01, "0 01/99")]
+    [InlineData("0 ?/0", 3.0, "3 0/1")]
+    [InlineData("0 0/?", 3.0, "3 0/1")]
+    [InlineData("0 0/4", 3.0, "3 0/4")]
+    [InlineData("# ??/??", 0.01, " \u20071/99")]
+    [InlineData("# ??/??", -0.01, "- \u20071/99")]
+    [InlineData("# ??/16\" in\"", 3.0, "3 \u2007\u2007  in")]
+    [InlineData("# ?/8;-# ?/8;\"-\"", 0.0, "-")]
+    [InlineData("# ?/8;-# ?/8;\"-\"", -0.01, "-0 \u2007 ")]
+    [InlineData("0/0", 0.0, "0/1")]
+    [InlineData("# ??/10_)", 2.25, "2 \u20072/10 ")]
+    [InlineData("# ??/10_)", 0.5, " \u20075/10 ")]
+    [InlineData("# ?/ 8", 3.0, "3 \u2007  ")]
+    [InlineData("# ?/ 8", 2.25, "2 2/ 8")]
+    public void AFractionIsWrittenOrBlankedAsItsPlaceholdersSay(string code, double value, string expected)
+        => Format(code, value).ShouldBe(expected);
+
     [Theory]
     // With an explicit negative subformat the sign comes from that subformat's literals, so
     // emitting one as well turns -1,234.50 into --1,234.50.
