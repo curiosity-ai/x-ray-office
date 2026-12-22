@@ -896,15 +896,17 @@ Two reference artefacts worth knowing before chasing them:
       deliberately.
 - [x] Text bodies with anchoring, insets and the stated autofit scale.
 - [x] Groups with nested transforms, including a child coordinate space that scales.
-- [ ] Picture *effects*: `a:effectLst` (shadow, glow, reflection, soft edge), `a:grayscl` and
-      `a:biLevel`. All are per-pixel work on a decoded bitmap, which is the one thing this
+- [ ] Picture *effects*: `a:effectLst` (shadow, glow, reflection, soft edge) and `a:biLevel`. All are per-pixel work on a decoded bitmap, which is the one thing this
       library must not do — they belong beside the decoder in `XRay.Office.Rendering`, as a
       transform the display list names rather than performs. `a:alphaModFix` is the exception
       and is honoured, because a uniform opacity is already a parameter of `DrawImage`.
 
-      **Done on that pattern**: `a:duotone` (`DuotoneRecolour`) and the brightness/contrast pair
-      (`LuminanceRecolour`), both named by the reader and carried out by `RasterImageDecoder`.
-      The second is worth reading before adding a third: **the pair a file states is not always
+      **Done on that pattern**: `a:duotone` (`DuotoneRecolour`), `a:grayscl`, which is the duotone
+      from black to white (a vector picture's paints go through `VectorImage.ToGreyscale` instead),
+      and the brightness/contrast pair (`LuminanceRecolour`), all named by the reader and carried
+      out by `RasterImageDecoder`. The reference gives a picture that states both `a:grayscl` and
+      the washout pair MSO's formula rather than its watermark mode; here it gets the watermark.
+      The brightness and contrast pair is worth reading before adding a third: **the pair a file states is not always
       the pair that is applied.** `bright="70000" contrast="-70000"` is PowerPoint's washout and
       the reference maps it to its own `ColorMode_WATERMARK`, applying **+50 and −70**
       (`oox/source/drawingml/fillproperties.cxx`:826-831 with
@@ -2877,7 +2879,7 @@ whose reach is much wider than the one document.
 
 **`111006 COMSTAC STOWG Aero spaceports IFG.pptx`, page 1 — blip colour effects.** Its two logos
 carry `<a:lum bright="70000" contrast="-70000"/>` and `<a:grayscl/>` inside their `a:blip`, and
-neither is read: `DrawingFill.ReadBlip` takes `a:alphaModFix` and nothing else. So the reference
+neither was read when this was measured (both are now). So the reference
 washes a black GIF almost to white and desaturates a blue EMF, and we draw both as they were
 stored. Measured: the page's ink imbalance is 0.84% overall with two regions of 2.38% and 2.11% of
 the page, which is what makes it major; the deck's other seven pages are clean.

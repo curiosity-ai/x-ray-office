@@ -1708,9 +1708,13 @@ internal sealed partial class PptxSlideLayout
                       : null,
                   placed,
                   Math.Clamp(blip.Opacity, 0, 1))
-              { Vector = picture.Vector }
+              { Vector = blip.IsGreyscale ? Grey(picture.Vector) : picture.Vector, Turn = turn }
             : null;
     }
+
+    /// <summary>A vector picture in grey, decoded when it is drawn as before.</summary>
+    private static Lazy<VectorImage>? Grey(Lazy<VectorImage>? vector)
+        => vector is null ? null : new Lazy<VectorImage>(() => vector.Value.ToGreyscale());
 
     /// <summary>
     /// The picture with its <c>a:duotone</c> attached, resolved against the theme.
@@ -1738,7 +1742,14 @@ internal sealed partial class PptxSlideLayout
         image = Adjusted(image, blip);
         if (knockout) image = KnockedOut(image, blip, theme);
 
-        if (blip.Duotone is not { } pair) return image;
+        // Grey is the ramp from black to white. A blip stating both effects is not known to exist.
+        if (blip.Duotone is not { } pair)
+        {
+            return blip.IsGreyscale
+                ? image with { Duotone = new DuotoneRecolour(Colour.Black, Colour.White) }
+                : image;
+        }
+
         if (pair.Dark.Resolve(theme, placeholder: null) is not { } dark) return image;
         if (pair.Light.Resolve(theme, placeholder: null) is not { } light) return image;
 
