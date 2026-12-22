@@ -90,9 +90,13 @@ internal static class OdfTextBody
                     // paragraph is empty, so the numbering format — and the bullet box that
                     // floors an empty line — survives. See SlideParagraph.EmptyKeepsMarkerLevel.
                     EmptyKeepsMarkerLevel = true,
+                    DrawsMarker = StartsListItem(paragraph),
                 }
                 : read1);
         }
+
+        // A text object holding one empty paragraph is an empty object, and nothing of it is drawn.
+        if (read is [{ Text.Length: 0 } only]) read[0] = only with { DrawsMarker = false };
 
         return new SlideTextBody
         {
@@ -103,6 +107,18 @@ internal static class OdfTextBody
             FontIndependentLineSpacing = fontIndependent,
         };
     }
+
+    /// <summary>
+    /// Whether a paragraph is the one its <c>text:list-item</c> puts the label on, which is the first.
+    /// </summary>
+    /// <remarks>
+    /// Measured on 26.8.4.1 over twelve list structures: the first paragraph is labelled even when it
+    /// is empty, and neither a second paragraph of the item nor one in a <c>text:list-header</c> is,
+    /// even with text.
+    /// </remarks>
+    private static bool StartsListItem(XElement paragraph)
+        => paragraph.Parent is { Name.LocalName: "list-item" } item
+           && item.Elements().First(child => child.Name.LocalName != "number") == paragraph;
 
     /// <summary>
     /// A list item's label: where its text starts, how far its marker hangs back, and what it is.

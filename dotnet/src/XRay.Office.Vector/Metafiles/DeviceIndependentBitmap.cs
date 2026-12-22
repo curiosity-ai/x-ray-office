@@ -23,6 +23,11 @@ namespace XRay.Office.Vector.Metafiles;
 /// already handles everything else in the document.
 /// </para>
 /// <para>
+/// <b>A run-length DIB is expanded to plain rows</b>, because its codes can skip pixels and the
+/// two decoders disagree about those: the rasteriser's leaves them transparent and the reference
+/// paints them in palette entry 0. See <see cref="ExpandRunLength"/>.
+/// </para>
+/// <para>
 /// <b><see cref="ReadPixels"/> is the one exception, and it needs no codec either.</b> Two
 /// bitmaps have to be combined for the records that express transparency — a mask and its image,
 /// or a DIB with a real alpha channel — and combining needs the values. An uncompressed DIB is
@@ -155,6 +160,15 @@ public static class DeviceIndependentBitmap
             total = data.Length;
         }
 
+        if (compression is CompressionRle4 or CompressionRle8 && height > 0 && paletteEntries > 0
+            && (long)width * rows <= MaxPixelCount)
+        {
+            byte[] expanded = ExpandRunLength(
+                data[..(int)offset], data[(int)offset..(int)total], width, rows,
+                paletteEntries, compression == CompressionRle4);
+            return new Result(RasterImage.Encoded(expanded, "image/bmp"), width, rows, (int)total);
+        }
+
         byte[] bmp = new byte[FileHeaderSize + total];
         bmp[0] = (byte)'B';
         bmp[1] = (byte)'M';
@@ -163,6 +177,106 @@ public static class DeviceIndependentBitmap
         data[..(int)total].CopyTo(bmp.AsSpan(FileHeaderSize));
 
         return new Result(RasterImage.Encoded(bmp, "image/bmp"), width, rows, (int)total);
+    }
+
+    /// <summary>
+    /// Expands run-length codes into an uncompressed bitmap of eight bits a pixel.
+    /// </summary>
+    /// <remarks>
+    /// <c>ImplDecodeRLE</c> (<c>vcl/source/bitmap/dibtools.cxx</c>). The codes can end a row early or
+    /// jump ahead, and every pixel they pass over keeps palette entry 0 (15ae209d28b). Codes that stop
+    /// short leave the rest of the picture at entry 0 rather than dropping it.
+    /// </remarks>
+    /// <param name="header">The DIB up to its pixel data: header and colour table.</param>
+    /// <param name="codes">The run-length codes.</param>
+    /// <param name="width">Width in pixels.</param>
+    /// <param name="rows">Height in pixels; a run-length DIB always runs bottom up.</param>
+    /// <param name="paletteEntries">How many colours the table holds, which wraps a larger index.</param>
+    /// <param name="fourBit">Whether a code byte holds two pixels rather than one.</param>
+    private static byte[] ExpandRunLength(
+        ReadOnlySpan<byte> header,
+        ReadOnlySpan<byte> codes,
+        int width,
+        int rows,
+        uint paletteEntries,
+        bool fourBit)
+    {
+        int stride = (width + 3) / 4 * 4;
+        int offset = FileHeaderSize + header.Length;
+        byte[] bmp = new byte[offset + (stride * rows)];
+
+        bmp[0] = (byte)'B';
+        bmp[1] = (byte)'M';
+        BinaryPrimitives.WriteUInt32LittleEndian(bmp.AsSpan(2), (uint)bmp.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(bmp.AsSpan(10), (uint)offset);
+
+        Span<byte> dib = bmp.AsSpan(FileHeaderSize);
+        header.CopyTo(dib);
+        BinaryPrimitives.WriteUInt16LittleEndian(dib[14..], 8);
+        BinaryPrimitives.WriteUInt32LittleEndian(dib[16..], CompressionRgb);
+        BinaryPrimitives.WriteUInt32LittleEndian(dib[20..], (uint)(stride * rows));
+        BinaryPrimitives.WriteUInt32LittleEndian(dib[32..], paletteEntries);
+
+        Span<byte> pixels = bmp.AsSpan(offset);
+        int x = 0;
+        int y = 0;
+        int at = 0;
+
+        while (y < rows && at + 1 < codes.Length)
+        {
+            int count = codes[at];
+            int value = codes[at + 1];
+            at += 2;
+
+            if (count > 0)
+            {
+                for (int i = 0; i < count; i++) Put(pixels, fourBit ? Nibble(value, i) : value);
+            }
+            else if (value == 0)
+            {
+                x = 0;
+                y++;
+            }
+            else if (value == 1)
+            {
+                break;
+            }
+            else if (value == 2)
+            {
+                if (at + 1 >= codes.Length) break;
+
+                x = Math.Min(width, x + codes[at]);
+                y += codes[at + 1];
+                at += 2;
+            }
+            else
+            {
+                // A literal stretch, padded to a whole 16-bit word.
+                int length = fourBit ? (value + 1) / 2 : value;
+
+                for (int i = 0; i < value; i++)
+                {
+                    int source = at + (fourBit ? i / 2 : i);
+                    if (source >= codes.Length) return bmp;
+
+                    Put(pixels, fourBit ? Nibble(codes[source], i) : codes[source]);
+                }
+
+                at += length + (length & 1);
+            }
+        }
+
+        return bmp;
+
+        static int Nibble(int pair, int index) => (index & 1) == 0 ? pair >> 4 : pair & 0x0F;
+
+        void Put(Span<byte> target, int index)
+        {
+            if (x >= width) return;
+
+            target[(y * stride) + x] = (byte)(index % paletteEntries);
+            x++;
+        }
     }
 
     /// <summary>

@@ -6,14 +6,13 @@ using Shouldly;
 namespace XRay.Office.Core.Tests;
 
 /// <summary>
-/// A marker with a notched back stops its shaft at the notch, as the 26.8 branch does.
+/// A shaft is shortened by its marker's whole length, notched back or not.
 /// </summary>
 /// <remarks>
-/// <c>basegfx</c>'s <c>createAreaGeometryForLineStartEnd</c> gained the rule in upstream
-/// <c>a0c13790095</c> (in 26.8.1.1 and on the 26.8 branch, not in 26.2.4.2). Measured on
+/// Releases 26.8.1 to 26.8.3 stopped a notched marker's shaft at the notch (upstream
+/// <c>a0c13790095</c>); 26.8.4 reverted it (<c>573985f6972</c>, tdf#174517). Measured on
 /// <c>slide-shape-features.pptx</c> slide 3, a large stealth tail on a 3 pt line ending at 504 pt:
-/// the daily's shaft ends at <b>495.978</b> where 26.2.4.2's ended at 489.969 — 0.6 of the 15 pt
-/// marker less the 1 pt overlap, against its whole length less the overlap.
+/// 26.8.4.1's shaft ends at <b>489.969</b>, as 26.2.4.2's did, where 26.8.3.1's ended at 495.978.
 /// </remarks>
 public sealed class LineEndNotchTests
 {
@@ -29,16 +28,16 @@ public sealed class LineEndNotchTests
         return shaft.Commands[^1].Point.X.Points;
     }
 
-    /// <summary>The stealth marker is crossed by its centre line at 60 % of its length.</summary>
+    /// <summary>The stealth marker's notch, at 60 % of its length, does not decide the shaft.</summary>
     [Fact]
-    public void AStealthShaftStopsAtTheNotch() => ShaftEnd("stealth").ShouldBe(496.0, 0.01);
+    public void AStealthShaftIsShortenedByTheWholeMarker() => ShaftEnd("stealth").ShouldBe(490.0, 0.01);
 
-    /// <summary>A triangle has no notch, so its shaft is shortened by its whole length as before.</summary>
+    /// <summary>The triangle, which has no notch.</summary>
     [Fact]
     public void ATriangleShaftIsShortenedByTheWholeMarker() => ShaftEnd("triangle").ShouldBe(490.0, 0.01);
 
-    /// <summary>The open arrow's own shaft runs to its back, so it is not a notch either.</summary>
+    /// <summary>The open arrow's marker is five and a half pen widths long.</summary>
     [Fact]
-    public void AnOpenArrowIsNotTreatedAsNotched()
+    public void AnOpenArrowShaftRunsToItsBack()
         => ShaftEnd("arrow").ShouldBe(504 - (5.5 * 3) + (5.5 * 3 / 15), 0.01);
 }

@@ -135,6 +135,9 @@ public static partial class SlideTextLayout
                         placed, markerPictures, block, lines[0], area.X, top, fonts, body.Device);
                 }
 
+                // The empty line a break after a wide field opens, which a PPTX counts and does not draw.
+                if (body.IgnoresBreakAfterWideField && lines[line].FollowsWideField) continue;
+
                 Emit(placed, block, lines[line], area.X, top, line == 0);
 
                 // A field's continuation line is one *ascent* below its predecessor, not one line
@@ -450,13 +453,16 @@ public static partial class SlideTextLayout
         SlideFonts fonts,
         MetricGrid device)
     {
+        bool draws = block.Paragraph.DrawsMarker ?? block.Paragraph.Text.Length > 0;
+        if (!draws) return;
+
         if (MarkerPicture(block.Paragraph) is { } bitmap)
         {
             EmitMarkerPicture(markerPictures, block, line, areaLeft, top, bitmap);
             return;
         }
 
-        if (Shaped(block.Paragraph, block.Scaling, fonts) is not
+        if (Shaped(block.Paragraph, block.Scaling, fonts, requireText: false) is not
             { Face: { } face, Shaped: { } shaped } marked)
         {
             return;
@@ -474,9 +480,7 @@ public static partial class SlideTextLayout
         {
             LineMetrics metrics = LineSpacing.Resolve(face, device);
 
-            // The box's height is the bullet at the paragraph's UNSCALED size; the descent taken
-            // off the bottom of it is the drawn size's. See BulletBoxHeight.
-            long box = BulletBoxHeight(metrics, first, marker).Mm100;
+            long box = BulletBoxHeight(metrics, size).Mm100;
             Length descent = Rounded(metrics.ScaledDescent(size));
 
             // Outliner::ImpCalcBulletArea's vertical, in the hundredth of a millimetre it is
@@ -547,54 +551,17 @@ public static partial class SlideTextLayout
 
     /// <summary>
     /// The height of the box a character bullet is centred in: the bullet's ascent plus descent
-    /// at the paragraph's <em>unscaled</em> size, whatever the fit scaled the drawn one to.
+    /// at the size it is drawn at, the fit's included.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <c>Outliner::ImpCalcBulletArea</c> takes the box's height from <c>ImplGetBulletSize</c>,
-    /// which sets <c>ImpCalcBulletFont</c>'s font on the reference device and reads
-    /// <c>GetTextHeight()</c> back — and <strong>caches the answer on the paragraph</strong>
-    /// (<c>editeng/source/outliner/outliner.cxx</c>:1315-1355). The autofit search formats the
-    /// same outliner once unscaled and then again at each row of <c>constScaleLevels</c>
-    /// (<c>editeng/source/editeng/impedit3.cxx</c>:303-333), so the call that fills that cache is
-    /// the <em>unscaled</em> one and the shrunken passes read it back. The bullet is still
-    /// <em>drawn</em> at the scaled size, because <c>StripBullet</c> calls
-    /// <c>ImpCalcBulletFont</c> again for the font it paints with (<c>:906-913</c>) and that one
-    /// does multiply by <c>getScalingParameters().fFontY</c> (<c>:851-855</c>). So a fitted
-    /// paragraph centres a small bullet in a large box.
-    /// </para>
-    /// <para>
-    /// <strong>This checkout has the cache keyed on the scaling parameters and would not do
-    /// it</strong> — <c>IsBulletInvalid</c> compares a stored <c>ScalingParameters</c>
-    /// (<c>include/editeng/outliner.hxx</c>:154-172) — and the checkout declares
-    /// <c>27.2.0.0.alpha0+</c>. <strong>26.2.4.2 does do it</strong>, and that is measured rather
-    /// than read: <c>probes/slides-r100/make-bullet-fit-probe.py</c> is one 24 pt bulleted body
-    /// per slide in a box swept 60…420 pt, so the search answers a different row each time. The
-    /// ten slides it does not scale agree with 26.2.4.2 to <strong>0.057 pt</strong>; on the six
-    /// it does, the reference's bullet is 1.615 to 6.533 pt lower than the box-centred rule puts
-    /// it, and the residual is
-    /// <c>(1 − fontScale) × unscaledBulletHeight / 2</c> at every one —
-    /// 231, 203, 144, 115, 58 and 58 hundredths of a millimetre against that expression's 231.0,
-    /// 202.1, 144.4, 115.5, 57.8 and 57.8, over five distinct font scales. The drawn bullet size,
-    /// the drawn text size and the body's baseline pitch agree exactly on all sixteen, so nothing
-    /// but this term is in question.
-    /// </para>
-    /// <para>
-    /// Reach: it is the whole of round 99's O28 baseline residual. On the 263 corpus pages whose
-    /// show sequence agrees with 26.2.4.2's <em>and</em> whose every body show sits within 0.10 pt
-    /// of the reference's baseline, the bullets beyond 0.10 pt go from <strong>315 of 1243 to
-    /// 20</strong>.
-    /// </para>
+    /// <c>Outliner::ImplGetBulletSize</c> measures the bullet and caches the answer on the paragraph
+    /// together with the scaling it was measured under, so each row of the autofit search measures it
+    /// again (<c>Paragraph::IsBulletInvalid</c>, <c>include/editeng/outliner.hxx</c>). Releases before
+    /// that key, 26.2 among them, kept the unscaled size and centred a small bullet in a large box.
+    /// Measured on 26.8.4.1 with <c>probes/slides-r100/make-bullet-fit-probe.py</c>.
     /// </remarks>
-    private static Length BulletBoxHeight(
-        LineMetrics metrics, SlideTextRun first, SlideMarker marker)
-    {
-        // The cache was filled before the search, so with no font scale at all — the marker's own
-        // relative size is not the search's and was already in it.
-        Length unscaled = ScaledMarker(Scaling.None, first.Size, marker.Scale);
-
-        return Rounded(metrics.ScaledAscent(unscaled)) + Rounded(metrics.ScaledDescent(unscaled));
-    }
+    private static Length BulletBoxHeight(LineMetrics metrics, Length size)
+        => Rounded(metrics.ScaledAscent(size)) + Rounded(metrics.ScaledDescent(size));
 
     /// <summary>
     /// A paragraph's marker shaped and sized, or null when it draws none.
@@ -613,7 +580,8 @@ public static partial class SlideTextLayout
     /// <c>filter/source/msfilter/svdfppt.cxx:2363-2366</c> — "in PPT empty paragraphs never gets
     /// a bullet" — puts <c>EE_PARA_BULLETSTATE</c> false on the same condition. Both fire on the
     /// paragraph's own character count and neither looks at what the level says, so an author's
-    /// blank line between two bullets is a blank line rather than a bare bullet.
+    /// blank line between two bullets is a blank line rather than a bare bullet. ODF differs, and says
+    /// so through <see cref="SlideParagraph.DrawsMarker"/>.
     /// </para>
     /// <para>
     /// Measured across the slides track by counting extracted lines holding nothing but a bullet
@@ -875,32 +843,12 @@ public static partial class SlideTextLayout
     /// reading the text back, because the bullet and the first word extract as one token.
     /// </para>
     /// <para>
-    /// <strong>The width is the marker's at its UNSCALED size, although it is drawn at the fit's.
-    /// </strong> <c>Outliner::ImplGetBulletSize</c> measures the bullet once and caches it on the
-    /// paragraph (<c>editeng/source/outliner/outliner.cxx</c>:1386-1424,
-    /// <c>pPara->SetBulletSize(aSize, aScalingParameters)</c>), and that cache is filled before the
-    /// autofit search runs — so the <em>whole</em> cached size, width as well as height, is the
-    /// unfitted one. <see cref="BulletBoxHeight"/> already takes the height that way, for the same
-    /// reason and with its own measurement; this is the width half of one rule.
+    /// The width is the marker's at the size it is drawn at — see <see cref="BulletBoxHeight"/>.
     /// </para>
     /// <para>
-    /// Measured on <c>Sector_Skills_Insights_Advanced_Manufacturing_summary_slide_pack.pptx</c>
-    /// page 13, whose master states <c>lvl2 marL="742950" indent="-285750"</c> — a 58.5 pt margin
-    /// with the bullet 22.5 pt to its left — and whose runs state <strong>56 pt</strong> under a
-    /// <c>normAutofit</c> that draws them at 14. Its en-dash bullet is 0.5562 em, so 31.13 pt at 56
-    /// and 7.79 at 14: 26.2.4.2 starts every second-level first line 31.13 pt past the bullet, and
-    /// this tree started it at the 22.5 pt margin. Pinned over twelve one-attribute variants of that
-    /// one master (<c>probes/slidebullet-r191</c>): four hanging indents, two margins, three bullet
-    /// characters (<c>–</c> 31.13, <c>W</c> 52.87, <c>i</c> clamped to the margin) and three stated
-    /// run sizes (28 pt clamped, 56 → 31.13, 112 → 62.25, against 15.57, 31.14 and 62.29 predicted)
-    /// — every one exact, and the bullet's own stated <c>sz</c> and the file's <c>fontScale</c> both
-    /// decide nothing, the latter because LibreOffice recomputes the autofit rather than honouring
-    /// it.
-    /// </para>
-    /// <para>
-    /// It is a cascade rather than a shift: on that page our line fits 94 glyphs where the
-    /// reference's fits 92, so a two-line paragraph becomes three and everything below drops one
-    /// pitch — <c>diff%</c> 15.93 at <c>|ink|%</c> 0.14, which is the signature of a page where
+    /// Getting it wrong is a cascade rather than a shift: on one corpus page our line fitted 94
+    /// glyphs where the reference's fits 92, so a two-line paragraph became three and everything
+    /// below dropped one pitch — <c>diff%</c> 15.93 at <c>|ink|%</c> 0.14, which is the signature of a page where
     /// nothing is drawn differently and a great deal is drawn in the wrong place.
     /// </para>
     /// </remarks>
@@ -915,7 +863,7 @@ public static partial class SlideTextLayout
         }
         else if (Shaped(paragraph, scaling, fonts) is { Shaped: { } shaped } marked)
         {
-            width = shaped.Width(Unscaled(paragraph, marked));
+            width = shaped.Width(marked.Size);
         }
         else
         {
@@ -927,33 +875,6 @@ public static partial class SlideTextLayout
         Length reach = paragraph.FirstLineIndent + width;
         return reach > Length.Zero ? reach : Length.Zero;
     }
-
-    /// <summary>
-    /// The size the marker's cached width was measured at, which is its size before the fit.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <strong>A generated number takes the size it is drawn at, and one corpus deck says so.</strong>
-    /// <c>30-04-2021 merged NDoH and NICD_Presentation HBV BD meeting 05May2021_1.pptx</c> page 9
-    /// numbers its second level, and 26.2.4.2 starts those five first lines at the margin — 62.90 pt,
-    /// which is what this tree drew before the rule and 2.84 pt left of what it drew after it. The
-    /// reading that fits is <c>Paragraph::IsBulletInvalid</c>, which compares the bullet's own text
-    /// as well as the scaling parameters: a generated number differs per paragraph, so the cache is
-    /// refilled while the search already has a scale, where a fixed character never changes and is
-    /// measured once, before it.
-    /// </para>
-    /// <para>
-    /// Falls back to the size the marker is drawn at when the paragraph has no run to take a size
-    /// from, which <see cref="Shaped"/> has already made impossible — it returns null for an empty
-    /// run list — so the fallback is there to keep this total rather than to be reached.
-    /// </para>
-    /// </remarks>
-    /// <param name="paragraph">The paragraph the marker labels.</param>
-    /// <param name="marked">Its shaped marker.</param>
-    private static Length Unscaled(SlideParagraph paragraph, MarkedParagraph marked)
-        => marked.Marker.IsSymbol && paragraph.Runs.Count > 0
-            ? ScaledMarker(Scaling.None, paragraph.Runs[0].Size, marked.Marker.Scale)
-            : marked.Size;
 
     /// <summary>
     /// The picture a paragraph's marker is, when it has one and the paragraph draws it.
@@ -972,15 +893,14 @@ public static partial class SlideTextLayout
             : null;
 
     /// <summary>
-    /// The stretches of a paragraph that are fields, and so break between characters.
+    /// The stretches of a paragraph that are fields, each one unbreakable portion.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A field is one portion to EditEngine, and an over-long one is not moved down and not
-    /// offered to the break iterator: it is filled to the cell
-    /// (<c>editeng/source/editeng/impedit3.cxx</c>:1101-1200). So <em>“the reference breaks a long
-    /// URL at any character where we break only at <c>-</c> and <c>/</c>”</em> is not a URL rule
-    /// and not a hyphenation rule.
+    /// A field is one portion to EditEngine: it moves whole to the next line when it does not fit, and
+    /// is filled to the cell only when it is wider than a line. See <see cref="CellBrokenSpan"/>. So
+    /// <em>“the reference breaks a long URL at any character where we break only at <c>-</c> and
+    /// <c>/</c>”</em> is not a URL rule and not a hyphenation rule.
     /// </para>
     /// <para>
     /// Established by variant rather than by reading: on
@@ -991,14 +911,8 @@ public static partial class SlideTextLayout
     /// <para>
     /// <strong>One stretch per run, and adjacent runs are not merged</strong> — which is what the
     /// DrawingML importer produces, one <c>com.sun.star.text.TextField.URL</c> per <c>a:r</c>
-    /// (<c>oox/source/drawingml/textrun.cxx</c>:149-157). Measured: a link split across two runs
-    /// and the same link in one are drawn span for span identically by 26.2.4.2, because a break
-    /// at the junction is never the one the fill wants. <c>probes/pptx-field-r82/</c>'s <c>v8</c>.
-    /// </para>
-    /// <para>
-    /// A one-character run is skipped because nothing inside it can break; the only thing it
-    /// forgoes is the stretch's own start, which is an opportunity for exactly one line in a
-    /// hundred thousand and which no corpus document reaches.
+    /// (<c>oox/source/drawingml/textrun.cxx</c>:149-157). The junction of two is a portion boundary, so
+    /// the second moves down whole when it does not fit behind the first.
     /// </para>
     /// </remarks>
     /// <returns>
@@ -1012,7 +926,7 @@ public static partial class SlideTextLayout
 
         foreach (SlideTextRun run in paragraph.Runs)
         {
-            if (!run.IsField || run.Length <= 1) continue;
+            if (!run.IsField || run.Length == 0) continue;
 
             fields ??= [];
             fields.Add(new CellBrokenSpan(run.Start, run.Length));
@@ -1160,7 +1074,7 @@ public static partial class SlideTextLayout
                 lines.Add(appended
                     ? BulletFloored(
                         Appended(box, faceAscent, faceHeight, paragraph, paragraphIndex),
-                        paragraph, fonts, body.Device)
+                        paragraph, scaling, fonts, body.Device)
                     : Spaced(
                         new PlacedLine(box, faceAscent, faceLine, faceHeight),
                         scaling));
@@ -1195,7 +1109,7 @@ public static partial class SlideTextLayout
             {
                 lines.Add(BulletFloored(
                     Appended(box, em, natural, paragraph, paragraphIndex),
-                    paragraph, fonts, body.Device));
+                    paragraph, scaling, fonts, body.Device));
                 continue;
             }
 
@@ -1259,11 +1173,26 @@ public static partial class SlideTextLayout
         // from — stay exactly as they were.
         if (fields is not null)
         {
-            for (int index = 0; index < lines.Count; index++)
+            for (int index = 1; index < lines.Count; index++)
             {
-                if (ContinuesField(fields, lines[index].Box.Line.Start))
+                PlacedLine before = lines[index - 1];
+                PlacedLine line = lines[index];
+
+                if (ContinuesField(fields, line.Box.Line.Start))
                 {
-                    lines[index] = lines[index] with { ContinuesField = true };
+                    // The painter only moves the pen down, so a spill starts where the field did,
+                    // whatever indent the paragraph gives its other lines.
+                    LineBox box = paragraph.Alignment is TextAlignment.Centre or TextAlignment.End
+                        ? line.Box
+                        : line.Box with { Left = before.Box.Left };
+                    lines[index] = line with { Box = box, ContinuesField = true };
+                }
+                else if (before.ContinuesField
+                         && line.Box.Line.VisibleEnd <= line.Box.Line.Start + 1
+                         && line.Box.Line.Start < paragraph.Text.Length
+                         && IsLineSeparator(paragraph.Text[line.Box.Line.Start]))
+                {
+                    lines[index] = line with { FollowsWideField = true };
                 }
             }
         }
@@ -1962,10 +1891,10 @@ public static partial class SlideTextLayout
     /// </para>
     /// <para>
     /// It is also why <see cref="Spaced"/> cannot stand in for this. That method transcribes the
-    /// <c>Off</c> branch — the one a paragraph stating no line spacing takes — which has the fit's
-    /// scale to apply and <em>no</em> four-fifths. Running both in sequence would apply the fit's
-    /// scale twice and the four-fifths to only one of them, which is why the caller picks a branch
-    /// rather than composing them.
+    /// <c>Off</c> branch — the one a paragraph stating no line spacing takes — whose four fifths
+    /// is taken of the height already rounded and knows no paragraph proportion. Running both in
+    /// sequence would apply the fit's scale twice, which is why the caller picks a branch rather
+    /// than composing them.
     /// </para>
     /// <para>
     /// <c>proportion</c> is the product of the paragraph's own and the fit's, and the rounding is a
@@ -2152,12 +2081,11 @@ public static partial class SlideTextLayout
     /// </description></item>
     /// </list>
     /// <para>
-    /// The height is <see cref="BulletBoxHeight"/>'s — the same cached, <em>unscaled</em> box the
-    /// bullet is centred in, for the same reason and on the same measurement.
+    /// The height is <see cref="BulletBoxHeight"/>'s, the same box the bullet is centred in.
     /// </para>
     /// </remarks>
     private static PlacedLine BulletFloored(
-        PlacedLine line, SlideParagraph paragraph, SlideFonts fonts, MetricGrid device)
+        PlacedLine line, SlideParagraph paragraph, Scaling scaling, SlideFonts fonts, MetricGrid device)
     {
         // bLineBreak: an appended line whose paragraph has characters is the line after a
         // trailing hard break, and the reference's guard excludes it.
@@ -2177,11 +2105,10 @@ public static partial class SlideTextLayout
         {
             box = picture.Height;
         }
-        else if (Shaped(paragraph, Scaling.None, fonts, requireText: false) is
+        else if (Shaped(paragraph, scaling, fonts, requireText: false) is
                  { Face: { } face } marked)
         {
-            box = BulletBoxHeight(
-                LineSpacing.Resolve(face, device), paragraph.Runs[0], marked.Marker);
+            box = BulletBoxHeight(LineSpacing.Resolve(face, device), marked.Size);
         }
         else
         {
@@ -2219,9 +2146,15 @@ public static partial class SlideTextLayout
     /// <para>
     /// EditEngine's <c>SvxInterLineSpaceRule::Off</c> branch — the one a paragraph that states no
     /// line spacing takes — turns the scale into a proportional spacing and applies it to both:
-    /// the height is multiplied and the ascent is <em>capped</em> at the text height times the
-    /// same factor, never raised (<c>editeng/source/editeng/impedit3.cxx:1584-1600</c>). Capping
+    /// the height is multiplied and the ascent is <em>capped</em> at four fifths of the new height,
+    /// never raised (<c>editeng/source/editeng/impedit3.cxx</c>, <c>CreateLines</c>). Capping
     /// rather than assigning is what keeps a line whose ascent was already short where it was.
+    /// </para>
+    /// <para>
+    /// The four fifths is upstream 3682493b88d (tdf#163206, first released in 26.8.3): before it the
+    /// cap was the text height times the factor, which left the baseline too low in the reduced line.
+    /// Measured on <c>odp-shrink-to-fit.fodp</c>, 15 pt text at 80 %: every baseline of the fitted
+    /// block is 2.665 pt higher in 26.8.4.1 than under the old rule, the pitch unchanged.
     /// </para>
     /// <para>
     /// <strong>In hundredths of a millimetre, like every other line height here.</strong> The
@@ -2242,10 +2175,13 @@ public static partial class SlideTextLayout
     {
         if (scaling.Spacing is <= 0 or >= 1.0) return line;
 
-        Length ascent = Length.FromMm100(
-            (long)Math.Floor((line.TextHeight.Mm100 * scaling.Spacing) + 0.5));
         Length height = Length.FromMm100(
             (long)Math.Floor((line.Height.Mm100 * scaling.Spacing) + 0.5));
+
+        // Four fifths of the height just rounded, `fround(4.0 * nHeight / 5.0)`, not of the unrounded
+        // product: the two differ by a unit where the first rounding crosses a half.
+        Length ascent = Length.FromMm100(
+            (long)Math.Floor((height.Mm100 * ShortSpacingAscent) + 0.5));
 
         return line with
         {
@@ -2786,10 +2722,15 @@ public static partial class SlideTextLayout
     /// formatter: it is stacked one ascent below its predecessor and contributes nothing to the
     /// block's measured height.
     /// </param>
+    /// <param name="FollowsWideField">
+    /// Whether the line holds nothing but the hard break behind such a field — see
+    /// <see cref="SlideTextBody.IgnoresBreakAfterWideField"/>.
+    /// </param>
     private readonly record struct PlacedLine(
         LineBox Box,
         Length Ascent,
         Length Height,
         Length TextHeight,
-        bool ContinuesField = false);
+        bool ContinuesField = false,
+        bool FollowsWideField = false);
 }

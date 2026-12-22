@@ -564,6 +564,47 @@ public sealed class EmfPlusDrawingTests
         paint.ShouldBeOfType<SolidPaint>().Colour.ShouldBe(new Colour(0x10, 0x20, 0x30));
     }
 
+    /// <summary>
+    /// A string or a font name that states more characters than there are gives those there are.
+    /// </summary>
+    /// <remarks>
+    /// 26.8.4.1 draws the text, in the font whose name was cut short; 26.8.3.1 fell back to another
+    /// face for the name (4ecf0f540b0, 19503a38d85).
+    /// </remarks>
+    [Fact]
+    public void ACutShortStringIsReadAsFarAsItGoes()
+    {
+        List<byte> font = [];
+        foreach (uint word in (uint[])[0xDBC01002, BitConverter.SingleToUInt32Bits(400), 0, 0, 0, 40])
+        {
+            font.AddRange(BitConverter.GetBytes(word));
+        }
+
+        font.AddRange(System.Text.Encoding.Unicode.GetBytes("Liberation Serif"));
+
+        List<byte> text = [];
+        foreach (uint word in (uint[])
+                 [
+                     0xFF102030, 0xFF, 20,
+                     BitConverter.SingleToUInt32Bits(1000), BitConverter.SingleToUInt32Bits(1000),
+                     BitConverter.SingleToUInt32Bits(6000), BitConverter.SingleToUInt32Bits(1000),
+                 ])
+        {
+            text.AddRange(BitConverter.GetBytes(word));
+        }
+
+        text.AddRange(System.Text.Encoding.Unicode.GetBytes("Hell"));
+
+        // One comment each, because the cursor is bounded by the comment and not by the record.
+        Recorder sink = Draw(new EmfBuilder()
+            .Plus(new EmfPlusBuilder().Header().Object(1, 0x600, [.. font]))
+            .Plus(new EmfPlusBuilder().Record(0x401C, 0x8001, [.. text]))
+            .Plus(new EmfPlusBuilder().End()));
+
+        sink.Runs.ShouldHaveSingleItem().Text.ShouldBe("Hell");
+        sink.GlyphRuns.ShouldHaveSingleItem().Font.RequestedFamily.ShouldBe("Liberation Serif");
+    }
+
     [Fact]
     public void AStringFormatCentresTheTextInItsLayoutRectangle()
     {

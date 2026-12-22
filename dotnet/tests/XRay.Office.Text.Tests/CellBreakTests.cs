@@ -10,20 +10,16 @@ namespace XRay.Office.Text.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// EditEngine's field. A field is one portion of the line whatever its length, and when it is
-/// wider than the room left it is neither moved down nor offered to the break iterator:
-/// <c>ImpEditEngine::CreateLines</c>' <c>EE_FEATURE_FIELD</c> branch walks the field's own text
-/// with <c>XBreakIterator::nextCharacters(…, CharacterIteratorMode::SKIPCELL, …)</c> and records a
-/// break wherever the next cell would overflow
-/// (<c>editeng/source/editeng/impedit3.cxx</c>:1101-1200). A cell is a grapheme cluster, so on
-/// Latin text that is an opportunity at every character.
+/// EditEngine's field. A field is one portion of the line: when it does not fit in the room left it
+/// moves whole to the next line, and only a field wider than a whole line is broken, filled to the
+/// cell with <c>XBreakIterator::nextCharacters(…, SKIPCELL, …)</c>
+/// (<c>ImpEditEngine::CreateLines</c>' <c>EE_FEATURE_FIELD</c> branch). A cell is a grapheme cluster,
+/// so on Latin text that is a break at any character. What follows such a field starts a new line.
 /// </para>
 /// <para>
-/// Two behaviours, and the second is as important as the first. The opportunities are
-/// <em>added</em> to the break iterator's rather than replacing them, so nothing about a stretch
-/// that fits changes. And the solidus glue — see <see cref="SolidusGlueTests"/> — must not fire on
-/// a break inside one, because that rule belongs to
-/// <c>BreakIterator_Unicode::getLineBreak</c> and a field asks it nothing.
+/// This is the behaviour of 26.8.4 (ea13a92b008, tdf#159861). Releases 24.8 to 26.8.3 filled the field
+/// into the room left on the line it followed text on. Neither the word breaker nor the solidus glue —
+/// see <see cref="SolidusGlueTests"/> — is asked about a break inside one.
 /// </para>
 /// </remarks>
 public class CellBreakTests
@@ -55,26 +51,38 @@ public class CellBreakTests
     }
 
     /// <summary>
-    /// The glue that pulls a break back from behind a solidus does not apply inside a field.
+    /// A field behind text moves whole to the next line, and is broken there only if it is wider than
+    /// that line. What follows it takes a line of its own.
     /// </summary>
-    /// <remarks>
-    /// The pair is the whole rule: the same text, the same width, and the only difference is
-    /// whether the URL is a field. Without the suppression the break after the solidus is pulled
-    /// back to the blank behind <c>See</c> and the whole path moves onto the next line, which is
-    /// what LibreOffice does for text and not for a field.
-    /// </remarks>
     [Fact]
-    public void TheSolidusGlueDoesNotFireInsideACellBrokenStretch()
+    public void AWideStretchStartsAndEndsItsOwnLines()
     {
-        const string text = "See https://a.example/bb/";
-        (LineFiller filler, MeasuredParagraph measured, Length width) = Fill(text, text);
+        const string text = "See " + Url + " tail";
+        CellBrokenSpan[] field = [new CellBrokenSpan(4, Url.Length)];
+        (LineFiller filler, MeasuredParagraph measured, Length width) = Fill(text, Url[..26]);
 
-        // Narrow enough that the trailing solidus is the last break that fits.
-        Length narrow = width - Length.FromPoints(1);
+        int[] starts = [.. filler.Fill(measured, width, cellBroken: field).Select(line => line.Start)];
 
-        filler.Fill(measured, narrow)[0].End.ShouldBe(4);
-        filler.Fill(measured, narrow, cellBroken: [new CellBrokenSpan(4, text.Length - 4)])[0]
-            .End.ShouldBeGreaterThan(4);
+        starts.Length.ShouldBe(4);
+        starts[0].ShouldBe(0);
+        starts[1].ShouldBe(4);
+        Url[starts[2] - 4 - 1].ShouldNotBeOneOf('/', '-');
+        starts[3].ShouldBe(4 + Url.Length);
+    }
+
+    /// <summary>A field that does not fit behind text but fits a line of its own is not broken.</summary>
+    [Fact]
+    public void AStretchThatFitsALineOfItsOwnMovesDownWhole()
+    {
+        const string text = "See https://a.example/bb/ tail";
+        CellBrokenSpan[] field = [new CellBrokenSpan(4, 21)];
+        (LineFiller filler, MeasuredParagraph measured, Length width) = Fill(text, text[..24]);
+
+        IReadOnlyList<TextLine> lines = [.. filler.Fill(measured, width, cellBroken: field)];
+
+        lines[0].End.ShouldBe(4);
+        lines[1].Start.ShouldBe(4);
+        lines[1].End.ShouldBeGreaterThanOrEqualTo(25);
     }
 
     /// <summary>A stretch that fits its line is not broken at all.</summary>
@@ -108,21 +116,13 @@ public class CellBreakTests
     }
 
     /// <summary>
-    /// The stretch's own start is an opportunity, so a field whose first cell does not fit moves
-    /// down whole even where the language offers no break in front of it.
+    /// The stretch's own start is an opportunity, so a field moves down whole even where the language
+    /// offers no break in front of it.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <c>lineBreaksList.push_back(0)</c> is unconditional in the branch — <em>"always add 1st line
-    /// break"</em> — and it is what <c>bFieldStartNextLine</c> uses
-    /// (<c>editeng/source/editeng/impedit3.cxx</c>:1148-1149, :1173-1180).
-    /// </para>
-    /// <para>
-    /// The text here is the shape a corpus deck actually writes: a link inside brackets, where the
-    /// opening bracket is <c>OP</c> and so prohibits a break after itself. 26.2.4.2 leaves the
-    /// <c>(</c> at the end of the line and puts the whole link on the next one; without this the
-    /// line breaks in front of the bracket. Measured on <c>probes/pptx-field-r82/</c>'s <c>g23</c>.
-    /// </para>
+    /// The text is the shape a corpus deck writes: a link inside brackets, where the opening bracket is
+    /// <c>OP</c> and prohibits a break after itself. The reference leaves the <c>(</c> at the end of the
+    /// line and puts the whole link on the next one (<c>probes/pptx-field-r82/</c>'s <c>g23</c>).
     /// </remarks>
     [Fact]
     public void TheStretchesOwnStartIsAnOpportunity()

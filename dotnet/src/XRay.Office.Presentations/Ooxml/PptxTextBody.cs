@@ -188,6 +188,7 @@ internal static class PptxTextBody
 
         return new SlideTextBody
         {
+            IgnoresBreakAfterWideField = true,
             Paragraphs = paragraphs,
             Insets = Insets(bodyChain),
             Anchor = Anchor(Stated(bodyChain, "anchor")),

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-authored. Twelve slides differing only in how the list around one paragraph is
+     written: which paragraphs carry the level's bullet. AAA and BBB are items of their own.
+
+       1 own         an empty item                              bullet drawn
+       2 second      an empty second paragraph of AAA's item    none
+       3 secondtext  the same with text                         none
+       4 header      an empty text:list-header                  none
+       5 headertext  the same with text                         none
+       6 bare        an empty paragraph outside any list        none
+       7 onelist     slide 1 with all three items in one list   bullet drawn
+       8 last        an empty item at the end                   bullet drawn
+       9 only        an empty item and nothing else             none
+      10 blank       an item holding only blanks                bullet drawn
+      11 nested      an empty item one level down               bullet drawn
+      12 brk         an item holding one line break             bullet drawn
+
+     Verified against LibreOffice 26.8.4.1. -->
+<office:document
+  xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+  xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+  xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+  xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+  xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"
+  xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+  xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+  office:version="1.3"
+  office:mimetype="application/vnd.oasis.opendocument.presentation">
+ <office:font-face-decls>
+  <style:font-face style:name="Liberation Sans" svg:font-family="&apos;Liberation Sans&apos;"/>
+  <style:font-face style:name="DejaVu Sans" svg:font-family="&apos;DejaVu Sans&apos;"/>
+ </office:font-face-decls>
+ <office:styles>
+  <draw:layer-set>
+   <draw:layer draw:name="layout"/>
+   <draw:layer draw:name="background"/>
+   <draw:layer draw:name="backgroundobjects"/>
+   <draw:layer draw:name="controls"/>
+   <draw:layer draw:name="measurelines"/>
+  </draw:layer-set>
+ </office:styles>
+ <office:automatic-styles>
+  <style:page-layout style:name="PL1">
+   <style:page-layout-properties fo:page-width="25.4cm" fo:page-height="19.05cm"
+       style:print-orientation="landscape" fo:margin-top="0cm" fo:margin-bottom="0cm"
+       fo:margin-left="0cm" fo:margin-right="0cm"/>
+  </style:page-layout>
+  <style:style style:name="dp1" style:family="drawing-page">
+   <style:drawing-page-properties draw:fill="none"/>
+  </style:style>
+  <style:style style:name="gr1" style:family="graphic">
+   <style:graphic-properties draw:stroke="none" draw:fill="none"
+       draw:auto-grow-height="false" draw:auto-grow-width="false"
+       draw:textarea-vertical-align="top" fo:wrap-option="wrap"
+       fo:padding-top="0cm" fo:padding-bottom="0cm"
+       fo:padding-left="0cm" fo:padding-right="0cm"/>
+  </style:style>
+  <style:style style:name="PTS" style:family="paragraph">
+   <style:paragraph-properties style:font-independent-line-spacing="true"/>
+  </style:style>
+  <style:style style:name="P80" style:family="paragraph">
+   <style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0cm"
+       fo:line-height="80%" fo:margin-left="1cm" fo:text-indent="-1cm"/>
+   <style:text-properties fo:font-size="20pt" style:font-name="Liberation Sans"/>
+  </style:style>
+  <style:style style:name="P100" style:family="paragraph">
+   <style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0cm"
+       fo:line-height="100%" fo:margin-left="1cm" fo:text-indent="-1cm"/>
+   <style:text-properties fo:font-size="20pt" style:font-name="Liberation Sans"/>
+  </style:style>
+  <style:style style:name="T20" style:family="text">
+   <style:text-properties fo:font-size="20pt" style:font-name="Liberation Sans"/>
+  </style:style>
+  <text:list-style style:name="LB">
+   <text:list-level-style-bullet text:level="1" text:bullet-char="•">
+    <style:list-level-properties text:min-label-width="1cm"/>
+    <style:text-properties style:font-name="Liberation Sans" fo:font-size="100%"/>
+   </text:list-level-style-bullet>
+  </text:list-style>
+  <text:list-style style:name="LBIG">
+   <text:list-level-style-bullet text:level="1" text:bullet-char="•">
+    <style:list-level-properties text:min-label-width="1cm"/>
+    <style:text-properties style:font-name="Liberation Sans" fo:font-size="200%"/>
+   </text:list-level-style-bullet>
+  </text:list-style>
+  <text:list-style style:name="LDJV">
+   <text:list-level-style-bullet text:level="1" text:bullet-char="•">
+    <style:list-level-properties text:min-label-width="1cm"/>
+    <style:text-properties style:font-name="DejaVu Sans" fo:font-size="100%"/>
+   </text:list-level-style-bullet>
+  </text:list-style>
+  <text:list-style style:name="LNONE">
+   <text:list-level-style-number text:level="1" style:num-format="">
+    <style:list-level-properties text:min-label-width="1cm"/>
+    <style:text-properties fo:font-size="100%"/>
+   </text:list-level-style-number>
+  </text:list-style>
+ </office:automatic-styles>
+ <office:master-styles>
+  <style:master-page style:name="Default" style:page-layout-name="PL1" draw:style-name="dp1"/>
+ </office:master-styles>
+ <office:body>
+  <office:presentation><draw:page draw:name="own" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="second" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p><text:p text:style-name="P100"></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="secondtext" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p><text:p text:style-name="P100"><text:span text:style-name="T20">second</text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="header" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-header><text:p text:style-name="P100"></text:p></text:list-header></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="headertext" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-header><text:p text:style-name="P100"><text:span text:style-name="T20">hh</text:span></text:p></text:list-header></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="bare" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p></text:list-item></text:list>
+<text:p text:style-name="P100"></text:p><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="onelist" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p></text:list-item><text:list-item><text:p text:style-name="P100"></text:p></text:list-item><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="last" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="only" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="blank" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20"> <text:s/></text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="nested" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:list><text:list-item><text:p text:style-name="P100"></text:p></text:list-item></text:list>
+</text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="brk" draw:style-name="dp1" draw:master-page-name="Default"><draw:frame draw:style-name="gr1" draw:text-style-name="PTS" draw:layer="layout" svg:x="2cm" svg:y="3cm" svg:width="18cm" svg:height="12cm"><draw:text-box><text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">AAA</text:span></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:line-break/></text:p></text:list-item></text:list>
+<text:list text:style-name="LB"><text:list-item><text:p text:style-name="P100"><text:span text:style-name="T20">BBB</text:span></text:p></text:list-item></text:list>
+</draw:text-box></draw:frame></draw:page>
+</office:presentation>
+ </office:body>
+</office:document>
