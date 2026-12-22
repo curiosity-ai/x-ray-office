@@ -646,7 +646,7 @@ public sealed class ChartRegression
     }
 
     /// <summary>
-    /// <c>PolynomialRegressionCurveCalculator::recalculateRegression</c>, degrees 1 and above.
+    /// <c>PolynomialRegressionCurveCalculator::recalculateRegression</c>.
     /// </summary>
     /// <remarks>
     /// Degree 1 has a closed form of its own in the original — the same one Calc's <c>LINEST</c>
@@ -662,7 +662,9 @@ public sealed class ChartRegression
         int count = x.Count;
         if (count == 0) return Empty(ChartTrendlineKind.Polynomial);
 
-        degree = Math.Clamp(degree, 1, 20);
+        // `RegressionCurveCalculator::setRegressionProperties`, 798e7fda307. Degree 0 is kept: it
+        // fits the mean, and the reference draws a level line for a `c:order` of 0.
+        degree = Math.Clamp(degree, 0, 100);
         bool forced = trendline.Intercept is not null;
         double interceptValue = trendline.Intercept ?? 0.0;
         int powers = forced ? degree : degree + 1;
