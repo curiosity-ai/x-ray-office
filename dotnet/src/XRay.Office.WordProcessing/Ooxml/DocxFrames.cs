@@ -91,6 +91,59 @@ internal static class DocxFrames
         DocxPictures? pictures = null,
         DocxFrameContext context = default)
     {
+        List<PageFrame> frames = ReadPlaced(drawing, content, anchorOffset, pictures, context);
+        return context.IsInTable && frames.Count > 0 && Child(drawing, "anchor") is { } anchor
+            ? [.. frames.Select(frame => InTable(frame, anchor, context.CompatibilityMode))]
+            : frames;
+    }
+
+    /// <summary>
+    /// A frame anchored in a table, with the origins Word means there.
+    /// </summary>
+    /// <remarks>
+    /// <c>GraphicImport::lcl_attribute</c> (<c>sw/source/writerfilter/dmapper/GraphicImport.cxx</c>:707 and
+    /// :762-812). Word 2013 lays every object out in its cell whatever the attribute says, and so does any
+    /// version for one placed against its line or its character. In the cell, "page" is the cell's
+    /// margin, every vertical alignment is the top, and a text box takes "page" across for its paragraph.
+    /// An object not laid out in the cell is placed against the page's margins where it states its column.
+    /// </remarks>
+    private static PageFrame InTable(PageFrame frame, XElement anchor, int compatibilityMode)
+    {
+        bool isInCell = anchor.Attribute("layoutInCell")?.Value is not ("0" or "false" or "off")
+            || compatibilityMode > 14
+            || frame.VerticalOrigin == FrameVerticalOrigin.Line
+            || frame.HorizontalOrigin == FrameHorizontalOrigin.Character;
+
+        if (!isInCell)
+        {
+            return frame.HorizontalOrigin is FrameHorizontalOrigin.Column or FrameHorizontalOrigin.Paragraph
+                ? frame with { HorizontalOrigin = FrameHorizontalOrigin.PageMargin }
+                : frame;
+        }
+
+        return frame with
+        {
+            IsLaidOutInCell = true,
+            HorizontalOrigin = frame.HorizontalOrigin == FrameHorizontalOrigin.Page
+                               && frame.ObjectKind == FrameObjectKind.TextBoxShape
+                ? FrameHorizontalOrigin.Column
+                : frame.HorizontalOrigin,
+            VerticalOrigin = frame.VerticalOrigin == FrameVerticalOrigin.Page
+                ? FrameVerticalOrigin.PageMargin
+                : frame.VerticalOrigin,
+            VerticalAlignment = frame.VerticalAlignment == FrameVerticalAlignment.Offset
+                ? FrameVerticalAlignment.Offset
+                : FrameVerticalAlignment.Top,
+        };
+    }
+
+    private static List<PageFrame> ReadPlaced(
+        XElement drawing,
+        Func<XElement, IReadOnlyList<PageBlock>>? content,
+        int anchorOffset,
+        DocxPictures? pictures,
+        DocxFrameContext context)
+    {
         ArgumentNullException.ThrowIfNull(drawing);
 
         XElement? anchor = Child(drawing, "anchor");
@@ -2108,6 +2161,9 @@ internal readonly record struct DocxFrameContext(
     bool InHeaderFooter = false,
     int CompatibilityMode = 0)
 {
+    /// <summary>Whether the drawing is anchored in a table cell.</summary>
+    public bool IsInTable { get; init; }
+
     /// <summary>
     /// The theme's <c>a:fmtScheme</c>, which a shape's <c>wps:style</c> indexes into, or null when
     /// the part declared none.

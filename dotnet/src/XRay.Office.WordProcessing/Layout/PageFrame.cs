@@ -379,6 +379,17 @@ public sealed record PageFrame
     /// </remarks>
     public bool FollowsTextFlow { get; init; }
 
+    /// <summary>
+    /// Whether an object anchored in a table cell is laid out in that cell, so that "the page" means the
+    /// cell and the object is held inside it.
+    /// </summary>
+    /// <remarks>
+    /// Writer's <c>IsFollowingTextFlow</c> for an anchor in a table, whose environment is then the cell
+    /// frame both ways (<c>environmentofanchoredobject.cxx</c>:34-95). Only the DOCX reader sets it, from
+    /// <c>wp:anchor/@layoutInCell</c>; outside a cell it changes nothing.
+    /// </remarks>
+    public bool IsLaidOutInCell { get; init; }
+
     /// <summary>What the horizontal position is measured from.</summary>
     public FrameHorizontalOrigin HorizontalOrigin { get; init; } = FrameHorizontalOrigin.Paragraph;
 

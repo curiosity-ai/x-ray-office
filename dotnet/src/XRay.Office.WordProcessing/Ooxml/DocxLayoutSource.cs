@@ -2115,6 +2115,7 @@ public sealed partial class DocxLayoutSource
                 new DocxFrameContext(_theme, InHeaderFooter, _compatibilityMode)
                 {
                     Styles = _shapeStyles,
+                    IsInTable = _tableDepth > 0,
                 }));
         }
 
