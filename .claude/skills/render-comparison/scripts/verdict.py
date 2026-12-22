@@ -46,7 +46,7 @@ CMP = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(CMP)
 LO24 = os.environ.get("LO24", "soffice")
 # The target reference. Named LO26 for history; since 2026-10-21 it is the 26.8 branch daily
 # standing in for the unpublished 26.8.2. See `dotnet/CLAUDE.md`.
-LO26 = os.environ.get("LO26", "/opt/libreofficedev26.8/program/soffice")
+LO26 = os.environ.get("LO26", "/opt/libreoffice26.8/program/soffice")
 CLI = os.environ.get("XRAY_OFFICE_CLI", "")
 
 # A subset-embedded face is written `ABCDEF+Liberation Serif`; the tag is per-file and says
