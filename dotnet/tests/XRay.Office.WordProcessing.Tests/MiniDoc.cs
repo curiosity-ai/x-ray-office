@@ -48,12 +48,14 @@ internal sealed class MiniDoc
         => Sprm(id, (byte)value, (byte)(value >> 8), (byte)(value >> 16), (byte)(value >> 24));
 
     /// <summary>Adds a paragraph, ended by a paragraph mark or by a cell's 0x07.</summary>
-    public MiniDoc Paragraph(string text, byte[]? papx = null, byte[]? chpx = null, char end = '\r')
+    public MiniDoc Paragraph(string text, byte[]? papx = null, byte[]? chpx = null, char end = '\r', byte[]? mark = null)
     {
         int start = _text.Length;
         _text.Append(text).Append(end);
         _paragraphs.Add((start, _text.Length, papx ?? []));
-        if (chpx is not null) _runs.Add((start, _text.Length, chpx));
+        int textEnd = mark is null ? _text.Length : _text.Length - 1;
+        if (chpx is not null) _runs.Add((start, textEnd, chpx));
+        if (mark is not null) _runs.Add((textEnd, _text.Length, mark));
         return this;
     }
 

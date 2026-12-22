@@ -209,14 +209,14 @@ public sealed partial class Ww8DocumentReader
         public int WidthPerCent { get; init; } = 100;
 
         /// <summary>
-        /// The font of the paragraph's style, which the empty line behind a break that ends the paragraph
-        /// is as tall as.
+        /// The font of the paragraph's mark, which the empty line behind a break that ends the paragraph
+        /// is as tall as. Null family for the document's default.
         /// </summary>
         /// <remarks>
-        /// Not the mark's: measured on 26.8.4.1, which keeps the mark's formatting of a DOCX or an RTF
-        /// and not of a DOC. Null family for the document's default.
+        /// <c>SwWW8ImplReader::FinalizeTextNode</c> (<c>ww8par.cxx</c>:2600) sets the mark's formatting aside
+        /// for it. Its own run counts: <c>1245685 1 Comment.doc</c> ends coloured text with a mark that is not.
         /// </remarks>
-        public (string? FamilyName, Length Size, int Weight, bool IsItalic) StyleFont { get; init; }
+        public (string? FamilyName, Length Size, int Weight, bool IsItalic) MarkFont { get; init; }
 
         /// <summary>
         /// The text frame this paragraph asks to be part of, empty when it asks for none.
@@ -1505,7 +1505,7 @@ public sealed partial class Ww8DocumentReader
             AutoKerning = character.AutoKerning ?? false,
             Tracking = TrackingOf(character),
             WidthPerCent = ScaleOf(character),
-            StyleFont = StyleFontAt(markPosition),
+            MarkFont = MarkFontAt(markPosition),
 
             // `Read_UsePgsuSettings` (`ww8par6.cxx`:5420-5431): a stated sprm in a table turns the grid off
             // whatever it says; unstated, `RES_PARATR_SNAPTOGRID`'s default is on.
@@ -1526,13 +1526,13 @@ public sealed partial class Ww8DocumentReader
         };
     }
 
-    /// <summary>The font a paragraph's style sets, without any formatting of its text's own.</summary>
-    private (string? FamilyName, Length Size, int Weight, bool IsItalic) StyleFontAt(int position)
+    /// <summary>The font of a paragraph's mark: its own formatting over what the paragraph's style sets.</summary>
+    private (string? FamilyName, Length Size, int Weight, bool IsItalic) MarkFontAt(int position)
     {
-        Ww8LayoutFormat style = CharacterStyleFormat(position);
+        Ww8LayoutFormat mark = ResolveCharacterLayout(position);
 
-        return (style.FontIndex is { } index ? Fonts.Name(index) : null, SizeOf(style),
-                style.IsBold == true ? 700 : 400, style.IsItalic == true);
+        return (mark.FontIndex is { } index ? Fonts.Name(index) : null, SizeOf(mark),
+                mark.IsBold == true ? 700 : 400, mark.IsItalic == true);
     }
 
     /// <summary>

@@ -752,9 +752,9 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                 Label = Label(fonts, paragraph, face, font),
                 Borders = paragraph.Borders,
                 EmSize = paragraph.Size,
-                EndOfText = paragraph.StyleFont is { Size.Emu: > 0 } style
-                    && fonts.Face(style.FamilyName, style.Weight, style.IsItalic) is { } styleFace
-                        ? new FormattedRun(0, 0, styleFace, style.Size)
+                EndOfText = paragraph.MarkFont is { Size.Emu: > 0 } mark
+                    && fonts.Face(mark.FamilyName, mark.Weight, mark.IsItalic) is { } markFace
+                        ? new FormattedRun(0, 0, markFace, mark.Size)
                         : null,
                 Language = paragraph.Language,
                 Shaping = new Text.Shaping.ShapingOptions(

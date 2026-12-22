@@ -31,18 +31,22 @@ public sealed class ClosingBreakTests
     }
 
     /// <summary>
-    /// A DOC's is the style's instead, whatever the mark states: 26.8.4.1 draws the next line at the same
-    /// place for a 2 pt and an 8 pt mark.
+    /// A DOC's mark counts whether it shares its formatting with the text, has its own or states none
+    /// (<c>info-bulletin-601.doc</c>, <c>1245685 1 Comment.doc</c>).
     /// </summary>
-    [Fact]
-    public void ADocTakesTheStylesSize()
+    [Theory]
+    [InlineData(null, 36)]
+    [InlineData(16, 8)]
+    [InlineData(0, 10)]
+    public void ADocsMarkSizesItToo(int? mark, double size)
     {
         PageParagraph paragraph = new MiniDoc()
-            .Paragraph("Title\v", chpx: MiniDoc.Sprm16(0x4A43, 72))
+            .Paragraph("Title\v", chpx: MiniDoc.Sprm16(0x4A43, 72),
+                mark: mark switch { null => null, 0 => [], int stated => MiniDoc.Sprm16(0x4A43, (ushort)stated) })
             .Paragraph("After")
             .Layout().Blocks.OfType<PageParagraph>().First();
 
-        paragraph.EndOfText.ShouldNotBeNull().EmSize.Points.ShouldBe(10);
+        paragraph.EndOfText.ShouldNotBeNull().EmSize.Points.ShouldBe(size);
     }
 
     /// <summary>And an ODF paragraph names its mark's style.</summary>
