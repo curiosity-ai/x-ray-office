@@ -884,6 +884,11 @@ internal sealed class PptSlideLayout
     /// A group with no children to union, or whose union is degenerate, maps one to one rather
     /// than dividing by zero.
     /// </para>
+    /// <para>
+    /// The group's own turn and mirror are its children's too, applied about its middle in the order a
+    /// shape's are; and like a shape's, a rectangle nearer a quarter turn than none is the one the
+    /// group occupies afterwards (<c>SvxMSDffManager::ImportGroup</c>, <c>msdffimp.cxx:4182</c>).
+    /// </para>
     /// </remarks>
     private AffineTransform GroupSpace(EscherShape group, AffineTransform space)
     {
@@ -898,20 +903,22 @@ internal sealed class PptSlideLayout
 
         if (union is not { } source || source.Width == 0 || source.Height == 0) return space;
 
-        double scaleX = (double)target.Width / source.Width;
-        double scaleY = (double)target.Height / source.Height;
+        double rotation = Rotation(group);
+        DocRect box = Uprighted(
+            new DocRect(
+                Units(target.Left), Units(target.Top), Units(target.Width), Units(target.Height)),
+            rotation);
 
         // Children are stated in the source space; take them to the origin, scale, and put them
         // where the group sits. Composed onto whatever space the group itself was in, so a nested
         // group's factors cumulate.
         AffineTransform map = AffineTransform.Concat(
             AffineTransform.Translation(-Units(source.Left).Emu, -Units(source.Top).Emu),
-            AffineTransform.Scale(scaleX, scaleY));
+            AffineTransform.Scale(
+                (double)box.Width.Emu / Units(source.Width).Emu,
+                (double)box.Height.Emu / Units(source.Height).Emu));
 
-        return AffineTransform.Concat(
-            AffineTransform.Concat(
-                map, AffineTransform.Translation(Units(target.Left).Emu, Units(target.Top).Emu)),
-            space);
+        return AffineTransform.Concat(map, Placement(box, rotation, group, space));
     }
 
     private static EscherRectangle Union(EscherRectangle a, EscherRectangle b) => new(
@@ -992,12 +999,7 @@ internal sealed class PptSlideLayout
             adjustment = Adjustment(shape.ShapeType, stated, local.Size);
         }
 
-        AffineTransform placement = Placement(
-            local,
-            rotation,
-            (shape.Flags & EscherShapeAttributes.FlipHorizontal) != 0,
-            (shape.Flags & EscherShapeAttributes.FlipVertical) != 0,
-            space);
+        AffineTransform placement = Placement(local, rotation, shape, space);
 
         // An Escher WordArt is not a shape with text on it: `EnhancedCustomShapeEngine::render2`
         // replaces the whole custom shape with the curves `EnhancedCustomShapeFontWork::CreateFontWork`
@@ -1222,10 +1224,12 @@ internal sealed class PptSlideLayout
     private static AffineTransform Placement(
         DocRect bounds,
         double rotation,
-        bool flipHorizontal,
-        bool flipVertical,
+        EscherShape shape,
         AffineTransform space)
     {
+        bool flipHorizontal = (shape.Flags & EscherShapeAttributes.FlipHorizontal) != 0;
+        bool flipVertical = (shape.Flags & EscherShapeAttributes.FlipVertical) != 0;
+
         double halfWidth = bounds.Width.Emu / 2.0;
         double halfHeight = bounds.Height.Emu / 2.0;
 
@@ -1649,6 +1653,16 @@ internal sealed class PptSlideLayout
 
         DocRect rectangle = TextRectangle(shape, preset, local.Size, adjustment);
 
+        // Words are not mirrored with their shape: mirrored left to right they stay as they were and
+        // top to bottom they turn by half a turn. Both are the placement with a left-to-right mirror
+        // taken off, the text rectangle taking it instead; see PptxSlideLayout, which measured it.
+        if ((placement.A * placement.D) - (placement.B * placement.C) < 0)
+        {
+            placement = AffineTransform.Concat(
+                new AffineTransform(-1, 0, 0, 1, local.Width.Emu, 0), placement);
+            rectangle = rectangle with { X = local.Width - rectangle.X - rectangle.Width };
+        }
+
         // A body that turns its own text can never be laid out in the shape's own upright
         // rectangle: the lines run down the shape and break at its height, and the runs have to
         // travel with a matrix. This is the same construction as PptxSlideLayout.Turned and is
@@ -1657,6 +1671,17 @@ internal sealed class PptSlideLayout
         if (flow != VerticalText.None)
         {
             return Turned(body, rectangle, placement, transpose: flow == VerticalText.Clockwise);
+        }
+
+        // The scale of a turned group, taken out of the matrix for the reason the next note gives.
+        (double scaleX, double scaleY) = ShapeTransform.ScaleOf(placement);
+        if (placement is not { B: 0, C: 0 } && scaleX > 0 && scaleY > 0
+            && (Math.Abs(scaleX - 1) > 1e-6 || Math.Abs(scaleY - 1) > 1e-6))
+        {
+            placement = AffineTransform.Concat(AffineTransform.Scale(1 / scaleX, 1 / scaleY), placement);
+            rectangle = new DocRect(
+                rectangle.X * scaleX, rectangle.Y * scaleY,
+                rectangle.Width * scaleX, rectangle.Height * scaleY);
         }
 
         // Upright means "axis-aligned and not mirrored", not "the identity". A group scales its
