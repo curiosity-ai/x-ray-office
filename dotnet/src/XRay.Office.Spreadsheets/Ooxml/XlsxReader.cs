@@ -99,6 +99,21 @@ public static class XlsxReader
 
             XlsxTableStyles tableStyles = new(file.StyleSheet, file.ThemeRoot);
 
+            // A conditional format may compare with a cell of another sheet, directly or through a
+            // defined name. Read at the first question and kept, since a rule asks once a cell.
+            Dictionary<string, SheetConditions.Sheet?> conditionSheets =
+                new(StringComparer.OrdinalIgnoreCase);
+            SheetConditions.Sheet? ConditionSheet(string name)
+            {
+                if (conditionSheets.TryGetValue(name, out SheetConditions.Sheet? known)) return known;
+
+                XlsxSheetEntry? other = file.Sheets.FirstOrDefault(
+                    one => string.Equals(one.Name, name, StringComparison.OrdinalIgnoreCase));
+                XElement? root = other is null ? null : file.LoadSheet(other);
+                return conditionSheets[name] =
+                    root is null ? null : XlsxConditionalStyles.ReadSheet(root, file.SharedStrings);
+            }
+
             foreach (XlsxSheetEntry entry in file.Sheets)
             {
                 ContentSection section = new()
@@ -132,7 +147,7 @@ public static class XlsxReader
                 SheetFormatting formatting = XlsxCellDecoration.Read(
                     file.StyleSheet, file.ThemeRoot, worksheet, file.SharedStrings,
                     out Dictionary<(int Row, int Column), SheetConditionalText> conditionalText,
-                    entry.Name, file.Workbook);
+                    entry.Name, file.Workbook, ConditionSheet);
                 formats = formats.WithConditionalText(conditionalText);
 
                 // A pivot table's frame is generated when the table is imported and is stated by

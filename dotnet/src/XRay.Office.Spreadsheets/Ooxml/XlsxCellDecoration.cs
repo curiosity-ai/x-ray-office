@@ -63,6 +63,7 @@ internal static class XlsxCellDecoration
     /// <param name="conditionalText">What each matching cell's winning rule does to its text.</param>
     /// <param name="sheetName">The sheet's name, for a rule whose formula qualifies a reference.</param>
     /// <param name="workbook">The workbook root, for the defined names a rule's formula may use.</param>
+    /// <param name="otherSheet">Another sheet's values by its name, for a rule that names one.</param>
     public static SheetFormatting Read(
         XElement? styles,
         XElement? theme,
@@ -70,7 +71,8 @@ internal static class XlsxCellDecoration
         XlsxSharedStrings shared,
         out Dictionary<(int Row, int Column), SheetConditionalText> conditionalText,
         string? sheetName = null,
-        XElement? workbook = null)
+        XElement? workbook = null,
+        Func<string, SheetConditions.Sheet?>? otherSheet = null)
     {
         conditionalText = [];
         if (worksheet is null) return SheetFormatting.Empty;
@@ -88,7 +90,7 @@ internal static class XlsxCellDecoration
         {
             XlsxConditionalFormats.Apply(formatting, styles, theme, worksheet);
             conditionalText = XlsxConditionalStyles.Apply(
-                formatting, styles, theme, worksheet, shared, sheetName, workbook);
+                formatting, styles, theme, worksheet, shared, sheetName, workbook, otherSheet);
             return formatting.IsEmpty ? SheetFormatting.Empty : formatting;
         }
 
@@ -134,7 +136,7 @@ internal static class XlsxCellDecoration
 
         XlsxConditionalFormats.Apply(formatting, styles, theme, worksheet);
         conditionalText = XlsxConditionalStyles.Apply(
-            formatting, styles, theme, worksheet, shared, sheetName, workbook);
+            formatting, styles, theme, worksheet, shared, sheetName, workbook, otherSheet);
 
         return formatting.IsEmpty ? SheetFormatting.Empty : formatting;
     }
@@ -191,7 +193,7 @@ internal static class XlsxCellDecoration
     private static Colour? ReadFill(XElement fill, XlsxPalette palette)
         => XlsxPatternFill.Resolve(fill, palette, differential: false);
 
-    private static SheetCellBorders ReadBorders(XElement border, XlsxPalette palette)
+    internal static SheetCellBorders ReadBorders(XElement border, XlsxPalette palette)
         => new(
             Edge(Xlsx.Child(border, "left"), palette),
             Edge(Xlsx.Child(border, "right"), palette),

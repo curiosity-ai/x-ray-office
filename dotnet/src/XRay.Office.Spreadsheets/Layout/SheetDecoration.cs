@@ -203,6 +203,7 @@ public sealed class SheetFormatting
     private readonly Dictionary<int, int> _rows = [];
     private readonly List<(int First, int Last, int Format)> _columns = [];
     private readonly Dictionary<(int Row, int Column), Colour> _conditional = [];
+    private readonly Dictionary<(int Row, int Column), SheetCellBorders> _conditionalBorders = [];
     private readonly List<SheetTableStyle> _tables = [];
     private readonly Dictionary<(int Row, int Column), SheetDataBar> _bars = [];
     private readonly Dictionary<(int Row, int Column), SheetIcon> _icons = [];
@@ -219,7 +220,8 @@ public sealed class SheetFormatting
     /// </remarks>
     public bool IsEmpty => _palette.Count == 1 && _cells.Count == 0 && _blocks.IsEmpty
                            && _rows.Count == 0 && _columns.Count == 0 && _conditional.Count == 0
-                           && _bars.Count == 0 && _icons.Count == 0 && _tables.Count == 0;
+                           && _bars.Count == 0 && _icons.Count == 0 && _tables.Count == 0
+                           && _conditionalBorders.Count == 0;
 
     /// <summary>Interns a format and returns the handle the setters take.</summary>
     /// <param name="format">The format to intern.</param>
@@ -574,9 +576,33 @@ public sealed class SheetFormatting
             break;
         }
 
+        if (_conditionalBorders.Count > 0
+            && _conditionalBorders.TryGetValue((row, column), out SheetCellBorders edges))
+        {
+            SheetCellBorders own = stated.Borders;
+            stated = stated with
+            {
+                Borders = new SheetCellBorders(
+                    edges.Left.IsNone ? own.Left : edges.Left,
+                    edges.Right.IsNone ? own.Right : edges.Right,
+                    edges.Top.IsNone ? own.Top : edges.Top,
+                    edges.Bottom.IsNone ? own.Bottom : edges.Bottom),
+            };
+        }
+
         return _conditional.Count > 0 && _conditional.TryGetValue((row, column), out Colour fill)
             ? stated with { Background = fill }
             : stated;
+    }
+
+    /// <summary>Records the edges a conditional format draws at one cell, over what it states.</summary>
+    /// <param name="row">The zero-based row.</param>
+    /// <param name="column">The zero-based column.</param>
+    /// <param name="borders">The edges; one that is none leaves the cell's own.</param>
+    internal void SetConditionalBorders(int row, int column, SheetCellBorders borders)
+    {
+        if (row < 0 || column < 0) return;
+        _conditionalBorders[(row, column)] = borders;
     }
 
     /// <summary>Lays a table's style under the cells it covers.</summary>

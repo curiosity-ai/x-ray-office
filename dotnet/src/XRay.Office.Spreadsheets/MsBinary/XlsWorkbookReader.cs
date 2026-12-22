@@ -2598,7 +2598,7 @@ internal sealed class XlsWorkbookReader
                 {
                     sheet.Set(row, column, cell switch
                     {
-                        { Error: not null } => Layout.SheetConditions.Value.Blank,
+                        { Error: not null } => Layout.SheetConditions.Value.Error,
                         { Number: { } number } => Layout.SheetConditions.Value.OfNumber(number),
                         { Boolean: { } boolean } =>
                             Layout.SheetConditions.Value.OfNumber(boolean ? 1 : 0),
