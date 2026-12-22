@@ -628,6 +628,7 @@ public static class SlideDrawing
         try
         {
             sink.ClipPath(shape.Outline, shape.ShadedParts.Count == 0 ? shape.FillRule : FillRule.NonZero);
+            if (!picture.Turn.IsIdentity) sink.Transform(picture.Turn);
             sink.DrawImage(
                 image with { Duotone = new DuotoneRecolour(colour, colour) },
                 picture.Destination,
@@ -647,6 +648,7 @@ public static class SlideDrawing
         try
         {
             sink.ClipPath(shape.Outline, shape.ShadedParts.Count == 0 ? shape.FillRule : FillRule.NonZero);
+            if (!picture.Turn.IsIdentity) sink.Transform(picture.Turn);
 
             // The vector wins where a shape has both, which is the DrawingML `svgBlip` case and
             // nothing else; an empty decode falls back to the raster the file put there for it.

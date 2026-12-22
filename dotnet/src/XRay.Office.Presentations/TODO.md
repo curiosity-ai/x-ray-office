@@ -921,11 +921,16 @@ Two reference artefacts worth knowing before chasing them:
       `GraphicDrawMode::Watermark` at `filter/source/msfilter/msdffimp.cxx`:3906-3960, the
       contrast on a non-linear scale about `0x10000`. Not implemented, and not counted in the
       corpus either.
-- [ ] **A rotated picture.** `IDrawingSink.DrawImage` takes a rectangle and not a matrix, so a
-      `p:pic` with a non-zero `rot` is drawn upright inside its rotated clip. The clip is right
-      and the pixels are not turned. Fixing it means either a matrix on `DrawImage` or a
-      `Save`/`Transform` pair around it in `SlideDrawing`; the second is a two-line change and is
-      not made yet only because no corpus deck rotates a picture, so it would be unmeasured.
+- [x] **A rotated or mirrored picture**, in all three formats. `PlacedPicture.Turn` carries what is
+      left of the placement once the rectangle has taken its scale, and `SlideDrawing` puts a
+      `Save`/`Transform` pair around the picture; the sink's interface did not change. A picture
+      used as a shape's *fill* is still drawn upright over the turned box, as the reference does.
+- [x] **A binary group's own turn and mirror**, in `PptSlideLayout.GroupSpace`, and the binary block
+      arrows' values (`PptShapeGeometry.BlockArrow`), which state positions where DrawingML states
+      sizes. The callouts and stars still draw at the preset's defaults.
+- [ ] **A 3-D scene.** Only a camera looking straight at the shape is followed, as a rotation. A
+      tilted one, an extrusion and a bevel are not drawn, in OOXML or in `.ppt`: `EG1_dsrc tech.ppt`
+      page 8 has an extruded box that the reference shades and that is flat white here.
 - [x] Tables, for PPTX. A `p:graphicFrame` holding an `a:tbl` becomes a run of ordinary placed
       shapes — one per visible cell with its fill and its text, then one per consolidated grid
       line with only a pen — so nothing in the display list knows a table happened and the binary

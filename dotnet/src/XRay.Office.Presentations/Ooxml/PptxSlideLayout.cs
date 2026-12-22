@@ -1062,7 +1062,7 @@ internal sealed partial class PptxSlideLayout
                     ShapeTransform.WithoutScale(placement, scaleX, scaleY), warped),
                 Bounds = bounds,
                 Fill = warp.Fill,
-                Picture = Picture(shape, slide, bounds),
+                Picture = Picture(shape, slide, bounds, ShapeTransform.TurnOf(placement, bounds)),
             };
         }
 
@@ -1076,7 +1076,7 @@ internal sealed partial class PptxSlideLayout
             ShadedParts = painted.ShadedParts,
             Bounds = bounds,
             Fill = ShapeFill(shape, properties, inherited, themedFill, fills, groupFill),
-            Picture = Picture(shape, slide, bounds),
+            Picture = Picture(shape, slide, bounds, ShapeTransform.TurnOf(placement, bounds)),
             Line = Line(properties, inherited, theme.Colours, themedLine),
             HeadEnd = LineEnd(properties, inherited, "headEnd"),
             TailEnd = LineEnd(properties, inherited, "tailEnd"),
@@ -1696,12 +1696,13 @@ internal sealed partial class PptxSlideLayout
     /// free.
     /// </para>
     /// <para>
-    /// The destination is the shape's placed rectangle, which is right for every picture that is
-    /// not rotated. <c>DrawImage</c> takes a rectangle and not a matrix, so a rotated picture is
-    /// drawn upright inside its rotated clip; recorded in the TODO rather than approximated.
+    /// The destination is the rectangle the shape has before its own turn and mirror, and
+    /// <see cref="PlacedPicture.Turn"/> carries those: the picture turns with its shape and is
+    /// mirrored with it, a crop included.
     /// </para>
     /// </remarks>
-    private PlacedPicture? Picture(XElement shape, PptxSlide slide, DocRect bounds)
+    private PlacedPicture? Picture(
+        XElement shape, PptxSlide slide, DocRect bounds, AffineTransform turn)
     {
         if (!Ppt.Is(shape, "pic")) return null;
 
@@ -2235,12 +2236,44 @@ internal sealed partial class PptxSlideLayout
         Length.FromEmu(Emu(Drawing.Child(transform, "ext"), "cx")),
         Length.FromEmu(Emu(Drawing.Child(transform, "ext"), "cy")));
 
+    /// <summary>
+    /// How far a shape is turned, in sixty-thousandths of a degree: by its own rotation and by the
+    /// camera its 3-D scene is seen through.
+    /// </summary>
     private static int Rotation(XElement? transform)
-        => int.TryParse(
-            Drawing.Attribute(transform, "rot"), NumberStyles.Integer,
-            CultureInfo.InvariantCulture, out int rotation)
-            ? rotation
-            : 0;
+        => (int.TryParse(
+                Drawing.Attribute(transform, "rot"), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int rotation)
+                ? rotation % FullTurn
+                : 0)
+           - CameraRevolution(transform);
+
+    private const int FullTurn = 360 * 60000;
+
+    /// <summary>
+    /// How far a scene's camera is turned about the line it looks along, which turns the picture of
+    /// the shape the other way.
+    /// </summary>
+    /// <remarks>
+    /// <c>Scene3DHelper::getAPIAnglesFrom3DProperties</c> (<c>oox/source/drawingml/scene3dhelper.cxx</c>:216)
+    /// takes the shape's rotation from the camera's. Only a camera looking straight at the shape is
+    /// followed: one tilted by <c>lat</c> or <c>lon</c> makes a projection of the shape, which is
+    /// not drawn here, and turning the untilted shape by the third angle alone would not be a step
+    /// towards it. A legacy perspective states a revolution Office itself ignores.
+    /// </remarks>
+    private static int CameraRevolution(XElement? transform)
+    {
+        XElement? camera = Drawing.Child(Drawing.Child(transform?.Parent, "scene3d"), "camera");
+        if (Drawing.Child(camera, "rot") is not { } turned
+            || Drawing.Number(turned, "lat") is not (null or 0)
+            || Drawing.Number(turned, "lon") is not (null or 0)
+            || Drawing.Attribute(camera, "prst")?.StartsWith("legacyPerspective", StringComparison.Ordinal) == true)
+        {
+            return 0;
+        }
+
+        return (Drawing.Number(turned, "rev") ?? 0) % FullTurn;
+    }
 
     /// <summary>
     /// The adjustment values a shape states, by name.

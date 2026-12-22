@@ -1039,7 +1039,7 @@ internal sealed class PptSlideLayout
             Bounds = bounds,
             Fill = Fill(shape, context.Scheme, local, placement),
             Line = Line(shape, context.Scheme, context.InTable),
-            Picture = Picture(shape, bounds),
+            Picture = Picture(shape, bounds, ShapeTransform.TurnOf(placement, bounds)),
             Text = Text(text, local, shape, preset, adjustment, placement),
             Shadow = Shadow(shape, context.Scheme),
         };
@@ -1132,7 +1132,7 @@ internal sealed class PptSlideLayout
     /// destination to 0.03 pt in three independent coordinates.
     /// </para>
     /// </remarks>
-    private PlacedPicture? Picture(EscherShape shape, DocRect bounds)
+    private PlacedPicture? Picture(EscherShape shape, DocRect bounds, AffineTransform turn)
     {
         PptPicture picture = PictureOf(shape);
         if (picture.IsEmpty) return null;
@@ -1153,6 +1153,7 @@ internal sealed class PptSlideLayout
         return new PlacedPicture(raster, EscherPicture.Cropped(shape.Properties, bounds))
             {
                 Vector = picture.Vector,
+                Turn = turn,
 
                 // Every picture in a PPT is inline by construction: a blip lives in the Escher
                 // blip store, zlib-deflated, and never as a stream of its own.

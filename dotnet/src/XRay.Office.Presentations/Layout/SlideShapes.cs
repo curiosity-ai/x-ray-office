@@ -315,6 +315,17 @@ public sealed record PlacedPicture(RasterImage? Image, DocRect Destination, doub
     /// measurement that made it necessary and for the competing explanation it could not rule out.
     /// </remarks>
     public bool IsInline { get; init; }
+
+    /// <summary>
+    /// The turn and mirror the picture takes with its shape, about the shape's centre, or the
+    /// identity for an upright one.
+    /// </summary>
+    /// <remarks>
+    /// Applied to <see cref="Destination"/>, which is the rectangle the picture would have upright.
+    /// Separate from it because <c>IDrawingSink.DrawImage</c> takes a rectangle: the sink's own
+    /// transform stack is what turns one. See <see cref="ShapeTransform.TurnOf"/>.
+    /// </remarks>
+    public AffineTransform Turn { get; init; } = AffineTransform.Identity;
 }
 
 /// <summary>
