@@ -367,6 +367,12 @@ public sealed partial class DocxContentReader
 
         foreach (XElement child in container.Elements())
         {
+            if (child.Name.NamespaceName == OoxmlNamespaces.OfficeMath)
+            {
+                ReadFormula(child);
+                continue;
+            }
+
             if (child.Name.NamespaceName != OoxmlNamespaces.WordprocessingML) continue;
 
             switch (child.Name.LocalName)
@@ -430,6 +436,20 @@ public sealed partial class DocxContentReader
         }
 
         _depth--;
+    }
+
+    /// <summary>Reads what hangs on a formula: the comments its runs reference, in order.</summary>
+    /// <remarks>
+    /// Writer dropped a <c>w:commentReference</c> inside a formula with the formula's own markup, and now
+    /// anchors the comment behind it (tdf#170236).
+    /// </remarks>
+    private void ReadFormula(XElement formula)
+    {
+        foreach (XElement reference in formula.Descendants(
+            XName.Get("commentReference", OoxmlNamespaces.WordprocessingML)))
+        {
+            HoistComment(Word.Attribute(reference, "id"));
+        }
     }
 
     private void ReadRun(
