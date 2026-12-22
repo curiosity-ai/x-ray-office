@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Xml.Linq;
 using XRay.Office.Core.Geometry;
+using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
 using XRay.Office.Spreadsheets.Layout;
 
@@ -123,13 +124,15 @@ internal static class XlsxPrintSetup
     /// Whether <c>docProps/app.xml</c> names a Microsoft application, which is what decides
     /// whether row heights are snapped onto <see cref="MicrosoftRowHeightGridPoints"/>.
     /// </param>
+    /// <param name="palette">The workbook's colours, for the theme form of a header's colour code.</param>
     public static (SheetPrintSetup Setup, SheetGrid Grid) Read(
         XElement? worksheet,
         IReadOnlyList<SheetRange> printAreas,
         SheetRange? repeatColumns,
         SheetRange? repeatRows,
         SheetDefaultFont? defaultFont = null,
-        bool isMicrosoftGenerated = false)
+        bool isMicrosoftGenerated = false,
+        XlsxPalette? palette = null)
     {
         if (worksheet is null)
             return (SheetPrintSetup.Default with { PrintAreas = printAreas }, SheetGrid.Standard);
@@ -203,6 +206,10 @@ internal static class XlsxPrintSetup
             ? (PrintScaleMode.FitToPageCount, 100, 0, 0)
             : ReadScale(worksheet, setupElement);
 
+        Func<int, double, Colour?>? themeColour = palette is null
+            ? null
+            : (slot, tint) => palette.Theme(slot) is { } colour ? XlsxTint.Apply(colour, tint) : null;
+
         SheetPrintSetup setup = new()
         {
             PageSize = PaperSize(setupElement, landscape),
@@ -254,14 +261,14 @@ internal static class XlsxPrintSetup
             // states no header margin of its own, so the header runs the full width between the
             // page margins — measured at 56.7 pt to 538.55 pt on sheet-decor-xlsx.xlsx, exactly
             // the page's own margins, where the ODS twin indents by a further two centimetres.
-            Header = headerText is null ? null : SheetHeaderFooter.ParseCodes(headerText),
-            Footer = footerText is null ? null : SheetHeaderFooter.ParseCodes(footerText),
+            Header = headerText is null ? null : SheetHeaderFooter.ParseCodes(headerText, themeColour),
+            Footer = footerText is null ? null : SheetHeaderFooter.ParseCodes(footerText, themeColour),
             FirstHeader = firstHeaderText is null
                 ? null
-                : SheetHeaderFooter.ParseCodes(firstHeaderText),
+                : SheetHeaderFooter.ParseCodes(firstHeaderText, themeColour),
             FirstFooter = firstFooterText is null
                 ? null
-                : SheetHeaderFooter.ParseCodes(firstFooterText),
+                : SheetHeaderFooter.ParseCodes(firstFooterText, themeColour),
             DifferentFirstPage = differentFirst,
 
             // The face the band's own codes fall back to: the workbook's default cell font,

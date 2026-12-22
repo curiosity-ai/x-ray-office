@@ -447,6 +447,8 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
             List<PlacedColumn> columns = Columns(origin.X, out List<ColumnBand> bands);
             List<PlacedRow> rows = Rows(origin.Y, out List<RowBand> rowBands);
 
+            if (context is not null) _decoration.DrawHeaderAndFooterPictures(context, sink);
+
             _decoration.DrawBackgrounds(columns, rows, sink);
 
             // Between the fills and the borders, which is where `drawCells` puts them: a bar is
@@ -1010,7 +1012,8 @@ internal sealed class SheetPageDrawing(SheetLayout sheet, SheetPagePlacement pla
     private Length SpanWidth(ContentTableCell cell, PlacedColumn column)
     {
         Length width = column.Width;
-        for (int at = 1; at < Math.Max(1, cell.ColumnSpan); at++)
+        int span = Math.Max(1, cell.ColumnSpan);
+        for (int at = 1; at < span; at++)
         {
             width += SheetDeviceUnits.Snap(
                 sheet.Grid.Columns.PrintedSizeAt(column.Column + at)) * _scale;

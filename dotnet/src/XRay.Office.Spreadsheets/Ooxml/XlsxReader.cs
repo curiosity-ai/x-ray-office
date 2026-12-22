@@ -74,6 +74,7 @@ public static class XlsxReader
             // and every other drawing does not, which is why it was missing: nothing in a
             // spreadsheet's drawing path asked for a theme until a chart did.
             DrawingTheme? theme = DrawingTheme.Read(file.ThemeRoot);
+            XlsxPalette palette = XlsxPalette.Read(file.StyleSheet, file.ThemeRoot);
 
             // The same theme part, read for its other half. A text box's runs name their face
             // indirectly far more often than directly, and the six names that indirection uses
@@ -95,7 +96,7 @@ public static class XlsxReader
             // The `dxfs` a pivot table's own `<format>` records index, read once for the workbook
             // rather than once per sheet. See XlsxPivotFormats.
             IReadOnlyList<XlsxPivotFormats.Difference> pivotDifferences = XlsxPivotFormats.Read(
-                file.StyleSheet, XlsxPalette.Read(file.StyleSheet, file.ThemeRoot));
+                file.StyleSheet, palette);
 
             XlsxTableStyles tableStyles = new(file.StyleSheet, file.ThemeRoot);
 
@@ -136,7 +137,8 @@ public static class XlsxReader
                 XlsxSheetPrintNames print = names.GetValueOrDefault(entry.Index, XlsxSheetPrintNames.None);
                 (SheetPrintSetup setup, SheetGrid grid) = XlsxPrintSetup.Read(
                     worksheet, print.PrintAreas, print.RepeatColumns, print.RepeatRows,
-                    cellFormats.DefaultColumnFont, isMicrosoftGenerated);
+                    cellFormats.DefaultColumnFont, isMicrosoftGenerated, palette);
+                setup = XlsxHeaderPictures.Apply(setup, file.Package, entry.PartName, worksheet);
 
                 (SheetCellFormats formats, SheetRichText rich) =
                     XlsxSheetFormats.Read(worksheet, cellFormats, file);
