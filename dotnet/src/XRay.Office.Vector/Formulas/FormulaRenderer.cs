@@ -52,12 +52,10 @@ public static class FormulaRenderer
         tree.Prepare(chosen);
         tree.Arrange(device, chosen);
 
-        long leftSpace = chosen.BaseHeight * (long)chosen.Distance(FormulaDistance.LeftSpace) / 100;
-        long topSpace = chosen.BaseHeight * (long)chosen.Distance(FormulaDistance.TopSpace) / 100;
-        long width = tree.Rect.Width + leftSpace
-            + (chosen.BaseHeight * (long)chosen.Distance(FormulaDistance.RightSpace) / 100);
-        long height = tree.Rect.Height + topSpace
-            + (chosen.BaseHeight * (long)chosen.Distance(FormulaDistance.BottomSpace) / 100);
+        long leftSpace = chosen.Distance(FormulaDistance.LeftSpace);
+        long topSpace = chosen.Distance(FormulaDistance.TopSpace);
+        long width = tree.Rect.Width + leftSpace + chosen.Distance(FormulaDistance.RightSpace);
+        long height = tree.Rect.Height + topSpace + chosen.Distance(FormulaDistance.BottomSpace);
 
         // `SmDocShell::GetVisArea`: a formula with nothing in it still takes room.
         if (width <= 1) width = 2000;

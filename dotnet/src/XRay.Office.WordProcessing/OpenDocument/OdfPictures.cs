@@ -5,6 +5,7 @@ using XRay.Office.Core.Charts;
 using XRay.Office.Core.Diagnostics;
 using XRay.Office.Core.Graphics;
 using XRay.Office.OpenDocument;
+using XRay.Office.Vector;
 
 namespace XRay.Office.WordProcessing.OpenDocument;
 
@@ -123,6 +124,21 @@ public sealed class OdfPictures
 
         return OdfChartPlot.Read(chart, new OdfChartStyles(chart.AncestorsAndSelf().Last()));
     }
+
+    /// <summary>Whether a <c>draw:frame</c> embeds a formula.</summary>
+    /// <param name="frame">The frame.</param>
+    public bool IsFormula(XElement frame) => OdfFormula.Locate(frame, _file) is not null;
+
+    /// <summary>The characters of the formula a <c>draw:frame</c> embeds.</summary>
+    /// <param name="frame">The frame.</param>
+    public string FormulaText(XElement frame) => OdfFormula.TextOf(OdfFormula.Locate(frame, _file));
+
+    /// <summary>The formula a <c>draw:frame</c> embeds, laid out, or nothing when it embeds none.</summary>
+    /// <param name="frame">The frame.</param>
+    public FramePicture Formula(XElement frame)
+        => OdfFormula.Draw(frame, _file) is { Image: var drawn }
+            ? new FramePicture(null, new Lazy<VectorImage>(drawn))
+            : FramePicture.None;
 
     /// <summary>
     /// The bytes of a package entry an href names, or nothing when the package has no such entry.

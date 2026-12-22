@@ -204,6 +204,9 @@ internal static class OdfFrames
     private static string? AnchorType(XElement element)
         => element.Attribute(XName.Get("anchor-type", OdfNamespaces.Text))?.Value;
 
+    /// <summary>Whether a frame is set in the text as a character.</summary>
+    public static bool IsAsCharacter(XElement element) => AnchorType(element) == "as-char";
+
     private static PageFrame? Read(
         XElement element,
         OdfStyles styles,
@@ -235,6 +238,10 @@ internal static class OdfFrames
             ? pictures.Read(element)
             : FramePicture.None;
 
+        // A formula's object stands in the middle of the text's height and keeps its margins on the line.
+        bool isFormula = chart is null && pictures?.IsFormula(element) == true;
+        if (isFormula && picture.Raster is null && picture.Vector is null) picture = pictures!.Formula(element);
+
         return new PageFrame
         {
             Size = new DocSize(frameWidth, frameHeight),
@@ -253,7 +260,10 @@ internal static class OdfFrames
             BorderColour = style.BorderColour,
             BorderWidth = style.BorderWidth,
             GrowsToContent = GrowsToContent(textBox, stated),
-            IsImage = image is not null && chart is null,
+            IsImage = (image is not null || isFormula) && chart is null,
+            CentresOnText = isFormula && style.VerticalPosition == "middle" && style.VerticalRelative == "text",
+            EffectExtent = isFormula ? style.Spacing : default,
+            AlternateText = isFormula ? pictures!.FormulaText(element) : null,
             Image = picture.Raster,
             Vector = picture.Vector,
             Chart = chart,

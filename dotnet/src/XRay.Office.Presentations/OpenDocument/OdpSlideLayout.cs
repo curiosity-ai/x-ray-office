@@ -1149,6 +1149,10 @@ internal sealed partial class OdpSlideLayout
         XElement? image = element.Element(XName.Get("image", OdfNamespaces.Draw));
         (RasterImage? raster, Lazy<VectorImage>? vector, bool isInline) = _fills.Drawable(image);
 
+        // A formula is laid out when it has no picture beside it, as LibreOffice does.
+        if (raster is null && vector is null && OdfFormula.Draw(element, _file) is { Image: var formula })
+            vector = new Lazy<VectorImage>(formula);
+
         return raster is null && vector is null
             ? null
             : new PlacedPicture(raster, bounds) { Vector = vector, IsInline = isInline, Turn = turn };

@@ -1209,7 +1209,8 @@ public sealed partial class OdtLayoutSource
         bool wantsLabel = _labelPending;
         _labelPending = false;
 
-        RunWalker walker = new(styleName, CitationOf, _footnoteNumber, _endnoteNumber);
+        RunWalker walker = new(
+            styleName, CitationOf, _footnoteNumber, _endnoteNumber, frame => _pictures?.IsFormula(frame) == true);
         walker.Walk(element, prefix, prefixStyle);
 
         // Notes are numbered across the document, so the counters advance by however many this paragraph
@@ -1728,12 +1729,15 @@ public sealed partial class OdtLayoutSource
         /// document rather than within a paragraph, so the counters belong to the source.
         /// </param>
         /// <param name="endnote">How many endnotes came before it, counted separately.</param>
+        /// <param name="isFormula">Whether a frame embeds a formula.</param>
         internal RunWalker(
             string? paragraphStyleName,
             Func<bool, int, string> citation,
             int footnote = 0,
-            int endnote = 0)
+            int endnote = 0,
+            Func<XElement, bool>? isFormula = null)
         {
+            _isFormula = isFormula;
             _cascade.Add(new OdfStyleReference(paragraphStyleName, OdfStyleFamily.Paragraph));
             _citationOf = citation;
             _footnote = footnote;
@@ -1746,6 +1750,8 @@ public sealed partial class OdtLayoutSource
         /// <c>text:notes-configuration</c>, which the source read, and a walker is built per paragraph.
         /// </remarks>
         private readonly Func<bool, int, string> _citationOf;
+
+        private readonly Func<XElement, bool>? _isFormula;
 
         private int _footnote;
         private int _endnote;
@@ -1834,6 +1840,11 @@ public sealed partial class OdtLayoutSource
                     // at, which is what a character anchor is measured in.
                     case XElement child when OdfFrames.IsFrame(child):
                         _frames.Add(new FrameAnchor(_builder.Length, child));
+
+                        // A formula takes a character of the line, so that it counts for the line that ends
+                        // with it and two of them stand side by side.
+                        if (OdfFrames.IsAsCharacter(child) && _isFormula?.Invoke(child) == true)
+                            Emit(AnchorCharacter.ToString());
                         _ignoreLeadingSpace = false;
                         break;
 

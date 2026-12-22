@@ -44,6 +44,18 @@ internal sealed class SvmReader
 
     private Map _map = new(0, 0, 360, 360);
 
+    /// <summary><c>RTL_TEXTENCODING_UNICODE</c>.</summary>
+    private const int Utf16Encoding = 0xFFFF;
+
+    /// <summary>
+    /// Whether the last font names UTF-16 as its encoding, in which the first copy of each text is then written
+    /// (<c>SvStream::ReadUniOrByteString</c>): OpenSymbol does, so every operator of a formula.
+    /// </summary>
+    private bool _writesUtf16;
+
+    /// <summary>Whether the last font states a width of its own.</summary>
+    private bool _setsWidth;
+
     public SvmReader(
         ReadOnlyMemory<byte> bytes, VectorLimits limits, List<Diagnostic> diagnostics, MetafileTextEngine text)
     {
@@ -303,7 +315,7 @@ internal sealed class SvmReader
     private void Text(ref Cursor data, int version, bool hasArray, bool stretches)
     {
         DocPoint at = Point(ref data);
-        string text = data.ByteText();
+        string text = _writesUtf16 ? data.LongWideText() : data.ByteText();
         uint width = stretches ? data.UInt32() : 0;
         int from = data.UInt16(), length = data.UInt16();
 
@@ -323,6 +335,8 @@ internal sealed class SvmReader
         text = text.Substring(from, length);
         if (text.Length == 0 || !Draws()) return;
 
+        double glyphScale = 1;
+
         // The array holds where each character ends, measured from the text's start.
         List<Length>? advances = null;
         if (ends.Count >= length)
@@ -333,14 +347,20 @@ internal sealed class SvmReader
         }
         else if (width > 0 && _text.Measure(text, _context.Font) is var natural && natural > Length.Zero)
         {
-            double scale = width * _map.ScaleX / natural.Emu;
+            double scale = glyphScale = width * _map.ScaleX / natural.Emu;
             advances = [.. text.Select(character => _text.Measure(character.ToString(), _context.Font) * scale)];
         }
 
         if (_text.Layout(text, _context.Font, at, _context.TextAlignment, advances) is not { } laid) return;
 
         foreach (GlyphRun run in laid.Runs)
-            _painter.DrawGlyphRun(run, _context.Font.Escapement * Math.PI / 1800.0);
+        {
+            // A font of a stated width is wider or narrower than its height gives, and the text's own width says
+            // by how much: the signs of a formula that grow in height only, such as a root's.
+            _painter.DrawGlyphRun(
+                _setsWidth && glyphScale != 1 ? run with { WidthScale = glyphScale } : run,
+                _context.Font.Escapement * Math.PI / 1800.0);
+        }
     }
 
     /// <summary>A bitmap, whose place is the last points and sizes of its record.</summary>
@@ -387,7 +407,8 @@ internal sealed class SvmReader
         string family = font.ByteText();
         font.ByteText();
         (int width, int height) = (font.Int32(), font.Int32());
-        for (int i = 0; i < 3; i++) font.UInt16();
+        int encoding = font.UInt16();
+        for (int i = 0; i < 2; i++) font.UInt16();
         int weight = font.UInt16();
         bool underlined = font.UInt16() is not (0 or 4);
         bool struck = font.UInt16() is not (0 or 3);
@@ -397,7 +418,8 @@ internal sealed class SvmReader
         int turn = font.Int16();
         if (font.Failed) return;
 
-        _ = width;
+        _writesUtf16 = encoding == Utf16Encoding;
+        _setsWidth = width != 0;
         int semicolon = family.IndexOf(';', StringComparison.Ordinal);
         _context.Font = new MetafileFont(
             semicolon < 0 ? family : family[..semicolon],
@@ -605,6 +627,16 @@ internal sealed class SvmReader
 
         /// <summary>A length and UTF-16.</summary>
         public string WideText() => Encoding.Unicode.GetString(Take(UInt16() * 2));
+
+        /// <summary>A length in four bytes and UTF-16.</summary>
+        public string LongWideText()
+            => UInt32() is var length and <= int.MaxValue / 2 ? Encoding.Unicode.GetString(Take((int)length * 2)) : Fail();
+
+        private string Fail()
+        {
+            Failed = true;
+            return string.Empty;
+        }
 
         /// <summary>What a record holds, after the version and the length it starts with.</summary>
         public Cursor Record(out int version)
