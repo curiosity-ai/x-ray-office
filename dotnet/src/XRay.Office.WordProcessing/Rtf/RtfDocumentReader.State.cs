@@ -1531,11 +1531,21 @@ public sealed partial class RtfDocumentReader
             // (`CheckUnregisteredFrameConversion`, `DomainMapper_Impl.cxx`:2085-2097).
             flow.InTable ? null : state.Frame.Request(),
             state.ParagraphBorders.ToSet(ColourAt),
-            ColourAt(state.ShadingColourIndex));
+            ColourAt(state.ShadingColourIndex),
+            FollowOf(flow.ListMarker));
 
         if (cell is not null) cell.Add(new RtfLayoutBlock(recorded));
         else into!.Add(recorded);
     }
+
+    /// <summary>What the <c>\listtext</c> group ends with, which is what separates the label from the text.</summary>
+    private static Layout.LabelFollow FollowOf(StringBuilder marker)
+        => marker.Length == 0 ? Layout.LabelFollow.Nothing : marker[^1] switch
+        {
+            '\t' => Layout.LabelFollow.ListTab,
+            ' ' => Layout.LabelFollow.Space,
+            _ => Layout.LabelFollow.Nothing,
+        };
 
     /// <summary>
     /// The paragraph's alignment as an edge, from the page side its <c>\q</c> word named.

@@ -144,9 +144,8 @@ public readonly record struct RtfLayoutRun(
 /// <para>
 /// RTF is the one format of the four that writes the label out rather than the counters:
 /// <c>{\listtext …}</c> holds the rendered <c>1.</c> or <c>•</c> together with the tab that follows it,
-/// so nothing has to be counted and the marker is by definition the one the writer displayed. The
-/// trailing tab is trimmed off, because the distance it stands for is the hanging indent the same
-/// paragraph states in <c>\fi</c>.
+/// so nothing has to be counted and the marker is by definition the one the writer displayed. What
+/// follows it is trimmed off and kept in <paramref name="MarkerFollow"/>.
 /// </para>
 /// </param>
 /// <param name="AutoKerning">
@@ -171,6 +170,7 @@ public readonly record struct RtfLayoutRun(
 /// Writer draws once the neighbours are known — or null for none.
 /// </param>
 /// <param name="Shading">Its <c>\cbpat</c> background, or null when it is not shaded.</param>
+/// <param name="MarkerFollow">What separates <paramref name="ListMarker"/> from the text.</param>
 public readonly record struct RtfLayoutParagraph(
     string Text,
     ParagraphFormat Format,
@@ -192,7 +192,8 @@ public readonly record struct RtfLayoutParagraph(
     int OutlineLevel = 0,
     Layout.ParagraphFrameRequest? FrameRequest = null,
     Layout.ParagraphBorderSet? Borders = null,
-    Colour? Shading = null);
+    Colour? Shading = null,
+    Layout.LabelFollow MarkerFollow = Layout.LabelFollow.Nothing);
 
 /// <summary>
 /// A floating frame as RTF states it: a shape's rectangle, its wrap, and the text inside it.

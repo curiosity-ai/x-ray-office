@@ -233,10 +233,9 @@ public sealed record PageLabel
         // The stops are stated from the paragraph's own tab origin rather than from the text area, so the
         // pen has to be moved into their frame of reference and the answer moved back out of it.
         Length pen = lineStart + labelEnd - format.TabOrigin;
-        Length next = format.NextTabStop(pen, TabStop - format.TabOrigin).Position
-                      + format.TabOrigin - lineStart;
-
-        return Max(next, hangingIndent);
+        // Not raised to the indent: a paragraph stating a stop inside its hanging indent wants its text
+        // there, and `NextTabStop` already answers the indent where none is stated.
+        return format.NextTabStop(pen, TabStop - format.TabOrigin).Position + format.TabOrigin - lineStart;
     }
 
     /// <summary>
