@@ -14,6 +14,9 @@
 #   b <x1> <y1> <x2> <y2> <x3> <y3>  cubicBezTo
 #   z                              close
 #
+# One line differs from that file as imported: the text rectangle of "pie" had its top and right
+# exchanged, an error in ISO's own definitions which LibreOffice corrected in 5044a9a5719 (tdf#149918).
+#
 # Every value is a guide name, a built-in name (w, h, hc, vc, ss, cd4 ...) or a literal.
 s accentBorderCallout1
 a adj1 val 18750
@@ -5384,7 +5387,7 @@ g il +- hc 0 idx
 g ir +- hc idx 0
 g it +- vc 0 idy
 g ib +- vc idy 0
-r il ir it ib
+r il it ir ib
 p 0 0 - -
 m x1 y1
 x wd2 hd2 stAng swAng
