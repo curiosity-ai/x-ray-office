@@ -92,6 +92,27 @@ public sealed class DocxFormulaLayoutTests
         MiniDocx.Layout(Math($"<w:p><m:oMath>{formula}</m:oMath></w:p>")).Paragraphs.First().Text.ShouldNotContain("\u0001");
     }
 
+    /// <summary>A stack overflow cannot be caught, so a formula from a hostile file must not cause one.</summary>
+    [Theory]
+    [InlineData("<m:f><m:num>", "</m:num><m:den/></m:f>")]
+    [InlineData("<m:rad><m:e>", "</m:e></m:rad>")]
+    [InlineData("<m:sSup><m:e>", "</m:e><m:sup/></m:sSup>")]
+    [InlineData("<m:d><m:e>", "</m:e></m:d>")]
+    public void AFormulaNestedVeryDeeplyIsNotFollowed(string open, string close)
+    {
+        string nested = string.Concat(Enumerable.Repeat(open, 5000)) + "<m:r><m:t>x</m:t></m:r>"
+            + string.Concat(Enumerable.Repeat(close, 5000));
+        Exception? failure = null;
+        Thread thread = new(
+            () => failure = Record.Exception(
+                () => Draw($"<w:p><w:r><w:t>before</w:t></w:r><m:oMath>{nested}</m:oMath></w:p>")
+                    .ShouldContain(run => run.Text == "before")),
+            maxStackSize: 1024 * 1024);
+        thread.Start();
+        thread.Join();
+        failure.ShouldBeNull();
+    }
+
     private static string Math(string body)
         => body.Replace(
             "<w:p>",
