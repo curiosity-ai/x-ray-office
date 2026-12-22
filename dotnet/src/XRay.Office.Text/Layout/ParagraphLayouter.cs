@@ -965,6 +965,12 @@ public sealed class ParagraphLayouter
         private readonly List<Length> _heights = [];
         private readonly List<bool> _shares = [];
 
+        /// <summary>The breaks this paragraph honours, by offset: every line asks for its own again as each is filled.</summary>
+        private readonly ClearingBreak[] _breaks =
+            [.. format.ClearingBreaks
+                .Where(one => !format.IsRightToLeft || one.Clear == LineBreakClear.All)
+                .OrderBy(one => one.Offset)];
+
         /// <summary>The width to fill stretch <paramref name="index"/> to.</summary>
         public Length WidthOfLine(int index, IReadOnlyList<TextLine> broken)
             => At(index, broken).Width;
@@ -1052,21 +1058,23 @@ public sealed class ParagraphLayouter
         /// <param name="height">How tall it is without the break.</param>
         public Length Clearance(int index, IReadOnlyList<TextLine> broken, Length top, Length height)
         {
-            if (format.ClearingBreaks.Count == 0) return Length.Zero;
+            if (_breaks.Length == 0) return Length.Zero;
 
             TextLine line = broken[index];
             int end = index + 1 < broken.Count ? broken[index + 1].Start : int.MaxValue;
 
-            foreach (ClearingBreak at in format.ClearingBreaks)
+            int low = 0, high = _breaks.Length;
+            while (low < high)
             {
-                if (at.Offset < line.Start || at.Offset >= end) continue;
-                if (format.IsRightToLeft && at.Clear != LineBreakClear.All) continue;
-
-                Length bottom = obstacles.BottomToClear(_spaces[index].Left + line.Width, at.Clear);
-                return Length.Max(bottom - top - height, Length.Zero);
+                int middle = (low + high) / 2;
+                if (_breaks[middle].Offset < line.Start) low = middle + 1;
+                else high = middle;
             }
 
-            return Length.Zero;
+            if (low == _breaks.Length || _breaks[low].Offset >= end) return Length.Zero;
+
+            Length bottom = obstacles.BottomToClear(_spaces[index].Left + line.Width, _breaks[low].Clear);
+            return Length.Max(bottom - top - height, Length.Zero);
         }
 
         /// <summary>The stretch the paragraph's own indents would have given a line.</summary>
