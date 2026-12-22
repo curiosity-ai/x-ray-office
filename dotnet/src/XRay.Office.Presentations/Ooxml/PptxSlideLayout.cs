@@ -869,14 +869,17 @@ internal sealed partial class PptxSlideLayout
 
         return SlideTable.Place(
             DrawingTableGeometry.Read(table, theme.Colours, style, theme.Styles),
-            local.Size,
+            // No width: a table is as wide as its grid whatever the frame around it says.
+            // Google Slides writes a constant cx="3000000", and the reference draws the grid at
+            // its own size for a frame narrower and for one wider.
+            new DocSize(Length.Zero, local.Size.Height),
             placement,
             cell => CellBody(cell, theme),
             _fonts,
             Name(frame));
     }
 
-    private static SlideTextBody? CellBody(DrawingTableCellBox cell, SlideTheme theme)
+    private SlideTextBody? CellBody(DrawingTableCellBox cell, SlideTheme theme)
     {
         if (cell.TextBody is not { } body || DrawingTextBody.IsEmpty(body)) return null;
 
@@ -917,7 +920,7 @@ internal sealed partial class PptxSlideLayout
         // The ODF side of the same claim, OdpSlideLayout.cs:302, was NOT covered by this probe.]
         return PptxTextBody.Read(
             body, theme.Colours, theme.MinorLatin,
-            themed.Count == 0 ? null : _ => themed) with
+            level => [.. themed, .. _styles?.TableTextProperties(level) ?? []]) with
         {
             Insets = cell.Margins,
             Anchor = cell.Anchor switch

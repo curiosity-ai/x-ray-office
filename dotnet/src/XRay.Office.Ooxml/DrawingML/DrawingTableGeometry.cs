@@ -140,10 +140,10 @@ public static class DrawingTableGeometry
                     Anchor = Drawing.Attribute(properties, "anchor"),
                     Fill = FillOf(properties, theme, themed.Fill),
                     TextBody = Drawing.Child(cell, "txBody"),
-                    Left = Side(properties, "lnL", themed.Left, position == 0, themed, theme),
-                    Right = Side(properties, "lnR", themed.Right, position >= lastColumn, themed, theme),
-                    Top = Side(properties, "lnT", themed.Top, rowIndex == 0, themed, theme),
-                    Bottom = Side(properties, "lnB", themed.Bottom, rowIndex >= lastRow, themed, theme),
+                    Left = Side(properties, "lnL", themed.Left, position == 0, themed, theme, isStyled: style is not null),
+                    Right = Side(properties, "lnR", themed.Right, position >= lastColumn, themed, theme, isStyled: style is not null),
+                    Top = Side(properties, "lnT", themed.Top, rowIndex == 0, themed, theme, isStyled: style is not null),
+                    Bottom = Side(properties, "lnB", themed.Bottom, rowIndex >= lastRow, themed, theme, isStyled: style is not null),
                     Falling = Diagonal(properties, "lnTlToBr", themed.Falling, theme),
                     Rising = Diagonal(properties, "lnBlToTr", themed.Rising, theme),
                     TextColour = themed.TextColour,
@@ -183,9 +183,11 @@ public static class DrawingTableGeometry
         DrawingTableEdge? themedSide,
         bool atBoundary,
         DrawingTableCellStyle themed,
-        DrawingTheme? theme)
+        DrawingTheme? theme,
+        bool isStyled)
     {
         XElement? own = Drawing.Child(properties, name);
+        if (!isStyled) return Unstyled(own, theme);
 
         // An explicit a:noFill on the cell is a decision, not silence: it removes a border the
         // style would otherwise have drawn.
@@ -196,6 +198,27 @@ public static class DrawingTableGeometry
         if (atBoundary) return null;
 
         return name is "lnT" or "lnB" ? themed.InsideHorizontal : themed.InsideVertical;
+    }
+
+    /// <summary>
+    /// A cell's edge in a table that has no style: one point of black unless the cell says otherwise.
+    /// </summary>
+    /// <remarks>
+    /// <c>applyLineAttributes</c> (<c>oox/source/drawingml/table/tablecell.cxx</c>:68-101) defaults
+    /// the width to 12700 and the colour to black when the style it was given has no id, which is
+    /// a table that names none and one that names a style nothing defines. An <c>a:noFill</c> edge
+    /// keeps its width and becomes transparent rather than absent, so it still competes with the
+    /// neighbouring cell's edge for the grid line between them, and wins it by the ordinary rule.
+    /// </remarks>
+    private static DrawingTableEdge Unstyled(XElement? own, DrawingTheme? theme)
+    {
+        if (Edge(own, theme) is { } stated) return stated;
+
+        Colour colour = Drawing.Child(own, "noFill") is null ? Colour.Black : Colour.Black.WithAlpha(0);
+        return new DrawingTableEdge(
+            BorderWidth(Emu(own, "w", 12700)),
+            colour,
+            Drawing.Attribute(Drawing.Child(own, "prstDash"), "val"));
     }
 
     /// <summary>One of a cell's two diagonals: its own <c>a:tcPr</c>'s, then the style's.</summary>
@@ -401,4 +424,8 @@ public sealed record DrawingTableCellBox
 /// <param name="Width">How wide it is drawn, already through the conversion LibreOffice applies.</param>
 /// <param name="Colour">Its colour.</param>
 /// <param name="PresetDash">Its <c>a:prstDash/@val</c>, or null for a solid line.</param>
-public readonly record struct DrawingTableEdge(Length Width, Colour Colour, string? PresetDash = null);
+public readonly record struct DrawingTableEdge(Length Width, Colour Colour, string? PresetDash = null)
+{
+    /// <summary>True for an edge that takes part in choosing a grid line's pen and draws nothing.</summary>
+    public bool IsInvisible => Colour.A == 0;
+}
