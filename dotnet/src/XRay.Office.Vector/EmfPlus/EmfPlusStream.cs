@@ -108,15 +108,15 @@ internal sealed class EmfPlusStream
     }
 
     /// <summary>Reads a UTF-16LE string of a stated length in characters.</summary>
+    /// <remarks>
+    /// Data that ends before the stated length gives the characters it does hold, which is what
+    /// the reference draws and names a font by (4ecf0f540b0, 19503a38d85).
+    /// </remarks>
     /// <param name="characters">How many code units to read.</param>
     public string Utf16(int characters)
     {
+        characters = Math.Min(characters, Remaining / 2);
         if (characters <= 0) return string.Empty;
-        if ((long)characters * 2 > Remaining)
-        {
-            Failed = true;
-            return string.Empty;
-        }
 
         Span<char> buffer = characters <= 512 ? stackalloc char[characters] : new char[characters];
         for (int i = 0; i < characters; i++) buffer[i] = (char)U16();
