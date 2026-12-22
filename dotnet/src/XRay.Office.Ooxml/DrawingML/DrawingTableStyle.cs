@@ -61,6 +61,12 @@ public sealed record DrawingTableCellStyle
     /// <summary>Its bottom edge.</summary>
     public DrawingTableEdge? Bottom { get; init; }
 
+    /// <summary>The diagonal from the top left, <c>a:tl2br</c>.</summary>
+    public DrawingTableEdge? Falling { get; init; }
+
+    /// <summary>The diagonal from the bottom left, <c>a:tr2bl</c>.</summary>
+    public DrawingTableEdge? Rising { get; init; }
+
     /// <summary>The edge between this cell and the one below it.</summary>
     public DrawingTableEdge? InsideHorizontal { get; init; }
 
@@ -79,6 +85,7 @@ public sealed record DrawingTableCellStyle
     /// <summary>True when the style said nothing at all about this cell.</summary>
     public bool IsEmpty
         => Fill is null && Left is null && Right is null && Top is null && Bottom is null
+           && Falling is null && Rising is null
            && InsideHorizontal is null && InsideVertical is null
            && TextColour is null && Bold is null && Italic is null;
 }
@@ -292,6 +299,8 @@ public sealed class DrawingTableStyle
             Right = column >= lastColumn ? Edge(borders, "right", theme) ?? into.Right : into.Right,
             Top = row == 0 ? Edge(borders, "top", theme) ?? into.Top : into.Top,
             Bottom = row >= lastRow ? Edge(borders, "bottom", theme) ?? into.Bottom : into.Bottom,
+            Falling = Edge(borders, "tl2br", theme) ?? into.Falling,
+            Rising = Edge(borders, "tr2bl", theme) ?? into.Rising,
             InsideHorizontal = Edge(borders, "insideH", theme) ?? into.InsideHorizontal,
             InsideVertical = Edge(borders, "insideV", theme) ?? into.InsideVertical,
         };
@@ -313,6 +322,8 @@ public sealed class DrawingTableStyle
             Right = Edge(borders, "right", theme) ?? into.Right,
             Top = Edge(borders, "top", theme) ?? into.Top,
             Bottom = Edge(borders, "bottom", theme) ?? into.Bottom,
+            Falling = Edge(borders, "tl2br", theme) ?? into.Falling,
+            Rising = Edge(borders, "tr2bl", theme) ?? into.Rising,
             InsideHorizontal = Edge(borders, "insideH", theme) ?? into.InsideHorizontal,
             InsideVertical = Edge(borders, "insideV", theme) ?? into.InsideVertical,
         };

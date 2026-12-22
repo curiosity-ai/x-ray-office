@@ -144,6 +144,8 @@ public static class DrawingTableGeometry
                     Right = Side(properties, "lnR", themed.Right, position >= lastColumn, themed, theme),
                     Top = Side(properties, "lnT", themed.Top, rowIndex == 0, themed, theme),
                     Bottom = Side(properties, "lnB", themed.Bottom, rowIndex >= lastRow, themed, theme),
+                    Falling = Diagonal(properties, "lnTlToBr", themed.Falling, theme),
+                    Rising = Diagonal(properties, "lnBlToTr", themed.Rising, theme),
                     TextColour = themed.TextColour,
                     Bold = themed.Bold,
                     Italic = themed.Italic,
@@ -194,6 +196,14 @@ public static class DrawingTableGeometry
         if (atBoundary) return null;
 
         return name is "lnT" or "lnB" ? themed.InsideHorizontal : themed.InsideVertical;
+    }
+
+    /// <summary>One of a cell's two diagonals: its own <c>a:tcPr</c>'s, then the style's.</summary>
+    private static DrawingTableEdge? Diagonal(
+        XElement? properties, string name, DrawingTableEdge? themed, DrawingTheme? theme)
+    {
+        XElement? own = Drawing.Child(properties, name);
+        return Drawing.Child(own, "noFill") is not null ? null : Edge(own, theme) ?? themed;
     }
 
     private static Margins MarginsOf(XElement? properties) => new(
@@ -362,6 +372,12 @@ public sealed record DrawingTableCellBox
 
     /// <summary>Its bottom edge.</summary>
     public DrawingTableEdge? Bottom { get; init; }
+
+    /// <summary>The line across it from its top left corner to its bottom right one.</summary>
+    public DrawingTableEdge? Falling { get; init; }
+
+    /// <summary>The line across it from its bottom left corner to its top right one.</summary>
+    public DrawingTableEdge? Rising { get; init; }
 
     /// <summary>
     /// The colour the table style gives its text, or null when the style says nothing.

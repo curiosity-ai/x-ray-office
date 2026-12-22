@@ -835,3 +835,6 @@ two-paragraph root with one reply, and a comment by an author the list does not 
 `slide-group-shadow.pptx` is a hand-written `p:grpSp` whose `p:grpSpPr` states an outer shadow, with one
 shape per rule of who casts it (on an opaque card, half on it, on a translucent one, with a shadow of its
 own, in a nested group), beside a group whose shadow is scaled and a shape in no group.
+
+`slide-table-diagonals.pptx` is a hand-written table with diagonal cell borders: both stated on a cell, one
+from the table style, that one removed with `a:noFill`, and one across a merged row.
