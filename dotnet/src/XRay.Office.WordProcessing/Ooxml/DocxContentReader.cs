@@ -1015,12 +1015,20 @@ public sealed partial class DocxContentReader
             string? id = Word.RelationshipId(imageData);
             yield return new ContentImage
             {
-                AlternativeText = imageData.Attribute("title")?.Value ?? description ?? name,
+                AlternativeText = VmlAlternativeText(imageData)
+                                  ?? imageData.Attribute("title")?.Value ?? description ?? name,
                 MediaType = PartMediaType(id),
                 PartName = PartName(id),
             };
         }
     }
+
+    /// <summary>
+    /// The <c>alt</c> of the VML shape a picture belongs to, which is where Word keeps what the
+    /// user typed as alternative text (LibreOffice f3c00ada692, tdf#165362).
+    /// </summary>
+    private static string? VmlAlternativeText(XElement imageData)
+        => imageData.Parent?.Attribute("alt")?.Value is { Length: > 0 } alt ? alt : null;
 
     private static string? DrawingName(XElement drawing)
     {
