@@ -53,13 +53,25 @@ internal sealed record SheetSparklineStyle
 internal sealed record SheetSparkline(
     SheetSparklineStyle Style, IReadOnlyList<double?> Values, double Minimum, double Maximum)
 {
-    /// <summary>The space left free at each edge, 6 pixels of a 96 dpi screen.</summary>
+    /// <summary>The space a line leaves free at each edge, 6 pixels of a 96 dpi screen.</summary>
     /// <remarks>
     /// The geometry is <c>sc::SparklineRenderer</c>'s (<c>sc/source/ui/inc/SparklineRenderer.hxx</c>),
-    /// taken at the size it has on a screen. Its lengths are device pixels, so on the PDF writer's fine
-    /// device LibreOffice draws the lines and markers as hairlines and Excel does not.
+    /// taken at the size it has on a screen. Its lengths are device pixels, so in a PDF LibreOffice
+    /// draws the markers as dots, and it loses the lines altogether: they are recorded at the page's
+    /// corner, outside the cell they are clipped to. Excel draws both at the sizes the file states.
     /// </remarks>
-    private static readonly Length Border = Length.FromPoints(4.5);
+    private static readonly Length LineBorder = Length.FromPoints(4.5);
+
+    /// <summary>The space columns leave, the same 6 units of the device a page is printed on.</summary>
+    /// <remarks>
+    /// Columns do reach LibreOffice's PDF, and there they fill the cell: 6 hundredths of a millimetre
+    /// are left at each edge of the 24 point row and 100 point column this was measured on.
+    /// </remarks>
+    private static readonly Length ColumnBorder = Length.FromPoints(0.17);
+
+    /// <summary>The height of a column whose value is the bottom of the scale.</summary>
+    /// <remarks>It has none, and LibreOffice outlines every column, which leaves it a hairline.</remarks>
+    private static readonly Length Hairline = Length.FromPoints(0.25);
 
     /// <summary>Half the side of a marker, 2 such pixels.</summary>
     private static readonly Length HalfMarker = Length.FromPoints(1.5);
@@ -74,8 +86,9 @@ internal sealed record SheetSparkline(
     {
         if (Values.Count == 0) return;
 
-        Length across = Length.Min(Border * scale, cell.Width / 4);
-        Length down = Length.Min(Border * scale, cell.Height / 4);
+        Length border = (Style.Kind == SheetSparklineKind.Line ? LineBorder : ColumnBorder) * scale;
+        Length across = Length.Min(border, cell.Width / 4);
+        Length down = Length.Min(border, cell.Height / 4);
         DocRect box = new(
             cell.X + across, cell.Y + down, cell.Width - (across * 2), cell.Height - (down * 2));
         if (box.Width <= Length.Zero || box.Height <= Length.Zero) return;
@@ -171,7 +184,11 @@ internal sealed record SheetSparkline(
             Length end = box.Bottom - (box.Height * Math.Clamp(Share(value), 0, 1));
             Length top = Length.Min(zero, end);
             Length height = Length.Max(zero, end) - top;
-            if (height <= Length.Zero) continue;
+            if (height < Hairline * scale)
+            {
+                height = Hairline * scale;
+                if (value > 0) top = zero - height;
+            }
 
             sink.FillPath(
                 Rectangle(new DocRect(box.X + (slot * at), top, slot * 0.7, height)),
@@ -181,7 +198,12 @@ internal sealed record SheetSparkline(
 
     private void DrawAxis(DocRect box, double scale, IDrawingSink sink)
     {
-        if (Style.Axis is not { } colour || Minimum > 0 || Maximum < 0) return;
+        // Win and loss stand either side of zero, so theirs is always in sight.
+        if (Style.Axis is not { } colour
+            || (Style.Kind != SheetSparklineKind.WinLoss && (Minimum > 0 || Maximum < 0)))
+        {
+            return;
+        }
 
         Length y = box.Bottom - (box.Height * Share(0));
         sink.StrokePath(

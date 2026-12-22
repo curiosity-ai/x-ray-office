@@ -55,6 +55,7 @@ public static class XlsbReader
 
             XlsbSheetReader reader = new(file, diagnostics);
             List<SheetLayout> layouts = [];
+            HashSet<int> withSparklines = [];
 
             // Read once for the whole workbook, exactly as the XML path does: only a chart part
             // ever asks for it, and a chart part is XML in an XLSB too.
@@ -83,6 +84,7 @@ public static class XlsbReader
                 byte[]? part = file.LoadSheet(entry);
 
                 section.Children.Add(reader.ReadSheet(part));
+                if (XlsbSparklines.IsIn(part)) withSparklines.Add(layouts.Count);
                 content.Children.Add(section);
 
                 (SheetPrintSetup setup, SheetGrid grid) = XlsbPrintSetup.Read(part, file.DefaultFont);
@@ -117,6 +119,9 @@ public static class XlsbReader
                 foreach (ContentSection chart in XlsxCharts.Read(file.PackageHandle, entry.PartName))
                     content.Children.Add(chart);
             }
+
+            // Last, because a sparkline may draw the cells of any sheet.
+            XlsbSparklines.Read(file, layouts, withSparklines);
 
             return new XlsbSpreadsheetDocument(
                 format, file, content, [.. file.Diagnostics, .. diagnostics], layouts);

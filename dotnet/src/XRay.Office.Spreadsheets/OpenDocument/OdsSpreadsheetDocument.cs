@@ -118,6 +118,8 @@ public sealed class OdsSpreadsheetDocument : IPaginatedDocument
             index++;
         }
 
+        // Last, because a sparkline may draw the cells of any sheet.
+        OdsSparklines.Read(body, sheets);
         return sheets;
     }
 }

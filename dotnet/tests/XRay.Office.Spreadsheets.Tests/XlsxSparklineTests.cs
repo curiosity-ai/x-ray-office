@@ -11,12 +11,13 @@ public class XlsxSparklineTests
     private static readonly Colour Series = Colour.FromRgb(0x112233);
     private static readonly Colour High = Colour.FromRgb(0xFF0000);
 
-    private static SpreadsheetPages Read(string attributes, string sparklines, string before = "", string row = "")
-        => new SyntheticWorkbook().Sheet(
+    private static SpreadsheetPages Read(
+        string attributes, string sparklines, string before = "", string row = "", string after = "", string names = "")
+        => new SyntheticWorkbook { Names = names }.Sheet(
             "One",
             before + "<sheetData><row r=\"1\" ht=\"30\" customHeight=\"1\">"
             + "<c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>4</v></c><c r=\"C1\"><v>-2</v></c><c r=\"E1\"><v>3</v></c>"
-            + "</row>" + row + "</sheetData>"
+            + "</row>" + row + "</sheetData>" + after
             + "<extLst><ext uri=\"{05C60535-1F16-4fd2-B633-F4F36F0B64E0}\">"
             + "<x14:sparklineGroups xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" "
             + "xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\">"
@@ -107,5 +108,74 @@ public class XlsxSparklineTests
                 + One("One!A1:C3", "I1") + One("Missing!A1:C1", "J1")).Sheets[0];
 
         sheet.Sparklines.Keys.ShouldBe([(0, 7)]);
+    }
+
+    [Fact]
+    public void ColumnsFillTheCell()
+    {
+        // LibreOffice 26.8.4.1 leaves 0.17 points at each edge, in a PDF.
+        List<DrawnFill> columns = Fills(Read("type=\"column\"", One("One!A1:C1", "F1")).Drawn(), Series);
+
+        (columns[2].Bounds.Bottom - columns[1].Bounds.Y).Points.ShouldBe(30 - 0.34, 0.1);
+    }
+
+    [Fact]
+    public void AColumnAtTheBottomOfTheScaleIsAHairline()
+    {
+        List<DrawnFill> columns = Fills(Read("type=\"column\"", One("One!A1:B1", "F1")).Drawn(), Series);
+
+        columns.Count.ShouldBe(2);
+        columns[0].Bounds.Height.Points.ShouldBe(0.25, 0.01);
+        columns[0].Bounds.Bottom.Points.ShouldBe(columns[1].Bounds.Bottom.Points, 0.01);
+    }
+
+    [Theory]
+    [InlineData("stacked", 1)]
+    [InlineData("column", 0)]
+    public void WinsAloneStillStandOnTheAxis(string type, int axes)
+        => Read($"type=\"{type}\" displayXAxis=\"1\"", One("One!A1:B1", "F1")).Drawn()
+            .StrokedPaths.Count.ShouldBe(axes);
+
+    [Theory]
+    [InlineData("Rng")]
+    [InlineData("[0]!Rng")]
+    [InlineData("One!Own")]
+    [InlineData("One!$A$1:$C$1 One!$E$1")]
+    public void ARangeMayBeANameOrTheFirstOfSeveral(string range)
+    {
+        SheetLayout sheet = Read("", One(range, "F1"), names:
+            "<definedName name=\"Rng\">One!$A$1:$C$1</definedName>"
+            + "<definedName name=\"Own\" localSheetId=\"0\">One!$A$1:$C$1</definedName>").Sheets[0];
+
+        sheet.Sparklines[(0, 5)].Values.ShouldBe([1, 4, -2]);
+    }
+
+    [Theory]
+    [InlineData("Loop")]
+    [InlineData("Formula")]
+    [InlineData("Missing!Rng")]
+    [InlineData("")]
+    [InlineData("!")]
+    [InlineData("'")]
+    public void ANameThatIsNoAreaDrawsNothing(string range)
+        => Read("", One(range, "F1"), names:
+            "<definedName name=\"Loop\">Loop</definedName><definedName name=\"Rng\">One!$A$1:$C$1</definedName>"
+            + "<definedName name=\"Formula\">OFFSET(One!$A$1,0,0,1,3)</definedName>")
+            .Sheets[0].Sparklines.ShouldBeEmpty();
+
+    [Fact]
+    public void AMergedBlockGoesOnOverThePageBreak()
+    {
+        SpreadsheetPages pages = Read(
+            "", One("One!A1:C1", "F1"),
+            after: "<mergeCells count=\"1\"><mergeCell ref=\"F1:F2\"/></mergeCells>"
+                + "<rowBreaks count=\"1\" manualBreakCount=\"1\"><brk id=\"1\" max=\"16383\" man=\"1\"/></rowBreaks>",
+            row: "<row r=\"2\" ht=\"30\" customHeight=\"1\"><c r=\"A2\"><v>1</v></c></row>");
+
+        pages.Count.ShouldBe(2);
+        DrawnStroke first = pages.Drawn(0).StrokedPaths.ShouldHaveSingleItem();
+        DrawnStroke second = pages.Drawn(1).StrokedPaths.ShouldHaveSingleItem();
+        second.Bounds.Height.ShouldBe(first.Bounds.Height);
+        (first.Bounds.Y - second.Bounds.Y).Points.ShouldBe(30, 0.05);
     }
 }

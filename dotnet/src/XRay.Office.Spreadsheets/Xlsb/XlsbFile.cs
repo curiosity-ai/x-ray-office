@@ -83,6 +83,9 @@ internal sealed class XlsbFile : IDisposable
     /// <summary>The workbook's <c>theme</c> root, for an <c>a:schemeClr</c> inside a chart.</summary>
     public XElement? ThemeRoot { get; }
 
+    /// <summary>What a formula's references to other sheets and to names stand for.</summary>
+    public XlsbReferences References { get; } = new();
+
     /// <summary>Which epoch this workbook counts date serials from.</summary>
     public SpreadsheetDateSystem DateSystem { get; }
 
@@ -163,6 +166,7 @@ internal sealed class XlsbFile : IDisposable
 
         foreach (Biff12Record record in Biff12Stream.Records(workbook))
         {
+            References.Add(record);
             switch (record.Id)
             {
                 case Biff12.WorkbookPr:
