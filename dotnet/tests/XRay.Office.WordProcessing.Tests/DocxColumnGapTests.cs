@@ -67,6 +67,28 @@ public sealed class DocxColumnGapTests
         Paginate(space: 0).ColumnGap.ShouldBe(Length.Zero);
     }
 
+    /// <summary>
+    /// Widths stated column by column are used unless <c>w:equalWidth</c> is on or some are missing, whatever
+    /// the schema's default for it. 26.8.4.1 starts the second column at the same place for each.
+    /// </summary>
+    [Theory]
+    [InlineData("w:equalWidth=\"0\"", true, true)]
+    [InlineData("", true, true)]
+    [InlineData("w:equalWidth=\"1\"", true, false)]
+    [InlineData("w:equalWidth=\"0\"", false, false)]
+    public void StatedWidthsAreUsed(string equalWidth, bool both, bool uneven)
+    {
+        LaidOutPage page = MiniDocx.Layout("<w:p/>", sectionProperties: $"""
+            <w:pgSz w:w="12240" w:h="15840"/>
+            <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720"/>
+            <w:cols w:num="2" w:space="720" {equalWidth}>
+            <w:col w:w="2000" w:space="500"/>{(both ? "<w:col w:w=\"6860\"/>" : "")}</w:cols>
+            """).Pages[0];
+
+        page.ColumnArea(1).X.ShouldBe(Length.FromTwips(1440 + (uneven ? 2500 : 5040)));
+        page.ColumnArea(0).Width.ShouldBe(Length.FromTwips(uneven ? 2000 : 4320));
+    }
+
     private static LaidOutPage Paginate(int? space)
     {
         MemoryStream package = BuildPackage(space);
