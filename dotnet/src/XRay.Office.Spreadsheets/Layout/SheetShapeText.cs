@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
 
@@ -247,6 +248,9 @@ public sealed record SheetShapeText
     /// shorter side at the maximum.
     /// </remarks>
     public IReadOnlyDictionary<string, double>? Adjustments { get; init; }
+
+    /// <summary>The <c>a:custGeom</c> whose text rectangle is used instead, or null.</summary>
+    public XElement? CustomGeometry { get; init; }
 
     /// <summary>True when there is nothing to draw.</summary>
     public bool IsEmpty

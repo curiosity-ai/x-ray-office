@@ -20,10 +20,12 @@ namespace XRay.Office.Spreadsheets.MsBinary;
 /// <c>FF_*</c> codes SpreadsheetML's <c>&lt;family val="N"/&gt;</c> uses, and LibreOffice reads
 /// both into one field (<c>sc/source/filter/oox/stylesbuffer.cxx:672</c>).
 /// </param>
+/// <param name="Escapement">Superscript, subscript or neither.</param>
 internal readonly record struct BiffFont(
     string Name, Length Height, int Weight, bool IsItalic, int ColourIndex,
     SheetUnderline Underline = SheetUnderline.None, bool IsStruckThrough = false,
-    FontFamilyClass DeclaredClass = FontFamilyClass.Unknown);
+    FontFamilyClass DeclaredClass = FontFamilyClass.Unknown,
+    SheetEscapement Escapement = SheetEscapement.None);
 
 /// <summary>A cell format's alignment half, as an <c>XF</c> record states it.</summary>
 internal readonly record struct BiffAlignment(
@@ -33,7 +35,8 @@ internal readonly record struct BiffAlignment(
     bool Shrinks,
     int IndentLevels,
     int Rotation,
-    bool Stacked);
+    bool Stacked,
+    bool Spans = false);
 
 /// <summary>
 /// Turns BIFF's <c>FONT</c> and <c>XF</c> records into the formats a cell is drawn in.
@@ -199,12 +202,14 @@ internal sealed class XlsCellFormats
             IsItalic = font.IsItalic,
             Underline = font.Underline,
             IsStruckThrough = font.IsStruckThrough,
+            Escapement = font.Escapement,
             Colour = ColourAt(font.ColourIndex),
 
             // BIFF is the format where a stated colour beats a hyperlink field's, and 0x7FFF is
             // the only index that means automatic — index 64 is a hard black.
             ColourIsHard = font.ColourIndex != AutomaticColour,
             Horizontal = alignment.Horizontal,
+            SpansEmptyCells = alignment.Spans,
             Vertical = alignment.Vertical,
             Wraps = alignment.Wraps,
             ShrinksToFit = alignment.Shrinks,
@@ -253,6 +258,7 @@ internal sealed class XlsCellFormats
             IsItalic = font.IsItalic,
             Underline = font.Underline,
             IsStruckThrough = font.IsStruckThrough,
+            Escapement = font.Escapement,
             Colour = ColourAt(font.ColourIndex),
             ColourIsHard = font.ColourIndex != AutomaticColour,
         };
@@ -357,7 +363,8 @@ internal sealed class XlsCellFormats
             false,
             0,
             RotationFromOrientation(orientation),
-            orientation == 1);
+            orientation == 1,
+            Spans(alignment));
     }
 
     /// <summary>The alignment fields of a BIFF8 <c>XF</c>.</summary>
@@ -374,8 +381,12 @@ internal sealed class XlsCellFormats
             (misc & 0x0010) != 0,
             misc & 0x000F,
             Rotation(rotation),
-            rotation == StackedRotation);
+            rotation == StackedRotation,
+            Spans(alignment));
     }
+
+    /// <summary>Whether the alignment is "fill" or "centre across selection", which take empty neighbours in.</summary>
+    private static bool Spans(ushort alignment) => (alignment & 0x07) is 4 or 6;
 
     /// <summary>BIFF8's rotation byte: 0–90 anticlockwise, 91–180 clockwise, 255 stacked.</summary>
     private const int StackedRotation = 255;

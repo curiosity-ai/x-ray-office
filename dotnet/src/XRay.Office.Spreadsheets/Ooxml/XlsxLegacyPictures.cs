@@ -64,7 +64,7 @@ namespace XRay.Office.Spreadsheets.Ooxml;
 /// </remarks>
 internal static class XlsxLegacyPictures
 {
-    private const string RelationshipNamespace =
+    internal const string RelationshipNamespace =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
     /// <summary>Reads the pictures on one sheet's legacy VML drawing.</summary>

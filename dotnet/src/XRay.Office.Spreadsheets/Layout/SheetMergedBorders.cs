@@ -1,13 +1,11 @@
-using XRay.Office.Spreadsheets.Layout;
-
-namespace XRay.Office.Spreadsheets.MsBinary;
+namespace XRay.Office.Spreadsheets.Layout;
 
 /// <summary>
 /// Moves a merged range's outer right and bottom borders onto the cell that states them.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A BIFF writer states a border on <em>every</em> cell of a merged range, so the origin cell's
+/// An Excel workbook states a border on <em>every</em> cell of a merged range, so the origin cell's
 /// own right border is the range's first <em>interior</em> line and its own bottom border is the
 /// line under its first row. Once the range is drawn from its origin — which is what Calc does,
 /// see <see cref="SheetMerges"/> — those two edges would be the wrong ones.
@@ -21,13 +19,12 @@ namespace XRay.Office.Spreadsheets.MsBinary;
 /// no such move because the origin already sits on them.
 /// </para>
 /// <para>
-/// Deliberately in the BIFF reader and nowhere else. SpreadsheetML and ODF are read by importers
-/// that do no equivalent — <c>ScXMLTableRowCellContext</c> and the OOXML
-/// <c>SheetDataBuffer</c> apply the merge without touching a border — so applying it to all three
-/// would be reproducing an Excel-specific repair on formats that do not need it.
+/// The two Excel importers do it, <c>SheetDataBuffer::applyCellMerging</c> being the other
+/// (<c>sc/source/filter/oox/sheetdatabuffer.cxx:799-817</c>). <c>ScXMLTableRowCellContext</c> merges
+/// without touching a border, so an ODF sheet must not come through here.
 /// </para>
 /// </remarks>
-internal static class XlsMergedBorders
+internal static class SheetMergedBorders
 {
     /// <summary>Applies the transfer to every merged range on one sheet.</summary>
     /// <remarks>

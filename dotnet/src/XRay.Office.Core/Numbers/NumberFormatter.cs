@@ -181,8 +181,17 @@ public static class NumberFormatter
                 return RenderNumber(section, value, suppressSign);
 
             default:
-                // A text-only subformat applied to a number shows its literals; that is what a
-                // format such as "TRUE";"TRUE";"FALSE" relies on.
+                // `@` is where a string goes, and a number under it is shown as `General` shows it:
+                // a cell formatted as Text that holds a number still displays the number.
+                // `SvNumberformat::GetOutputString` hands a `TEXT` format's number to
+                // `ImpGetOutputStandard` (`svl/source/numbers/zformat.cxx`:2526), literals and all.
+                foreach (FormatToken token in section.Tokens)
+                {
+                    if (token.Kind is FormatTokenKind.TextPlaceholder) return General(value);
+                }
+
+                // A subformat of nothing but literals shows them; that is what a format such as
+                // "TRUE";"TRUE";"FALSE" relies on.
                 return RenderLiteralsOnly(section);
         }
     }

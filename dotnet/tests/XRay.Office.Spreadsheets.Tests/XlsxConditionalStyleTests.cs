@@ -172,12 +172,42 @@ public sealed class XlsxConditionalStyleTests
     {
         // The floor the evaluator keeps: a function outside its vocabulary parses and answers
         // nothing rather than guessing, so the rule paints nothing rather than painting a cell
-        // the reference leaves alone. `ISERROR` is the one the corpus states that this declines,
-        // and it declines it because `ValueOf` stores an error cell as blank — so a reader that
-        // answered it would answer it wrongly.
-        (_, SheetCellFormats formats) = Read(Rule("S1:S1048576", "ISERROR(H2)", 0));
+        // the reference leaves alone. Not even `ISERROR` around it may fire: not knowing is not
+        // an error.
+        (_, SheetCellFormats formats) = Read(
+            Rule("S1:S1048576", "VLOOKUP(H2,1,1)", 0) + Rule("S1:S1048576", "ISERROR(VLOOKUP(H2,1,1))", 0));
 
         formats.At(0, 18).Colour.ShouldBe(Colour.Black);
+    }
+
+    [Theory]
+    [InlineData("ISERROR(S1/0)", true)]
+    [InlineData("ISERROR(S1)", false)]
+    [InlineData("ISERROR(H2*2)", true)]
+    [InlineData("S1/0&gt;0", false)]
+    [InlineData("IFERROR(S1/0,1)", true)]
+    [InlineData("NOT(ISERROR(SEARCH(\"X\",H2)))", true)]
+    [InlineData("ISERROR(FIND(\"X\",H2))", true)]
+    [InlineData("LEN(TRIM(H1))=0", true)]
+    [InlineData("MID(H2,1,1)=\"x\"", true)]
+    [InlineData("EOMONTH(DATE(2024,1,31),1)=DATE(2024,2,29)", true)]
+    [InlineData("WEEKDAY(DATE(2024,1,1),2)=1", true)]
+    public void AnErrorIsAValueThatOnlyItsOwnFunctionsSee(string formula, bool painted)
+    {
+        (_, SheetCellFormats formats) = Read(Rule("S1:S1", formula, 0));
+
+        formats.At(0, 18).Colour.ToString().ShouldBe(painted ? "#00B050" : "#000000");
+    }
+
+    [Fact]
+    public void ACellIsRuleTakesAnExpressionForItsOperand()
+    {
+        // S1:S3 hold 1, 2 and 3. A literal and a reference were the only operands read, so a rule
+        // such as `greaterThan TODAY()+30` painted nothing.
+        (_, SheetCellFormats formats) = Read(CellIs("S1:S3", "greaterThan", "LEN(\"ab\")", 1));
+
+        formats.At(1, 18).Colour.ShouldBe(Colour.Black);
+        formats.At(2, 18).Colour.ToString().ShouldBe("#FF0000");
     }
 
     [Fact]

@@ -272,6 +272,7 @@ internal static class XlsxCellFormats
             Colour = Resolve(font.Colour, palette) ?? defaultFont.Colour,
             Underline = font.Underline ?? defaultFont.Underline,
             IsStruckThrough = font.StruckThrough ?? defaultFont.IsStruckThrough,
+            Escapement = font.Escapement ?? defaultFont.Escapement,
         };
     }
 
@@ -307,12 +308,14 @@ internal static class XlsxCellFormats
         bool Shrinks,
         int Indent,
         int Rotation,
-        bool Stacked);
+        bool Stacked,
+        bool Spans = false);
 
     private readonly record struct Font(
         string? Family, Length Size, int Weight, bool Italic, Colour Colour, bool HasColour,
         SheetUnderline Underline, bool Strike,
-        FontFamilyClass DeclaredClass = FontFamilyClass.Unknown);
+        FontFamilyClass DeclaredClass = FontFamilyClass.Unknown,
+        SheetEscapement Escapement = SheetEscapement.None);
 
     private static Record ReadRecord(XElement xf)
     {
@@ -348,7 +351,8 @@ internal static class XlsxCellFormats
             Xlsx.Flag(alignment, "shrinkToFit"),
             Xlsx.Integer(alignment, "indent") ?? 0,
             rotation,
-            rotation == 255);
+            rotation == 255,
+            Xlsx.Attribute(alignment, "horizontal") is "centerContinuous" or "fill");
     }
 
     private static SheetHorizontalAlignment Horizontal(string? value) => value switch
@@ -423,7 +427,8 @@ internal static class XlsxCellFormats
             stated,
             UnderlineOf(Xlsx.Child(font, "u")),
             Toggle(Xlsx.Child(font, "strike")),
-            DeclaredClassOf(font));
+            DeclaredClassOf(font),
+            EscapementOf(Xlsx.Child(font, "vertAlign")));
     }
 
     /// <summary>
@@ -441,6 +446,16 @@ internal static class XlsxCellFormats
            && int.TryParse(stated, NumberStyles.Integer, CultureInfo.InvariantCulture, out int code)
             ? SheetDeclaredFonts.FromWindowsCode(code)
             : FontFamilyClass.Unknown;
+
+    /// <summary>What a <c>vertAlign</c> element states.</summary>
+    internal static SheetEscapement EscapementOf(XElement? element) => element is null
+        ? SheetEscapement.None
+        : Xlsx.Attribute(element, "val") switch
+        {
+            "superscript" => SheetEscapement.Superscript,
+            "subscript" => SheetEscapement.Subscript,
+            _ => SheetEscapement.None,
+        };
 
     /// <summary>
     /// The line under a font, whose <c>val</c> is optional and whose default is not "none".
@@ -539,8 +554,10 @@ internal static class XlsxCellFormats
             IsItalic = font.Italic,
             Underline = font.Underline,
             IsStruckThrough = font.Strike,
+            Escapement = font.Escapement,
             Colour = font.HasColour ? font.Colour : Colour.Black,
             Horizontal = alignment.Horizontal,
+            SpansEmptyCells = alignment.Spans,
             Vertical = alignment.Vertical,
             Wraps = alignment.Wraps,
             ShrinksToFit = alignment.Shrinks,

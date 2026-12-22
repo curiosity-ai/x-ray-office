@@ -105,6 +105,7 @@ internal static class SheetEmptyPages
             {
                 if (!SheetTextLayout.IsAvailable(sheet.CellAt(row, column))) return false;
                 if (sheet.IsMerged(row, column)) return false;
+                if (sheet.Sparklines.ContainsKey((row, column))) return false;
 
                 // A border keeps the page and a background does not, which reads as an oversight
                 // and is not one: Calc asks for `HasAttrFlags::Lines`, and that flag tests the
@@ -113,7 +114,7 @@ internal static class SheetEmptyPages
                 // banded or shaded region — measured on grants-2005.xls, whose shading reaches
                 // far past its cells: 1170 pages of which 949 were blank, against 220.
                 if (!sheet.Formatting.IsEmpty
-                    && !sheet.Formatting.At(row, column).Borders.IsNone)
+                    && !sheet.Formatting.StatedAt(row, column).Borders.IsNone)
                 {
                     return false;
                 }

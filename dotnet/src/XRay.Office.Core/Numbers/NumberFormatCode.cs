@@ -54,6 +54,21 @@ public sealed class NumberFormatCode
     /// </remarks>
     public bool IsDateTime => Sections.Count > 0 && Sections[0].Kind == NumberFormatKind.DateTime;
 
+    /// <summary>
+    /// Whether this is the <em>Text</em> format: a code that says where a string goes. One of nothing
+    /// but literals is not.
+    /// </summary>
+    public bool IsText
+    {
+        get
+        {
+            foreach (FormatToken token in Sections[0].Tokens)
+                if (token.Kind is FormatTokenKind.TextPlaceholder) return Sections[0].Kind is NumberFormatKind.Text;
+
+            return false;
+        }
+    }
+
     /// <summary>True when the format shows a time but no date part.</summary>
     public bool IsTimeOnly
         => IsDateTime && !Sections[0].HasDatePart && Sections[0].HasTimePart;

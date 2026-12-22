@@ -31,6 +31,8 @@ public sealed class SheetCellFormats
     private readonly int _sheet;
     private readonly Dictionary<(int Row, int Column), SheetConditionalText> _conditional;
     private readonly Dictionary<(int Row, int Column), SheetPivotStyle> _pivot;
+    private readonly IReadOnlyList<SheetTableStyle> _tables;
+    private readonly SheetCellFormat _normal;
 
     private SheetCellFormats(
         List<SheetCellFormat> pool,
@@ -41,8 +43,12 @@ public sealed class SheetCellFormats
         int sheet,
         int lastAllocatedColumn,
         Dictionary<(int, int), SheetConditionalText>? conditional = null,
-        Dictionary<(int, int), SheetPivotStyle>? pivot = null)
+        Dictionary<(int, int), SheetPivotStyle>? pivot = null,
+        IReadOnlyList<SheetTableStyle>? tables = null,
+        SheetCellFormat? normal = null)
     {
+        _tables = tables ?? [];
+        _normal = normal ?? SheetCellFormat.Default;
         _pool = pool;
         _cells = cells;
         _blocks = blocks;
@@ -85,7 +91,7 @@ public sealed class SheetCellFormats
             ? this
             : new SheetCellFormats(
                 _pool, _cells, _blocks, _rows, _columns, _sheet, LastAllocatedColumn, conditional,
-                _pivot);
+                _pivot, _tables, _normal);
     }
 
     /// <summary>
@@ -108,8 +114,20 @@ public sealed class SheetCellFormats
             ? this
             : new SheetCellFormats(
                 _pool, _cells, _blocks, _rows, _columns, _sheet, LastAllocatedColumn, _conditional,
-                pivot);
+                pivot, _tables, _normal);
     }
+
+    /// <summary>The same formats with the sheet's tables' styles under them.</summary>
+    /// <param name="tables">The styled tables.</param>
+    /// <param name="normal">
+    /// The workbook's <c>Normal</c> style: what a cell has in common with it, a table may change.
+    /// </param>
+    internal SheetCellFormats WithTables(IReadOnlyList<SheetTableStyle> tables, SheetCellFormat normal)
+        => tables.Count == 0
+            ? this
+            : new SheetCellFormats(
+                _pool, _cells, _blocks, _rows, _columns, _sheet, LastAllocatedColumn, _conditional,
+                _pivot, tables, normal);
 
     /// <summary>
     /// The last column the sheet <em>materialises</em>, or -1 when it materialises none.
@@ -187,9 +205,28 @@ public sealed class SheetCellFormats
     /// <summary>The format a cell is drawn in.</summary>
     /// <param name="row">The zero-based row.</param>
     /// <param name="column">The zero-based column.</param>
-    public SheetCellFormat At(int row, int column)
+    public SheetCellFormat At(int row, int column) => Resolved(row, column, styled: true);
+
+    /// <summary>What a cell's height is measured in, which a table's style has no part in.</summary>
+    /// <remarks>
+    /// <c>ScColumn::GetNeededSize</c> asks for the cell's pattern and its conditional format and
+    /// never for the table's.
+    /// </remarks>
+    internal SheetCellFormat MeasuredAt(int row, int column) => Resolved(row, column, styled: false);
+
+    private SheetCellFormat Resolved(int row, int column, bool styled)
     {
         SheetCellFormat stated = Stated(row, column);
+
+        if (styled)
+        {
+            foreach (SheetTableStyle table in _tables)
+            {
+                if (!table.Contains(row, column)) continue;
+                stated = table.Under(stated, _normal, row, column);
+                break;
+            }
+        }
 
         // The generated style first: a pivot's output is what the cell resolves to before any
         // rule is evaluated over it, and a conditional format wins over both.

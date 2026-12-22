@@ -132,7 +132,7 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
             bool paintsPartInk = false;
             foreach (SheetDrawingPart part in drawing.Parts)
             {
-                if (part.HasInk) { paintsPartInk = true; break; }
+                if (part.HasInk || part.Text is not null) { paintsPartInk = true; break; }
             }
 
             if (drawing.Image is null && drawing.Vector is null && drawing.Chart is null
@@ -148,7 +148,11 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
             // the rectangle is reflected in `y = x` before anything is drawn in it. See
             // `SheetDrawing.QuarterTurnedAnchor`.
             DocRect box = drawing.QuarterTurnedAnchor ? Reflected(placed) : placed;
-            if (box.Width <= Length.Zero || box.Height <= Length.Zero) continue;
+            if ((box.Width <= Length.Zero || box.Height <= Length.Zero)
+                && drawing.Stroke is null && !drawing.Parts.Any(part => part.Stroke is not null))
+            {
+                continue;
+            }
             if (!ReachesTheBlock(box, block)) continue;
 
             bool cut = LeavesTheBlock(box, block);
@@ -217,16 +221,19 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
         SheetShapeInk.Draw(
             sink, box, drawing.Fill, drawing.Gradient, drawing.Texture, drawing.Stroke,
             drawing.StrokeWidth, drawing.Preset, drawing.Adjustments,
-            drawing.FlipHorizontal, drawing.FlipVertical, scale);
+            drawing.FlipHorizontal, drawing.FlipVertical, scale,
+            drawing.CustomGeometry, drawing.HeadEnd, drawing.TailEnd, drawing.Dash);
 
         // The vector before the raster, since a shape carrying both means the DrawingML `svgBlip`
         // case where the raster is the fallback. `VectorImage.Draw` maps the picture's own frame
         // onto the box and clips to it — the same stretch `DrawImage` gives a raster, and not the
         // extent of the picture's ink, which would put a logo with margins outside its anchor.
         if (drawing.Vector is { } vector && !vector.Value.IsEmpty)
-            DrawPicture(sink, box, drawing.Crop, vector, null, drawing.Opacity);
+            DrawPicture(
+                sink, box, drawing.Crop, vector, null, drawing.Opacity, drawing.FlipHorizontal, drawing.FlipVertical);
         else if (drawing.Image is { } image)
-            DrawPicture(sink, box, drawing.Crop, null, image, drawing.Opacity);
+            DrawPicture(
+                sink, box, drawing.Crop, null, image, drawing.Opacity, drawing.FlipHorizontal, drawing.FlipVertical);
         else if (drawing.Chart is { } chart) SheetChart.Draw(sink, chart, box, scale);
     }
 
@@ -236,7 +243,8 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
         bool picture = drawing.Image is not null || drawing.Vector is not null;
         bool filled = drawing.Fill is not null || drawing.Gradient is not null || drawing.Texture is not null || picture;
         GraphicsPath outline = SheetShapeInk.Outline(
-            box, picture ? null : drawing.Preset, drawing.Adjustments, drawing.FlipHorizontal, drawing.FlipVertical);
+            box, picture ? null : drawing.Preset, drawing.Adjustments, drawing.FlipHorizontal, drawing.FlipVertical,
+            picture ? null : drawing.CustomGeometry);
         bool solid = drawing.Fill is not null && drawing.Gradient is null && drawing.Texture is null
                      && drawing.Stroke is null && !picture;
 
@@ -275,7 +283,7 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
     {
         foreach (SheetDrawingPart part in parts)
         {
-            if (!part.HasPicture && !part.HasInk) continue;
+            if (!part.HasPicture && !part.HasInk && part.Text is null) continue;
 
             DocRect where = new(
                 box.X + Length.FromEmu((long)Math.Round(box.Width.Emu * part.X)),
@@ -283,7 +291,7 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
                 Length.FromEmu((long)Math.Round(box.Width.Emu * part.Width)),
                 Length.FromEmu((long)Math.Round(box.Height.Emu * part.Height)));
 
-            if (where.Width <= Length.Zero || where.Height <= Length.Zero) continue;
+            if ((where.Width <= Length.Zero || where.Height <= Length.Zero) && part.Stroke is null) continue;
 
             AffineTransform? turn = Turn(where, part.Degrees);
             if (turn is { } transform)
@@ -299,10 +307,17 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
                 SheetShapeInk.Draw(
                     sink, where, part.Fill, part.Gradient, null, part.Stroke, part.StrokeWidth,
                     part.Preset, part.Adjustments,
-                    part.FlipHorizontal, part.FlipVertical, scale);
+                    part.FlipHorizontal, part.FlipVertical, scale,
+                    part.CustomGeometry, part.HeadEnd, part.TailEnd, part.Dash);
 
                 if (part.HasPicture)
-                    DrawPicture(sink, where, part.Crop, part.Vector, part.Image, part.Opacity);
+                {
+                    DrawPicture(
+                        sink, where, part.Crop, part.Vector, part.Image, part.Opacity,
+                        part.FlipHorizontal, part.FlipVertical);
+                }
+
+                if (part.Text is { } text) SheetShapePainter.Draw(sink, text, where, scale);
             }
             finally
             {
@@ -372,8 +387,30 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
         PictureCropFractions crop,
         Lazy<VectorImage>? vector,
         RasterImage? image,
-        double opacity)
+        double opacity,
+        bool flipHorizontal,
+        bool flipVertical)
     {
+        if (flipHorizontal || flipVertical)
+        {
+            // The box stays where it is and what is in it is mirrored about its middle.
+            sink.Save();
+            try
+            {
+                sink.Transform(new AffineTransform(
+                    flipHorizontal ? -1 : 1, 0, 0, flipVertical ? -1 : 1,
+                    flipHorizontal ? (2.0 * box.X.Emu) + box.Width.Emu : 0,
+                    flipVertical ? (2.0 * box.Y.Emu) + box.Height.Emu : 0));
+                DrawPicture(sink, box, crop, vector, image, opacity, false, false);
+            }
+            finally
+            {
+                sink.Restore();
+            }
+
+            return;
+        }
+
         DocRect destination = crop.Apply(box);
 
         if (destination == box)
@@ -403,7 +440,7 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
     /// only when there is something to fade — an unconditional one would put a form XObject round
     /// every metafile in the corpus.
     /// </remarks>
-    private static void PaintPicture(
+    internal static void PaintPicture(
         IDrawingSink sink, DocRect where, Lazy<VectorImage>? vector, RasterImage? image,
         double opacity)
     {

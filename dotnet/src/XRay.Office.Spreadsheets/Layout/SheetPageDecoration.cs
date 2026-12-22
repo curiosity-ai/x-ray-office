@@ -655,6 +655,71 @@ internal sealed class SheetPageDecoration(SheetLayout sheet, SheetPagePlacement 
     }
 
     /// <summary>
+    /// Draws the pictures of the page's header and footer, which belong under everything else.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Excel's <c>&amp;G</c>. The picture hangs from the line the code stands on, runs down over the
+    /// body whatever the band's height, and is printed behind the cells, which is how a watermark
+    /// is made; a footer's stands on the footer margin and runs up. It keeps its stated size at a
+    /// print scale of 100 % and is scaled with the page.
+    /// </para>
+    /// <para>
+    /// LibreOffice drops the code, so this follows the file and not the reference. The band's height
+    /// is measured without the picture in both.
+    /// </para>
+    /// </remarks>
+    /// <param name="context">What the fields resolve to on this page.</param>
+    /// <param name="sink">Receives the drawing commands.</param>
+    public void DrawHeaderAndFooterPictures(SheetHeaderContext context, IDrawingSink sink)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(sink);
+
+        SheetPrintSetup setup = sheet.Setup;
+        bool first = setup.DifferentFirstPage && context.IsFirstPageOfSheet;
+        Band(first ? setup.FirstHeader : setup.Header, false);
+        Band(first ? setup.FirstFooter : setup.Footer, true);
+
+        void Band(SheetHeaderFooter? band, bool footer)
+        {
+            if (band is null) return;
+
+            Place(band.Left, 0, footer);
+            Place(band.Centre, 0.5, footer);
+            Place(band.Right, 1, footer);
+        }
+
+        void Place(SheetHeaderPart part, double across, bool footer)
+        {
+            if (part.Picture is not { } picture || part.PictureLine is not { } line) return;
+
+            Length width = picture.Width * _scale;
+            Length height = picture.Height * _scale;
+            Length left = setup.LeftMargin
+                + (footer ? setup.FooterLeftMargin : setup.HeaderLeftMargin);
+            Length right = setup.PageSize.Width - setup.RightMargin
+                - (footer ? setup.FooterRightMargin : setup.HeaderRightMargin);
+
+            Length top = setup.PageSize.Height - setup.BottomMargin - height;
+            if (!footer)
+            {
+                top = setup.TopMargin;
+                foreach (IReadOnlyList<SheetHeaderPiece> above in part.Lines(context).Take(line))
+                {
+                    top += SheetBandHeight.LineHeight(
+                        above, _scale, setup.BandFont ?? SheetDefaultFont.Calc);
+                }
+            }
+
+            SheetPageGraphics.PaintPicture(
+                sink,
+                new DocRect(left + ((right - left - width) * across), top, width, height),
+                picture.Vector, picture.Image, 1);
+        }
+    }
+
+    /// <summary>
     /// Draws the header and the footer: three pieces of text in one band each.
     /// </summary>
     /// <remarks>
@@ -972,7 +1037,7 @@ internal sealed class SheetPageDecoration(SheetLayout sheet, SheetPagePlacement 
             // Everything the area would draw, laid out but not yet emitted, together with the
             // rectangle its ink occupies. `DrawText_ToPosition` asks that question of the area as
             // a whole, so it has to be answered before a single run is written.
-            List<(BandRun Run, DocPoint Origin)> placed = [];
+            List<(BandRun Run, DocPoint Origin, Colour Ink)> placed = [];
             Length inkLeft = Length.Zero;
             Length inkRight = Length.Zero;
             Length inkTop = Length.Zero;
@@ -989,7 +1054,7 @@ internal sealed class SheetPageDecoration(SheetLayout sheet, SheetPagePlacement 
                 }
 
                 Length width = Length.Zero;
-                List<(BandRun Run, Length Size, SheetBandFace Face)> runs = [];
+                List<(BandRun Run, Length Size, SheetBandFace Face, Colour Ink)> runs = [];
                 foreach (SheetHeaderPiece piece in line)
                 {
                     Length size = SheetBandHeight.SizeOf(piece, zoom, bandFont);
@@ -1000,14 +1065,14 @@ internal sealed class SheetPageDecoration(SheetLayout sheet, SheetPagePlacement 
                         continue;
                     }
 
-                    runs.Add((run, size, face));
+                    runs.Add((run, size, face, piece.Colour ?? Colour.Black));
                     width += run.Width;
                 }
 
                 if (runs.Count > 0)
                 {
                     Length ascent = Length.Zero;
-                    foreach ((_, Length size, SheetBandFace face) in runs)
+                    foreach ((_, Length size, SheetBandFace face, _) in runs)
                     {
                         ascent = Length.Max(
                             ascent,
@@ -1015,10 +1080,10 @@ internal sealed class SheetPageDecoration(SheetLayout sheet, SheetPagePlacement 
                     }
 
                     Length x = position(width);
-                    foreach ((BandRun run, Length size, SheetBandFace face) in runs)
+                    foreach ((BandRun run, Length size, SheetBandFace face, Colour ink) in runs)
                     {
                         Length baseline = pen + ascent;
-                        placed.Add((run, new DocPoint(x, baseline)));
+                        placed.Add((run, new DocPoint(x, baseline), ink));
 
                         Length runTop = baseline
                                         - SheetBandText.CapHeightAt(
@@ -1098,8 +1163,8 @@ internal sealed class SheetPageDecoration(SheetLayout sheet, SheetPagePlacement 
 
             try
             {
-                foreach ((BandRun run, DocPoint origin) in placed)
-                    sink.DrawGlyphRun(run.At(origin), Paint.Solid(Colour.Black));
+                foreach ((BandRun run, DocPoint origin, Colour ink) in placed)
+                    sink.DrawGlyphRun(run.At(origin), Paint.Solid(ink));
             }
             finally
             {

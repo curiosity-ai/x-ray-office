@@ -352,6 +352,27 @@ public static class EscherPropertyIds
     /// <summary>Whether the shape has an outline at all.</summary>
     public const ushort Lined = 508;
 
+    /// <summary><c>lineDashing</c>: an <c>MSOLINEDASHING</c>.</summary>
+    public const ushort LineDashing = 462;
+
+    /// <summary><c>lineStartArrowhead</c>: an <c>MSOLINEEND</c>.</summary>
+    public const ushort LineStartArrowhead = 464;
+
+    /// <summary><c>lineEndArrowhead</c>.</summary>
+    public const ushort LineEndArrowhead = 465;
+
+    /// <summary><c>lineStartArrowWidth</c>; the start's length and the end's two sizes follow it.</summary>
+    public const ushort LineStartArrowWidth = 466;
+
+    /// <summary><c>lineStartArrowLength</c>.</summary>
+    public const ushort LineStartArrowLength = 467;
+
+    /// <summary><c>lineEndArrowWidth</c>.</summary>
+    public const ushort LineEndArrowWidth = 468;
+
+    /// <summary><c>lineEndArrowLength</c>.</summary>
+    public const ushort LineEndArrowLength = 469;
+
     /// <summary>The master shape this one inherits from.</summary>
     public const ushort MasterShape = 769;
 
