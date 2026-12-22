@@ -143,7 +143,12 @@ public sealed class TextFrameTests
     {
         Length column = Length.FromTwips(9360);
 
-        Build(Ww8TextFramePosition.None with { Width = 0, YOffset = -1079 }, column)
+        // Except nought, which is Word's automatic width: as wide as the frame's own text.
+        PageFrame automatic = Build(Ww8TextFramePosition.None with { Width = 0, YOffset = -1079 }, column);
+        automatic.WidthFromContent.ShouldBeTrue();
+        automatic.Size.Width.ShouldBe(Length.Zero);
+
+        Build(Ww8TextFramePosition.None with { Width = 1, YOffset = -1079 }, column)
             .Size.Width.ShouldBe(column);
         Build(Ww8TextFramePosition.None with { Width = 10, YOffset = -1079 }, column)
             .Size.Width.ShouldBe(column);

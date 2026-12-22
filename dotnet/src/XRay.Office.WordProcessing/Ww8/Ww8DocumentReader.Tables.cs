@@ -80,7 +80,23 @@ public sealed partial class Ww8DocumentReader
                     ReadBorder(descriptor[4..], isVersion9: false),
                     ReadBorder(descriptor[8..], isVersion9: false),
                     ReadBorder(descriptor[12..], isVersion9: false),
-                    ReadBorder(descriptor[16..], isVersion9: false)));
+                    ReadBorder(descriptor[16..], isVersion9: false)))
+            {
+                VerticalAlignment = ((flags & 0x0180) >> 7) switch
+                {
+                    1 => Layout.VerticalTextAlignment.Middle,
+                    2 => Layout.VerticalTextAlignment.Bottom,
+                    _ => Layout.VerticalTextAlignment.Top,
+                },
+
+                // fVertical turns the text, and fBackward says which way.
+                TextDirection = (flags & 0x000C) switch
+                {
+                    0x0004 => Layout.CellTextDirection.TopToBottomRightToLeft,
+                    0x000C => Layout.CellTextDirection.BottomToTopLeftToRight,
+                    _ => Layout.CellTextDirection.LeftToRight,
+                },
+            };
         }
 
         return new Ww8TableDefinition(edges, cells);
@@ -380,6 +396,9 @@ public sealed partial class Ww8DocumentReader
         /// </remarks>
         public Ww8CellBorders Borders { get; set; }
 
+        public Layout.VerticalTextAlignment VerticalAlignment { get; set; }
+        public Layout.CellTextDirection TextDirection { get; set; }
+
         public bool IsHorizontallyMerged { get; set; }
         public bool ContinuesMergeAbove { get; set; }
 
@@ -437,7 +456,40 @@ public readonly record struct Ww8CellDefinition(
     bool IsMerged,
     bool IsVerticallyMerged,
     bool StartsVerticalMerge,
-    Ww8CellBorders Borders = default);
+    Ww8CellBorders Borders = default)
+{
+    /// <summary>Where the cell's text sits in a taller row: the descriptor's <c>vertAlign</c>.</summary>
+    public Layout.VerticalTextAlignment VerticalAlignment { get; init; }
+
+    /// <summary>
+    /// Which way its text runs, as Word 97 states it. Later versions state it by
+    /// <c>sprmTTextFlow</c>, which wins where it says anything but upright.
+    /// </summary>
+    public Layout.CellTextDirection TextDirection { get; init; }
+}
+
+/// <summary>One <c>sprmTTextFlow</c>: the direction the text of a range of a row's cells runs in.</summary>
+/// <param name="First">The first cell.</param>
+/// <param name="Limit">One past the last.</param>
+/// <param name="Direction">The direction.</param>
+public readonly record struct Ww8CellTextFlow(int First, int Limit, Layout.CellTextDirection Direction)
+{
+    /// <summary>
+    /// Reads the operand: two bytes of cell range, then the code, whose values are those of
+    /// <c>MakeDirection</c> (<c>sw/source/filter/ww8/ww8par2.cxx</c>).
+    /// </summary>
+    internal static Ww8CellTextFlow? Read(ReadOnlySpan<byte> operand) => operand.Length < 4
+        ? null
+        : new Ww8CellTextFlow(
+            operand[0],
+            operand[1],
+            BinaryPrimitives.ReadUInt16LittleEndian(operand[2..]) switch
+            {
+                4 => Layout.CellTextDirection.LeftToRight,
+                1 or 5 => Layout.CellTextDirection.TopToBottomRightToLeft,
+                _ => Layout.CellTextDirection.BottomToTopLeftToRight,
+            });
+}
 
 /// <summary>A table row's geometry, from <c>sprmTDefTable</c>.</summary>
 /// <remarks>

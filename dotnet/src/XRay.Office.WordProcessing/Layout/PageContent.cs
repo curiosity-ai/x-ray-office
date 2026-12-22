@@ -108,7 +108,7 @@ public sealed record PageParagraph : PageBlock
     {
         get => Label is null
             ? _format
-            : _format with { FirstLineIndent = _format.FirstLineIndent + LabelAdvance };
+            : _format with { FirstLineIndent = LabelStart + LabelAdvance };
         init => _format = value;
     }
 
@@ -134,9 +134,10 @@ public sealed record PageParagraph : PageBlock
 
     /// <summary>How far the label pushes the first line's text along, or zero when there is none.</summary>
     internal Length LabelAdvance
-        => Label?.Advance(
-               -_format.FirstLineIndent, _format.StartIndent + _format.FirstLineIndent, _format)
-           ?? Length.Zero;
+        => Label?.Advance(-LabelStart, _format.StartIndent + LabelStart, _format) ?? Length.Zero;
+
+    /// <summary>Where the label's own pen stands, as a first-line indent.</summary>
+    private Length LabelStart => _format.FirstLineIndent + (Label?.PenShift ?? Length.Zero);
 
     /// <summary>
     /// The colour filled behind the whole paragraph, or null when it has none.
@@ -280,6 +281,15 @@ public sealed record PageParagraph : PageBlock
     /// </para>
     /// </remarks>
     public IReadOnlyList<PageRun> Runs { get; init; } = [];
+
+    /// <summary>
+    /// The font of the empty line a break at the very end leaves, or null for the paragraph's own.
+    /// </summary>
+    /// <remarks>
+    /// OOXML's <c>w:pPr/w:rPr</c>. Only its face and size are used, and only by that line: an empty paragraph
+    /// has them as its <see cref="Face"/> and <see cref="EmSize"/> already.
+    /// </remarks>
+    public FormattedRun? EndOfText { get; init; }
 
     /// <summary>
     /// Named places in the paragraph — bookmarks — and the character offset each sits at.
@@ -752,6 +762,18 @@ public sealed record PageParagraph : PageBlock
                 Tracking: Tracking, WidthPerCent: WidthPerCent, Item: Item));
         }
 
+        // The empty line behind a closing break is as tall as what ends the paragraph, not as its text:
+        // Writer has closed every character attribute by then, so the paragraph's own font is left, or
+        // the mark's where the document states one. A heading at 26 pt that ends in a break and an 8 pt mark
+        // is a common way to leave a small gap.
+        if (Text.EndsWith('\u2028'))
+        {
+            runs.Add((EndOfText ?? new FormattedRun(0, 0, Face, EmSize, Item: Item)) with
+            {
+                Start = Text.Length, Length = 0,
+            });
+        }
+
         // A paragraph on a page's text grid does not take Word's 127 % East Asian line height:
         // 26.8.1.1's `SwTextFormatter::CalcAscent` asks `pGrid && rInf.SnapToGrid()` first (tdf#171275).
         // Nor does an empty paragraph, whose line holds no text portion for `CalcAscent` to scale.
@@ -808,7 +830,7 @@ public sealed record PageParagraph : PageBlock
 
         for (int i = 0; i < runs.Count; i++)
         {
-            if (!HoldsNothingButAnchors(Text, runs[i])) continue;
+            if (!HoldsNothingButAnchors(Text, runs[i]) || HoldsCheckBox(runs[i])) continue;
 
             rewritten ??= [.. runs];
             rewritten[i] = runs[i] with { Face = Face, EmSize = EmSize, MetricEmSize = default };
@@ -824,6 +846,14 @@ public sealed record PageParagraph : PageBlock
     /// serves all four formats rather than the one it was found on.
     /// </remarks>
     private const char AnchorCharacter = '\u0001';
+
+    /// <summary>
+    /// True when a run holds a form's checkbox, whose portion is a square of the run's own text height
+    /// (<c>SwFieldFormCheckboxPortion::Format</c>, <c>sw/source/core/text/portxt.cxx</c>:1492).
+    /// </summary>
+    private bool HoldsCheckBox(PageRun run)
+        => Frames.Any(frame => frame.IsTextPortion && frame.BorderColour is not null
+                               && frame.AnchorOffset >= run.Start && frame.AnchorOffset < run.End);
 
     /// <summary>True when a run's whole range is anchor characters.</summary>
     /// <remarks>

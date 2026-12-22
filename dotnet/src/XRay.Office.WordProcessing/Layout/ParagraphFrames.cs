@@ -1,5 +1,6 @@
 using XRay.Office.Core.Geometry;
 using XRay.Office.Core.Units;
+using XRay.Office.Text.Layout;
 
 namespace XRay.Office.WordProcessing.Layout;
 
@@ -319,6 +320,7 @@ public static class ParagraphFrames
 
         List<PageBlock> kept = new(blocks.Count);
         List<PageFrame> pending = [];
+        PageParagraph? lastFramed = null;
         (PageParagraph Letters, ParagraphFrameRequest Request)? drop = null;
 
         for (int index = 0; index < blocks.Count; index++)
@@ -366,6 +368,7 @@ public static class ParagraphFrames
                 if (inside[0].Format.StartsNewPage) kept.Add(PageBreakParagraph(inside[0]));
 
                 pending.Add(Build(frameRequest.Position, inside, widensForBorderSpacing));
+                lastFramed = inside[^1];
                 continue;
             }
 
@@ -389,14 +392,30 @@ public static class ParagraphFrames
                 drop = null;
             }
 
-            // A table cannot carry an anchor here, so a frame written just before one hangs on the
-            // paragraph before that — see the remarks on the class for what writerfilter does instead.
-            if (pending.Count > 0) HangOnLastParagraph(kept, pending);
+            // A table carries no anchor, so a frame written just before one gets a paragraph between the two to
+            // hang on, inconspicuous at 2 pt and with nothing of the framed one's formatting (:2653-2685).
+            if (pending.Count > 0)
+            {
+                kept.Add(Anchoring(
+                    EmptyParagraph(lastFramed!) with
+                    {
+                        EmSize = Length.FromPoints(2), Format = ParagraphFormat.Default,
+                    },
+                    pending));
+            }
+
             kept.Add(block);
         }
 
         if (drop is { } trailing) kept.Add(trailing.Letters);
-        if (pending.Count > 0) HangOnLastParagraph(kept, pending);
+        if (pending.Count > 0)
+        {
+            // What a flow ends with is a paragraph: a framed one that is the whole of it, or that follows a
+            // table, leaves an empty one behind to hang on.
+            if (kept is [.., PageParagraph last]) kept[^1] = last with { Frames = [.. last.Frames, .. pending] };
+            else kept.Add(Anchoring(EmptyParagraph(lastFramed!), pending));
+        }
+
         return kept;
     }
 
@@ -410,21 +429,15 @@ public static class ParagraphFrames
         return anchored;
     }
 
-    /// <summary>Hangs pending frames on the last paragraph kept, or drops them when there is none.</summary>
-    private static void HangOnLastParagraph(List<PageBlock> kept, List<PageFrame> pending)
-    {
-        for (int index = kept.Count - 1; index >= 0; index--)
-        {
-            if (kept[index] is not PageParagraph paragraph) continue;
-            kept[index] = paragraph with { Frames = [.. paragraph.Frames, .. pending] };
-            break;
-        }
-
-        pending.Clear();
-    }
-
     /// <summary>The empty paragraph a framed paragraph's page break is moved onto.</summary>
     private static PageParagraph PageBreakParagraph(PageParagraph framed)
+        => EmptyParagraph(framed) with
+        {
+            Format = framed.DeclaredFormat with { SpaceBefore = Length.Zero, SpaceAfter = Length.Zero },
+        };
+
+    /// <summary>A paragraph in a framed one's font that holds nothing and asks for no space of its own.</summary>
+    private static PageParagraph EmptyParagraph(PageParagraph framed)
         => framed with
         {
             Text = "",
@@ -436,7 +449,10 @@ public static class ParagraphFrames
             Label = null,
             Borders = null,
             Shading = null,
-            Format = framed.Format with { SpaceBefore = Length.Zero, SpaceAfter = Length.Zero },
+            Format = framed.DeclaredFormat with
+            {
+                SpaceBefore = Length.Zero, SpaceAfter = Length.Zero, StartsNewPage = false,
+            },
         };
 
     /// <summary>
@@ -479,8 +495,8 @@ public static class ParagraphFrames
         {
             Borders = borders is null ? null : paragraph.Borders,
             Format = paragraph.Format.StartsNewPage
-                ? paragraph.Format with { StartsNewPage = false }
-                : paragraph.Format,
+                ? paragraph.DeclaredFormat with { StartsNewPage = false }
+                : paragraph.DeclaredFormat,
         }))];
 
         ParagraphBorderJoin.Apply(blocks);

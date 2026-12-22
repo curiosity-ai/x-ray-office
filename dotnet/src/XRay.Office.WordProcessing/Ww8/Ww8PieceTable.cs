@@ -218,7 +218,8 @@ public sealed class Ww8PieceTable
     {
         if (endCharacter <= startCharacter) return string.Empty;
 
-        StringBuilder text = new(endCharacter - startCharacter);
+        // A damaged table can ask for two thousand million characters, and a character takes a byte at least.
+        StringBuilder text = new((int)Math.Min((long)endCharacter - startCharacter, _wordDocument.Length));
         foreach (Ww8Piece piece in _pieces)
         {
             if (piece.EndCharacter <= startCharacter) continue;

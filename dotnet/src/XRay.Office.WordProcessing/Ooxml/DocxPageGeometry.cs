@@ -118,6 +118,7 @@ internal static class DocxPageGeometry
                 top,
                 bottom),
             Gutter = Twips(margins, "gutter") ?? Length.Zero,
+            IsGutterOnRight = Word.IsOn(Word.Child(sectionProperties, "rtlGutter")),
             HeaderDistance = headerDistance,
             FooterDistance = footerDistance,
 
@@ -142,7 +143,7 @@ internal static class DocxPageGeometry
             HasMirroredMargins = Word.IsOn(Word.Child(settings, "mirrorMargins")),
 
             Borders = Borders(Word.Child(sectionProperties, "pgBorders")),
-        };
+        }.WithSignedMargins();
     }
 
     /// <summary>
@@ -294,9 +295,8 @@ internal static class DocxPageGeometry
     /// A measurement in twips, or null when the attribute is absent or not a number.
     /// </summary>
     /// <remarks>
-    /// Signed on purpose. A negative top margin is how a document puts a header above the page's own
-    /// top edge, and clamping it to zero moves the body text down by however far the header was meant
-    /// to hang.
+    /// Signed on purpose: a negative top or bottom margin fixes the body where its magnitude says. See
+    /// <see cref="PageGeometry.WithSignedMargins"/>.
     /// </remarks>
     private static Length? Twips(XElement? element, string attribute)
         => Word.Attribute(element, attribute) is { } text

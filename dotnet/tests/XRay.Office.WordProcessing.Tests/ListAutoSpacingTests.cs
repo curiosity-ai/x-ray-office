@@ -50,7 +50,21 @@ public sealed class ListAutoSpacingTests
         paragraphs[2].Format.SpaceBefore.ShouldBe(Eight, "numId 2 is not the predecessor's list");
     }
 
-    private static List<PageParagraph> Paragraphs(string defaults, int thirdNumId = 1)
+    /// <summary>
+    /// A paragraph stating its own shading has a grab bag of its own, which hides its style's
+    /// auto-spacing, so its list keeps the space: a web page pasted into Word.
+    /// </summary>
+    [Fact]
+    public void AShadedParagraphHidesItsStylesStatement()
+    {
+        List<PageParagraph> paragraphs = Paragraphs(
+            defaults: """w:beforeAutospacing="0" """, direct: """<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>""");
+
+        paragraphs[1].Format.SpaceBefore.ShouldBe(Eight);
+        paragraphs[2].Format.SpaceBefore.ShouldBe(Eight);
+    }
+
+    private static List<PageParagraph> Paragraphs(string defaults, int thirdNumId = 1, string direct = "")
     {
         string styles = $"""
             <w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="0" {defaults}/></w:pPr></w:pPrDefault></w:docDefaults>
@@ -76,9 +90,9 @@ public sealed class ListAutoSpacingTests
         return MiniDocx.Layout(body, styles, numbering: Numbering)
             .Blocks.OfType<PageParagraph>().Skip(1).Take(3).ToList();
 
-        static string Item(int numId, string text)
+        string Item(int numId, string text)
             => $"""
-                <w:p><w:pPr><w:pStyle w:val="Body"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{numId}"/></w:numPr></w:pPr>
+                <w:p><w:pPr><w:pStyle w:val="Body"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{numId}"/></w:numPr>{direct}</w:pPr>
                   <w:r><w:t>{text}</w:t></w:r></w:p>
                 """;
     }

@@ -1,5 +1,6 @@
 using XRay.Office.Vector.Emf;
 using XRay.Office.Vector.Svg;
+using XRay.Office.Vector.Svm;
 using XRay.Office.Vector.Wmf;
 
 namespace XRay.Office.Vector;
@@ -15,16 +16,16 @@ namespace XRay.Office.Vector;
 /// unremarkable. The declared type is used only to break a tie.
 /// </para>
 /// <para>
-/// SVG, WMF and EMF are the entries today. EMF+ registers here when it arrives, and nothing
+/// SVG, WMF, EMF and SVM are the entries today. EMF+ registers here when it arrives, and nothing
 /// that calls this has to change when it does — which is the point of the seam. Order matters
 /// only where two decoders would claim the same bytes, which none of these do: the signatures
-/// are a placeable magic, a metafile header, an <c>EMR_HEADER</c> and an XML root.
+/// are a placeable magic, a metafile header, an <c>EMR_HEADER</c>, <c>VCLMTF</c> and an XML root.
 /// </para>
 /// </remarks>
 public static class VectorImages
 {
     private static readonly IVectorImageDecoder[] Registered =
-        [new SvgImageDecoder(), new WmfImageDecoder(), new EmfImageDecoder()];
+        [new SvgImageDecoder(), new WmfImageDecoder(), new EmfImageDecoder(), new SvmImageDecoder()];
 
     /// <summary>Every decoder X-Ray.Office has.</summary>
     public static IReadOnlyList<IVectorImageDecoder> Decoders => Registered;

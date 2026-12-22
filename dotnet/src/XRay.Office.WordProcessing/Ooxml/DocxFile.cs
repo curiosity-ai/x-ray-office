@@ -58,8 +58,7 @@ public sealed class DocxFile : IDisposable
         // halves of a resolvable theme arrive from different parts and are joined here.
         XElement? theme = LoadRelated("theme", "word/theme/theme1.xml");
         ThemePart = theme;
-        Theme = DrawingTheme
-            .Read(theme)
+        Theme = WordThemeFonts.Choose(DrawingTheme.Read(theme), theme, Settings)
             ?.WithMap(DrawingColourMap.Read(Word.Child(Settings, "clrSchemeMapping")));
         ShapeStyles = DrawingStyleMatrix.Read(theme);
 

@@ -438,6 +438,9 @@ public sealed partial class RtfDocumentReader
             return;
         }
 
+        // Read beside whatever else the word does: a list table's words also end the document's first run.
+        if (state.Destination is RtfDestination.ListTable) ReadListWord(token.Name, token.Parameter ?? 0);
+
         // A picture's own vocabulary, which only means anything inside a {\pict} — \picw is not a page
         // property and \pich is not a paragraph one, and both share their prefix with nothing else.
         if (HandlePictureWord(token)) return;

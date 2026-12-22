@@ -582,13 +582,44 @@ public sealed class LineFiller
                        is { } cut
                 && cut > lineStart)
             {
-                chosen = cut;
-                chosenVisibleEnd = cut;
-                chosenWidth = Measure(text, lineStart, cut, widthBetween, tabs, lines.Count == 0, limit);
+                // The anchors of floating objects take no room, so an object wider than the line that only
+                // they stand in front of is still the first thing on it and is not sent to the next.
+                bool isWriter = tabs is { ClampsTabsAtLineEdge: true };
+                while (isWriter && cut < chosenVisibleEnd && text[cut] == ObjectAnchor && text[cut - 1] == ObjectAnchor
+                       && Measure(text, lineStart, cut, widthBetween, tabs, lines.Count == 0, limit) == Length.Zero)
+                {
+                    cut++;
+                }
+
+                // Nothing is left over when all that shows is on the line: the blanks behind it hang there.
+                if (!isWriter || forceChop || cut < chosenVisibleEnd) chosen = cut;
+                chosenVisibleEnd = Math.Min(cut, chosenVisibleEnd);
+                chosenWidth = Measure(
+                    text, lineStart, chosenVisibleEnd, widthBetween, tabs, lines.Count == 0, limit);
 
                 // A chop lands inside a word, so the line it leaves holds no blank between two words
                 // and there is nothing left to squeeze.
                 chosenAllowance = Length.Zero;
+                probe = nextOpportunity;
+            }
+
+            // A tab stays with the word behind it: when that word is what did not fit, the tab opens the
+            // next line. `SwTextPortion::Format_`'s case C1 (`portxt.cxx`) under TAB_COMPAT, which
+            // Writer sets for every document but an old one of its own. A blank behind the tab, or the
+            // tab standing at the line's start, leaves the break where it is.
+            if (!hyphenated && tabs is { ClampsTabsAtLineEdge: true }
+                && chosen > lineStart + 1 && chosen < text.Length
+                && text[chosen - 1] == '\t'
+                && text[chosen] is not (' ' or '\u3000' or '\u2006' or '\t')
+                && !mandatory.Contains(chosen))
+            {
+                chosen--;
+                chosenVisibleEnd = TrimTrailingSpaces(text, lineStart, chosen);
+                chosenWidth = Measure(
+                    text, lineStart, chosenVisibleEnd, widthBetween, tabs, lines.Count == 0, limit);
+                chosenAllowance = shrinks
+                    ? JustificationShrink.AllowanceFor(text, lineStart, chosenVisibleEnd, widthBetween)
+                    : Length.Zero;
                 probe = nextOpportunity;
             }
 
@@ -744,6 +775,9 @@ public sealed class LineFiller
             text.Length, text.Length, text.Length, Length.Zero, EndsParagraph: true));
     }
 
+    /// <summary>The character a word-processing reader puts where a frame, a picture or a comment mark is.</summary>
+    private const char ObjectAnchor = '\u0001';
+
     /// <summary>
     /// True for a character that can only be a manual line break, never the end of a paragraph.
     /// </summary>
@@ -753,7 +787,7 @@ public sealed class LineFiller
     /// three the subset drops — <c>'\r'</c>, <c>'\n'</c> and U+2029 — are the ones a reader might
     /// be using to mark the end of the paragraph itself.
     /// </remarks>
-    private static bool IsLineSeparator(char character)
+    internal static bool IsLineSeparator(char character)
         => character is '\u2028' or '\u000B' or '\u000C' or '\u0085';
 
     /// <summary>

@@ -85,6 +85,48 @@ public sealed class TableSplitMinimumTests
     }
 
     /// <summary>
+    /// A heading row is not left at the foot of a page by itself: with no room for a row under it, the
+    /// whole table goes on.
+    /// </summary>
+    /// <remarks>
+    /// <c>SwTabFrame::Split</c> answers false when the row it would cut above is the first one that is
+    /// not a heading (<c>tabfrm.cxx</c>:1332-1350), and the next attempt asks for one row more. An
+    /// assessment form had its heading on one page and its table on the next, where the heading was drawn
+    /// again (words-13). Swept, because which filler puts the boundary there depends on the row's height.
+    /// </remarks>
+    [Fact]
+    public void AHeadingIsNotLeftAlone()
+    {
+        int[] onFirstPage = [.. Enumerable.Range(36, 14).Select(
+            filler => RowsOn(Paginate(Document(rows: 5, keeps: false, headings: 1, filler: filler)).Pages[0]))];
+
+        onFirstPage.ShouldNotContain(1);
+        onFirstPage.ShouldContain(0, "the sweep must reach the foot of the page");
+        onFirstPage.ShouldContain(2, "and pass through the shortest split there is");
+    }
+
+    /// <summary>
+    /// Rows in the middle of a table that keep with the next are not the last ones on a page either: the
+    /// break moves up over them.
+    /// </summary>
+    /// <remarks>
+    /// The second half of <c>SwTabFrame::Split</c>'s keep rule (<c>tabfrm.cxx</c>:1264-1315). A planning
+    /// list's LOCATION row, whose heading keeps, was cut in two at the foot of a page where the reference
+    /// takes it to the next with the row it belongs to.
+    /// </remarks>
+    [Fact]
+    public void ABreakMovesUpOverRowsThatKeepWithTheNext()
+    {
+        int[] onFirstPage = [.. Enumerable.Range(33, 14).Select(filler => RowsOn(Paginate(
+            Document(rows: 10, keeps: false, filler: filler, keeping: [3, 4])).Pages[0]))];
+
+        onFirstPage.ShouldContain(3);
+        onFirstPage.ShouldContain(6);
+        onFirstPage.ShouldNotContain(4);
+        onFirstPage.ShouldNotContain(5);
+    }
+
+    /// <summary>
     /// A keep-with-next paragraph in front of a table that places no row here goes with it.
     /// </summary>
     /// <remarks>
@@ -143,9 +185,13 @@ public sealed class TableSplitMinimumTests
     /// </remarks>
     [Theory]
     [InlineData(36)]
+    [InlineData(37)]
     [InlineData(38)]
+    [InlineData(39)]
     [InlineData(40)]
+    [InlineData(41)]
     [InlineData(42)]
+    [InlineData(43)]
     [InlineData(44)]
     public void ATableWhoseLastRowKeepsIsNeverSeparatedFromTheParagraphBelowIt(int filler)
     {
@@ -160,12 +206,12 @@ public sealed class TableSplitMinimumTests
     /// </summary>
     /// <remarks>
     /// Without this, a paginator that never split the two at any filler length — because they always
-    /// fitted together — would pass the theory above at every one of its five lengths.
+    /// fitted together — would pass the theory above at every one of its lengths.
     /// </remarks>
     [Fact]
     public void WithoutThatKeepTheSweepDoesSeparateThem()
     {
-        int[] fillers = [36, 38, 40, 42, 44];
+        int[] fillers = [36, 37, 38, 39, 40, 41, 42, 43, 44];
 
         bool anySeparated = fillers.Any(filler =>
         {
@@ -250,6 +296,7 @@ public sealed class TableSplitMinimumTests
     /// How many filler lines precede it, overriding <see cref="Filler"/>. Swept by the keep tests, whose
     /// answer otherwise depends on where one synthetic's row height happens to fall.
     /// </param>
+    /// <param name="keeping">Rows that keep with the next one by themselves.</param>
     private static string Document(
         int rows,
         bool keeps,
@@ -258,7 +305,8 @@ public sealed class TableSplitMinimumTests
         bool captionKeeps = true,
         bool keepsLast = false,
         int after = 0,
-        int? filler = null)
+        int? filler = null,
+        int[]? keeping = null)
     {
         string lines = string.Concat(Enumerable.Range(0, filler ?? Filler).Select(
             i => $"<w:p><w:r><w:rPr><w:sz w:val=\"24\"/></w:rPr><w:t>filler {i}</w:t></w:r></w:p>"));
@@ -275,7 +323,7 @@ public sealed class TableSplitMinimumTests
                 <w:trPr>{(i < headings ? "<w:tblHeader/>" : string.Empty)}</w:trPr>
                 <w:tc>
                   <w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>
-                  <w:p><w:pPr>{(keeps && (keepsLast || i < rows - 1) ? "<w:keepNext/>" : string.Empty)}</w:pPr>
+                  <w:p><w:pPr>{((keeps && (keepsLast || i < rows - 1)) || keeping?.Contains(i) == true ? "<w:keepNext/>" : string.Empty)}</w:pPr>
                     <w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>row {i}</w:t></w:r></w:p>
                 </w:tc>
               </w:tr>

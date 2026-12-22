@@ -174,6 +174,7 @@ public sealed partial class OdtLayoutSource
 
         Length tabStop = Length.Zero;
         LabelFollow follow;
+        LabelJustification justification = LabelJustification.Start;
         Length minimumGap = Length.Zero;
         Length ownFirstLine = format.FirstLineIndent;
 
@@ -196,6 +197,12 @@ public sealed partial class OdtLayoutSource
                 "space" => LabelFollow.Space,
                 "nothing" => LabelFollow.Nothing,
                 _ => LabelFollow.ListTab,
+            };
+            justification = properties?.Get(OdfNamespaces.FoCompatible, "text-align") switch
+            {
+                "end" or "right" => LabelJustification.End,
+                "center" => LabelJustification.Centre,
+                _ => LabelJustification.Start,
             };
             tabStop = Measure(alignment, OdfNamespaces.Text, "list-tab-stop-position") ?? Length.Zero;
         }
@@ -259,6 +266,7 @@ public sealed partial class OdtLayoutSource
                 Font = _references.GetValueOrDefault((requested, text.Weight, italic)),
                 Colour = text.Colour ?? Core.Graphics.Colour.Transparent,
                 Follow = follow,
+                Justification = justification,
                 TabStop = tabStop,
                 MinimumGap = minimumGap,
             },

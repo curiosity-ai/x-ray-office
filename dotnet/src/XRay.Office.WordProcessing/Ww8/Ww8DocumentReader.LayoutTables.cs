@@ -190,6 +190,8 @@ public sealed partial class Ww8DocumentReader
                 level.RowCells[i].IsHorizontallyMerged = cell.IsMerged;
                 level.RowCells[i].ContinuesMergeAbove = cell.IsVerticallyMerged && !cell.StartsVerticalMerge;
                 level.RowCells[i].Borders = BordersOf(format, cell.Borders, i);
+                level.RowCells[i].VerticalAlignment = cell.VerticalAlignment;
+                level.RowCells[i].TextDirection = DirectionOf(format, cell, i);
             }
 
             ApplyExplicitMerges(level.RowCells);
@@ -393,7 +395,11 @@ public sealed partial class Ww8DocumentReader
                         isFirstRow: row.Index == 0,
                         isLastRow: row.Index == rows.Count - 1,
                         isFirstCell: cell.ColumnStart == 0,
-                        isLastCell: cell.ColumnStart + cell.ColumnSpan >= widths.Count)));
+                        isLastCell: cell.ColumnStart + cell.ColumnSpan >= widths.Count))
+                {
+                    VerticalAlignment = cell.VerticalAlignment,
+                    TextDirection = cell.TextDirection,
+                });
             }
 
             layoutRows.Add(new Ww8LayoutRow(
@@ -488,6 +494,19 @@ public sealed partial class Ww8DocumentReader
 
         IReadOnlyList<Colour?>? palette = format.PaletteCellShading;
         return palette is not null && cell < palette.Count ? palette[cell] : null;
+    }
+
+    /// <summary>Which way a cell's text runs: the row's <c>sprmTTextFlow</c>, else the descriptor.</summary>
+    private static CellTextDirection DirectionOf(
+        Ww8ParagraphFormat format, Ww8CellDefinition definition, int cell)
+    {
+        CellTextDirection stated = CellTextDirection.LeftToRight;
+        foreach (Ww8CellTextFlow flow in format.CellTextFlows ?? [])
+        {
+            if (cell >= flow.First && cell < flow.Limit) stated = flow.Direction;
+        }
+
+        return stated == CellTextDirection.LeftToRight ? definition.TextDirection : stated;
     }
 
     /// <summary>
@@ -674,6 +693,9 @@ public sealed record Ww8LayoutFrame(
     /// <summary>The picture the shape's <c>pib</c> names, or nothing when it names none.</summary>
     public FramePicture Picture { get; init; }
 
+    /// <summary>How high the shape is stacked; see <see cref="Ww8Drawings.StackingOrder"/>.</summary>
+    public int StackingOrder { get; init; }
+
     /// <summary>
     /// The leaf shapes inside <see cref="Shape"/> when it is a group, empty when it is not.
     /// </summary>
@@ -797,4 +819,11 @@ public sealed record Ww8LayoutCell(
     CellPadding Padding,
     IReadOnlyList<Ww8LayoutBlock> Blocks,
     Colour? Shading = null,
-    CellBorders Borders = default);
+    CellBorders Borders = default)
+{
+    /// <summary>Where the text sits when the row is taller than it.</summary>
+    public VerticalTextAlignment VerticalAlignment { get; init; }
+
+    /// <summary>Which way the text runs.</summary>
+    public CellTextDirection TextDirection { get; init; }
+}

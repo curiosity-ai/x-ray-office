@@ -646,15 +646,20 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
             List<PageTableCell> cells = new(row.Cells.Count);
             foreach (Ww8LayoutCell cell in row.Cells)
             {
+                List<PageBlock> blocks = BlocksOf(fonts, [.. cell.Blocks], grids: grids);
+                NestedTableFiller.Drop(blocks);
+
                 cells.Add(new PageTableCell
                 {
-                    Blocks = BlocksOf(fonts, [.. cell.Blocks], grids: grids),
+                    Blocks = blocks,
                     Column = cell.Column,
                     ColumnSpan = cell.ColumnSpan,
                     RowSpan = cell.RowSpan,
                     Padding = cell.Padding,
                     Shading = cell.Shading,
                     Borders = cell.Borders,
+                    VerticalAlignment = cell.VerticalAlignment,
+                    TextDirection = cell.TextDirection,
                 });
             }
 
@@ -747,6 +752,10 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                 Label = Label(fonts, paragraph, face, font),
                 Borders = paragraph.Borders,
                 EmSize = paragraph.Size,
+                EndOfText = paragraph.MarkFont is { Size.Emu: > 0 } mark
+                    && fonts.Face(mark.FamilyName, mark.Weight, mark.IsItalic) is { } markFace
+                        ? new FormattedRun(0, 0, markFace, mark.Size)
+                        : null,
                 Language = paragraph.Language,
                 Shaping = new Text.Shaping.ShapingOptions(
                     Language: paragraph.Language, DisableKerning: !paragraph.AutoKerning),
@@ -842,6 +851,7 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                 BorderWidth = CheckBoxStroke,
                 BorderInset = CheckBoxInset,
                 IsCrossed = box.IsChecked,
+                IsTextPortion = true,
             });
         }
 
@@ -917,6 +927,12 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                 1 => LabelFollow.Space,
                 2 => LabelFollow.Nothing,
                 _ => LabelFollow.ListTab,
+            },
+            Justification = paragraph.ListLabelJustification switch
+            {
+                1 => LabelJustification.Centre,
+                2 => LabelJustification.End,
+                _ => LabelJustification.Start,
             },
             TabStop = Core.Units.Length.FromTwips(paragraph.ListTabStop),
         };
@@ -1173,10 +1189,12 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
 
             PageFrame envelope = built with
             {
+                ZOrder = frame.StackingOrder,
                 Image = frame.Picture.Raster,
                 Vector = frame.Picture.Vector,
                 Crop = frame.Picture.Crop,
             };
+            envelope = Ww8Fontwork.Apply(envelope, frame.Shape, fonts);
             frames.Add(envelope);
 
             // A group is flattened into its envelope and one sibling frame per leaf shape. The
@@ -1188,7 +1206,7 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                     (member.Left, member.Top, member.Width, member.Height),
                     BlocksOf(fonts, member.Blocks), member.Picture);
 
-                if (placed is not null) frames.Add(placed);
+                if (placed is not null) frames.Add(Ww8Fontwork.Apply(placed, member.Shape, fonts));
             }
         }
 
