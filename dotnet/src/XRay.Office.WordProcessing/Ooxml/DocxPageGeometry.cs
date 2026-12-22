@@ -107,6 +107,7 @@ internal static class DocxPageGeometry
         Length bottom = Twips(margins, "bottom") ?? fallback.Margins.Bottom;
         Length headerDistance = Twips(margins, "header") ?? Length.Zero;
         Length footerDistance = Twips(margins, "footer") ?? Length.Zero;
+        (top, bottom) = PageMarginFit.Apply(height, top, bottom);
 
         return new PageGeometry
         {
