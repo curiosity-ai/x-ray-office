@@ -844,6 +844,7 @@ public sealed class Ww8Document : IWordProcessingDocument, IPaginatedDocument
                 BorderWidth = CheckBoxStroke,
                 BorderInset = CheckBoxInset,
                 IsCrossed = box.IsChecked,
+                IsTextPortion = true,
             });
         }
 

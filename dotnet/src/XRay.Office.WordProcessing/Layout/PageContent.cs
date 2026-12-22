@@ -808,7 +808,7 @@ public sealed record PageParagraph : PageBlock
 
         for (int i = 0; i < runs.Count; i++)
         {
-            if (!HoldsNothingButAnchors(Text, runs[i])) continue;
+            if (!HoldsNothingButAnchors(Text, runs[i]) || HoldsCheckBox(runs[i])) continue;
 
             rewritten ??= [.. runs];
             rewritten[i] = runs[i] with { Face = Face, EmSize = EmSize, MetricEmSize = default };
@@ -824,6 +824,14 @@ public sealed record PageParagraph : PageBlock
     /// serves all four formats rather than the one it was found on.
     /// </remarks>
     private const char AnchorCharacter = '\u0001';
+
+    /// <summary>
+    /// True when a run holds a form's checkbox, whose portion is a square of the run's own text height
+    /// (<c>SwFieldFormCheckboxPortion::Format</c>, <c>sw/source/core/text/portxt.cxx</c>:1492).
+    /// </summary>
+    private bool HoldsCheckBox(PageRun run)
+        => Frames.Any(frame => frame.IsTextPortion && frame.BorderColour is not null
+                               && frame.AnchorOffset >= run.Start && frame.AnchorOffset < run.End);
 
     /// <summary>True when a run's whole range is anchor characters.</summary>
     /// <remarks>
