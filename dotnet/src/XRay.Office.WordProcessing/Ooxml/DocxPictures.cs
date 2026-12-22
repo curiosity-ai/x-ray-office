@@ -118,29 +118,41 @@ public sealed class DocxPictures
                 fill.SourceRect.Left, fill.SourceRect.Top,
                 fill.SourceRect.Right, fill.SourceRect.Bottom);
 
-        FramePicture KnockedOut(FramePicture picture)
+        // `a:duotone`, `a:clrChange` and `a:lum` recolour a picture, so they are attached to the raster for whoever
+        // decodes it. Their colours may be the theme's: a duotone's dark end usually is an accent.
+        FramePicture Recoloured(FramePicture picture)
         {
             FramePicture cropped = crop.IsNone ? picture : picture with { Crop = crop };
+            if (cropped.Vector is not null || cropped.Raster is not { } raster) return cropped;
 
-            return cropped.Vector is null
-                   && cropped.Raster is { } raster
-                   && DrawingPictureEffects.Knockout(fill, theme: null, raster.EncodedBytes.Span)
-                          is { } knockout
-                ? cropped with { Raster = raster with { Knockout = knockout } }
-                : cropped;
+            RasterImage recoloured = raster;
+            if (DrawingPictureEffects.Knockout(fill, _file.Theme, raster.EncodedBytes.Span) is { } knockout)
+                recoloured = recoloured with { Knockout = knockout };
+
+            if (fill?.Duotone is { } pair
+                && pair.Dark.Resolve(_file.Theme, placeholder: null) is { } dark
+                && pair.Light.Resolve(_file.Theme, placeholder: null) is { } light)
+            {
+                recoloured = recoloured with { Duotone = new DuotoneRecolour(dark, light) };
+            }
+
+            LuminanceRecolour adjusted = new(fill?.Brightness ?? 0, fill?.Contrast ?? 0);
+            if (!adjusted.IsIdentity) recoloured = recoloured with { Luminance = adjusted };
+
+            return ReferenceEquals(recoloured, raster) ? cropped : cropped with { Raster = recoloured };
         }
 
         if (choice.RelationshipId is { } chosen)
         {
             FramePicture picture = Embedded(chosen);
 
-            if (!choice.IsVector) return KnockedOut(picture);
-            if (choice.FallbackRelationshipId is not { } fallback) return KnockedOut(picture);
+            if (!choice.IsVector) return Recoloured(picture);
+            if (choice.FallbackRelationshipId is not { } fallback) return Recoloured(picture);
 
             // The vector was preferred. If nothing here can decode it, the raster is what the file put
             // beside it for exactly this; if something can, keep the raster anyway so an empty decode
             // still leaves a picture on the page.
-            return KnockedOut(picture.Vector is null
+            return Recoloured(picture.Vector is null
                 ? Embedded(fallback)
                 : picture with { Raster = Embedded(fallback).Raster });
         }
