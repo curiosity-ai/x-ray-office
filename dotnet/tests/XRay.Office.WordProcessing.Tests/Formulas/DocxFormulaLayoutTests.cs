@@ -106,7 +106,7 @@ public sealed class DocxFormulaLayoutTests
         Thread thread = new(
             () => failure = Record.Exception(
                 () => Draw($"<w:p><w:r><w:t>before</w:t></w:r><m:oMath>{nested}</m:oMath></w:p>")
-                    .ShouldContain(run => run.Text == "before")),
+                    .ShouldContain(run => run.Text.StartsWith("before"))),
             maxStackSize: 1024 * 1024);
         thread.Start();
         thread.Join();

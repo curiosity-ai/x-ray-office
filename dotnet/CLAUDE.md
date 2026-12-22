@@ -29,7 +29,8 @@ spreadsheets (`xlsx xlsm xltx xltm xlsb xls xlt ods ots fods csv`), presentation
 (`pptx pptm potx potm ppsx ppsm ppt pot pps odp otp fodp`), plus the legacy
 OpenOffice.org 1.x forms (`sxw sxc sxi`).
 
-**Out of scope.** Draw, Math and Base. Do not add them. Also: writing/export of any
+**Out of scope.** Draw, Math and Base documents. Do not add them. (A formula embedded in a Word, OpenDocument
+or slide file is in scope: `XRay.Office.Vector/Formulas` is a port of starmath's parser and layout.) Also: writing/export of any
 format (X-Ray.Office reads), macro execution (never — X-Ray.Office only reports that macros are
 *present*), and editing.
 
