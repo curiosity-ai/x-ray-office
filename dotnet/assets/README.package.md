@@ -73,7 +73,7 @@ language, a link for every hyperlink and cross-reference, and an outline of its 
 | `X-Ray.Office.MsBinary` | Shared legacy binary: Escher, OLE property sets, codepages |
 | `X-Ray.Office.WordProcessing` | docx, docm, dotx, dotm, doc, dot, rtf, odt, ott, fodt |
 | `X-Ray.Office.Spreadsheets` | xlsx, xlsm, xltx, xltm, xlsb, xls, xlt, ods, ots, fods, csv; the formula engine; HTML export |
-| `X-Ray.Office.Presentations` | pptx, pptm, potx, potm, ppsx, ppsm, ppt, pot, pps, odp, otp, fodp |
+| `X-Ray.Office.Presentations` | pptx, pptm, potx, potm, ppsx, ppsm, ppt, pot, pps, odp, otp, fodp; drawings: odg, otg, fodg |
 
 ## Native dependencies
 

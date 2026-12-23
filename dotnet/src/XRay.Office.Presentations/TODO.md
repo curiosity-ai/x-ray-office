@@ -313,6 +313,16 @@ table asserted, not by the corpus.
 
 ## Importers
 
+### ODG — drawings, for a preview
+- [x] `odg`/`otg`/`fodg` through the ODP reader; what differs is in `OdpSlideLayout.Drawing.cs`: the `standard`
+      style beneath every shape, frames that grow, stretched text, connectors (`OdpConnectorRouting`, from
+      `svdoedge.cxx`), dimension lines, captions, arcs, layers switched off by `draw:display` or the view settings,
+      the page background inside the margins
+- [ ] A placed PDF page without a fallback picture is an empty frame
+- [ ] `dr3d:scene`: the solids are drawn flat, without light or perspective
+- [ ] Fontwork of a kind `OdfFontwork` cannot bend is drawn as straight words
+- [ ] Contour text (`style:fit-to-contour`) is broken to one width and not line by line
+
 ### ODP — first
 - [x] `draw:page`, `draw:frame`, `draw:custom-shape`, and `draw:enhanced-geometry` for rendering
 - [x] `table:table` inside a `draw:frame`, through the layouter PPTX already uses

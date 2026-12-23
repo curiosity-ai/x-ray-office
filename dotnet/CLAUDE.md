@@ -26,10 +26,11 @@ lists, and to the facade's references.
 
 **In scope.** Word processing (`docx docm dotx dotm doc dot rtf odt ott fodt`),
 spreadsheets (`xlsx xlsm xltx xltm xlsb xls xlt ods ots fods csv`), presentations
-(`pptx pptm potx potm ppsx ppsm ppt pot pps odp otp fodp`), plus the legacy
+(`pptx pptm potx potm ppsx ppsm ppt pot pps odp otp fodp`), OpenDocument drawings
+(`odg otg fodg`, read by the presentation reader for a preview), plus the legacy
 OpenOffice.org 1.x forms (`sxw sxc sxi`).
 
-**Out of scope.** Draw, Math and Base documents. Do not add them. (A formula embedded in a Word, OpenDocument
+**Out of scope.** Every other Draw format, Math and Base documents. Do not add them. (A formula embedded in a Word, OpenDocument
 or slide file is in scope: `XRay.Office.Vector/Formulas` is a port of starmath's parser and layout.) Also: writing/export of any
 format (X-Ray.Office reads), macro execution (never — X-Ray.Office only reports that macros are
 *present*), and editing.
