@@ -68,6 +68,7 @@ public static class OoxmlMetadata
             LastModifiedBy = Text(core, CoreProperties, "lastModifiedBy"),
             Language = Text(core, DublinCore, "language"),
             Category = Text(core, CoreProperties, "category"),
+            Company = Text(app, ExtendedProperties, "Company"),
             Created = Timestamp(Text(core, DublinCoreTerms, "created")),
             Modified = Timestamp(Text(core, DublinCoreTerms, "modified")),
             Printed = Timestamp(Text(core, CoreProperties, "lastPrinted")),

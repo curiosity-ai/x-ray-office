@@ -1,5 +1,7 @@
 using XRay.Office.Core.Extraction;
+using XRay.Office.Core.Geometry;
 using XRay.Office.Core.Numbers;
+using XRay.Office.Core.Units;
 
 namespace XRay.Office.Spreadsheets.Layout;
 
@@ -37,7 +39,44 @@ public sealed class SheetLayout
     public bool IsHidden { get; init; }
 
     /// <summary>The sheet's print setup, which is its page geometry.</summary>
-    public SheetPrintSetup Setup { get; init; } = SheetPrintSetup.Default;
+    public SheetPrintSetup Setup
+    {
+        get => _setup;
+        init => _setup = value;
+    }
+
+    private SheetPrintSetup _setup = SheetPrintSetup.Default;
+
+    /// <summary>
+    /// The whole sheet on one page as large as it is, whatever its print setup says: no margins, no header or footer
+    /// and no page breaks.
+    /// </summary>
+    /// <remarks>
+    /// For a picture of a sheet rather than a printout of it. Empty when the sheet has nothing to show. A sheet of
+    /// many thousand rows is a very tall page: choose the resolution by the page's size.
+    /// </remarks>
+    public SpreadsheetPages OnOnePage()
+    {
+        SheetRange range = PrintedRange;
+        if (!range.IsValid) return new SpreadsheetPages([]);
+
+        SheetLayout sheet = (SheetLayout)MemberwiseClone();
+        sheet._setup = SheetPrintSetup.Default with
+        {
+            // The columns and rows reach the page rounded to device units, so with exactly their size the last one
+            // could move to a page of its own.
+            PageSize = new DocSize(
+                Grid.Columns.TotalPrintedSize(range.FirstColumn, range.LastColumn) * 1.01 + Length.FromTwips(60),
+                Grid.Rows.TotalPrintedSize(range.FirstRow, range.LastRow) * 1.01 + Length.FromTwips(60)),
+            LeftMargin = Length.Zero,
+            RightMargin = Length.Zero,
+            TopMargin = Length.Zero,
+            BottomMargin = Length.Zero,
+            HeaderText = null,
+            FooterText = null,
+        };
+        return new SpreadsheetPages([sheet]);
+    }
 
     /// <summary>Which epoch this workbook's date serials are counted from.</summary>
     /// <remarks>

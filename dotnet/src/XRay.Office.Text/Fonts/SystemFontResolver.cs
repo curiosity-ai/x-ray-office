@@ -127,10 +127,33 @@ public sealed class SystemFontIndex
     /// <see cref="Build"/> and hands the result to a <see cref="SystemFontResolver"/>.
     /// </para>
     /// </remarks>
-    public static SystemFontIndex Shared => SharedIndex.Value;
+    public static SystemFontIndex Shared => _shared.Value;
 
-    private static readonly Lazy<SystemFontIndex> SharedIndex =
-        new(() => Build(), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static Lazy<SystemFontIndex> _shared = SharedOver([]);
+
+    private static Lazy<SystemFontIndex> SharedOver(IReadOnlyList<string> added)
+        => new(() => Build([.. added, .. DefaultDirectories]), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static IReadOnlyList<string> _additional = [];
+
+    /// <summary>
+    /// Directories that are searched for fonts, with those below them, ahead of <see cref="DefaultDirectories"/>.
+    /// </summary>
+    /// <remarks>
+    /// For an application that ships or is given fonts nobody installed. It is a setting of the process, as the
+    /// installed fonts are, and is meant to be set when it starts: setting it reads the fonts again, and a document
+    /// already being laid out keeps those it started with. A directory that does not exist is ignored.
+    /// </remarks>
+    public static IReadOnlyList<string> AdditionalDirectories
+    {
+        get => _additional;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _additional = [.. value];
+            Volatile.Write(ref _shared, SharedOver(_additional));
+        }
+    }
 
     /// <summary>The extensions a font file may have.</summary>
     private static readonly string[] Extensions = [".ttf", ".otf", ".ttc", ".otc"];

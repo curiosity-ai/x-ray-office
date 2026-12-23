@@ -25,7 +25,7 @@ namespace XRay.Office.Spreadsheets.Tests;
 /// <strong>Four differences from that output are deliberate and are asserted as such below</strong>,
 /// because a test that did not pin them would leave the next reader unable to tell a decision from
 /// a defect: no <c>data-sheets-formula</c> (Calc states it in R1C1 and the model carries the
-/// file's own grammar), no images, no hyperlink anchors, and <c>valign</c> reporting what the file
+/// file's own grammar), no images unless the caller makes them (<see cref="SheetHtmlDrawingTests"/>), no hyperlink anchors, and <c>valign</c> reporting what the file
 /// says rather than what LibreOffice's importer normalises it to.
 /// </para>
 /// </remarks>
