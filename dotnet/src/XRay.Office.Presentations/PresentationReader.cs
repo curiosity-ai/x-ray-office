@@ -34,6 +34,7 @@ public sealed class PresentationReader : IDocumentReader
         DocumentFormat.Ppsx, DocumentFormat.Ppsm,
         DocumentFormat.Ppt, DocumentFormat.Pot, DocumentFormat.Pps,
         DocumentFormat.Odp, DocumentFormat.Otp, DocumentFormat.Fodp,
+        DocumentFormat.Odg, DocumentFormat.Otg, DocumentFormat.Fodg,
         DocumentFormat.Sxi, DocumentFormat.Sti,
     ];
 
@@ -54,6 +55,7 @@ public sealed class PresentationReader : IDocumentReader
             // Wrapped so the deck can be laid out: one OdfDocument serves all three ODF families
             // and only this one paginates into slides.
             DocumentFormat.Odp or DocumentFormat.Otp or DocumentFormat.Fodp
+                or DocumentFormat.Odg or DocumentFormat.Otg or DocumentFormat.Fodg
                 => new OdpDocument(new OdpReader().Read(source, format)),
 
             DocumentFormat.Pptx or DocumentFormat.Pptm or DocumentFormat.Potx or DocumentFormat.Potm

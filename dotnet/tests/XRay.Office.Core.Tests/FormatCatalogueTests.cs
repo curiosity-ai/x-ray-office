@@ -56,6 +56,7 @@ public class FormatCatalogueTests
             DocumentFormat.Xlsx, DocumentFormat.Xlsm, DocumentFormat.Xltx, DocumentFormat.Xltm,
             DocumentFormat.Xls, DocumentFormat.Xlt, DocumentFormat.Xlsb, DocumentFormat.Csv,
             DocumentFormat.Odp, DocumentFormat.Otp, DocumentFormat.Fodp,
+            DocumentFormat.Odg, DocumentFormat.Otg, DocumentFormat.Fodg,
             DocumentFormat.Pptx, DocumentFormat.Pptm, DocumentFormat.Potx, DocumentFormat.Potm,
             DocumentFormat.Ppsx, DocumentFormat.Ppsm,
             DocumentFormat.Ppt, DocumentFormat.Pot, DocumentFormat.Pps,
