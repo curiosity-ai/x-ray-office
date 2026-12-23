@@ -45,11 +45,17 @@ internal static class OdfTextBody
     /// slide-number field. Null leaves every field showing the characters the file stores
     /// against it, which is what a document with no page to resolve against can say.
     /// </param>
+    /// <param name="boxCascade">
+    /// Where the insets, the anchor and the shrinking come from, when that is not
+    /// <paramref name="shapeCascade"/>: a drawing's shape takes its box from its own style and its
+    /// characters only from the named style behind it.
+    /// </param>
     public static SlideTextBody Read(
         OdfFile file,
         IEnumerable<XElement> paragraphs,
         IReadOnlyList<OdfStyleReference> shapeCascade,
-        OdpRunningObjects? fields = null)
+        OdpRunningObjects? fields = null,
+        IReadOnlyList<OdfStyleReference>? boxCascade = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(paragraphs);
@@ -101,9 +107,9 @@ internal static class OdfTextBody
         return new SlideTextBody
         {
             Paragraphs = read,
-            Insets = Insets(file, shapeCascade),
-            Anchor = Anchor(file, shapeCascade),
-            AutoFit = Shrinks(file, shapeCascade),
+            Insets = Insets(file, boxCascade ?? shapeCascade),
+            Anchor = Anchor(file, boxCascade ?? shapeCascade),
+            AutoFit = Shrinks(file, boxCascade ?? shapeCascade),
             FontIndependentLineSpacing = fontIndependent,
         };
     }
@@ -684,6 +690,7 @@ internal static class OdfTextBody
         OdfFile file, IReadOnlyList<OdfStyleReference> cascade, int start, int length)
     {
         OdfTextFormat format = OdfTextFormat.Resolve(file.Styles, cascade);
+        bool isAutomatic = format.Colour is null || file.Styles.HasAutomaticTextColour(cascade);
 
         return new SlideTextRun(
             start,
@@ -692,7 +699,7 @@ internal static class OdfTextBody
             format.FontSize ?? DefaultSize,
             format.IsBold ? 700 : 400,
             format.IsItalic,
-            format.Colour ?? Colour.Black,
+            isAutomatic ? Colour.Black : format.Colour!.Value,
             // `style:text-underline-style` and `style:text-line-through-style`, which
             // `OdfTextFormat` has resolved since it was written and which nothing passed on: a
             // slide's hyperlinks came out the right colour with no rule under them. ODF states
@@ -706,6 +713,7 @@ internal static class OdfTextBody
             // "transparent", which LibreOffice states on every run without one, is no colour.
             Highlight = file.Styles.ResolveProperty(
                 cascade, OdfPropertyKind.Text, OdfNamespaces.FoCompatible, "background-color").AsColour(),
+            HasAutomaticColour = isAutomatic,
         };
     }
 

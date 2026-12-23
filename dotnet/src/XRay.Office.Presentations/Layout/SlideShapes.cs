@@ -316,6 +316,14 @@ public sealed record PlacedPicture(RasterImage? Image, DocRect Destination, doub
     /// </remarks>
     public bool IsInline { get; init; }
 
+    /// <summary>True when this is the picture an embedded object is drawn from.</summary>
+    /// <remarks>
+    /// An object draws its frame's fill beneath itself whatever its picture is
+    /// (<c>svx/source/sdr/primitive2d/sdrole2primitive2d.cxx</c>:71-90), where a graphic leaves
+    /// the fill out under a picture that covers it.
+    /// </remarks>
+    public bool IsObject { get; init; }
+
     /// <summary>
     /// The turn and mirror the picture takes with its shape, about the shape's centre, or the
     /// identity for an upright one.
@@ -342,6 +350,24 @@ public sealed record PlacedText(
 {
     /// <summary>True when the runs are already in slide coordinates.</summary>
     public bool IsUpright => Transform.IsIdentity;
+
+    /// <summary>The same words in the colour a fill starts with, whatever they state.</summary>
+    /// <remarks>A paint that has no colour of its own, such as a picture, leaves them as they are.</remarks>
+    public PlacedText Painted(Paint fill)
+    {
+        Colour? colour = fill switch
+        {
+            SolidPaint solid => solid.Colour,
+            GradientPaint { Stops.Count: > 0 } gradient => gradient.Stops[0].Colour,
+            HatchPaint hatch => hatch.LineColour,
+            _ => null,
+        };
+
+        return colour is not { } painted ? this : this with
+        {
+            Runs = [.. Runs.Select(run => run with { Colour = painted })],
+        };
+    }
 
     /// <summary>
     /// The picture bullets the body's paragraphs are labelled with, in the runs' own coordinates.

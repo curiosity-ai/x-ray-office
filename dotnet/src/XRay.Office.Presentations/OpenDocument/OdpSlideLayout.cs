@@ -47,6 +47,9 @@ internal sealed partial class OdpSlideLayout
         _fonts = fonts;
         _fills = new OdpFills(file);
         _fonts.EmbeddedFaces = EmbeddedFaceOf;
+        _isDrawing = file.Body?.Name.LocalName == "drawing";
+        if (_isDrawing) AddStandardStyle(file);
+        _hiddenLayers = HiddenLayers(file);
     }
 
     /// <summary>
@@ -62,6 +65,9 @@ internal sealed partial class OdpSlideLayout
         => (_embeddedFonts ??= OdfEmbeddedFonts.Read(_file)).FaceKeyFor(family, weight, isItalic);
 
     private OdfEmbeddedFonts? _embeddedFonts;
+
+    /// <summary>What <see cref="DraftColour"/> answers for the background of the page being laid out.</summary>
+    private Colour? _pageColour;
 
     /// <summary>Lays out every <c>draw:page</c> in the document body.</summary>
     public List<LaidOutSlide> Layout()
@@ -86,11 +92,26 @@ internal sealed partial class OdpSlideLayout
 
         OdpRunningObjects fields = OdpRunningObjects.ForPage(_file.Styles, page, index);
 
+        DocSize size = SlideSize(master);
+        DocRect sheet = new(DocPoint.Origin, size);
+        DocRect painted = _isDrawing ? BackgroundArea(page, master, sheet) : sheet;
+        Paint? background = Background(page, master, painted);
+
         List<PlacedShape> shapes = [];
+        _named = null;
+        _pageColour = DraftColour(background);
+        _pageRoots = [page, .. master is null ? [] : (XElement[])[master.Element]];
+        if (painted != sheet && background is not null && background != Paint.Solid(Colour.White))
+        {
+            shapes.Add(new PlacedShape
+            {
+                Outline = GraphicsPath.Rectangle(painted), Bounds = painted, Fill = background,
+            });
+            background = Paint.Solid(Colour.White);
+        }
+
         InheritedShapes(page, master, shapes, fields);
         Walk(page, AffineTransform.Identity, shapes, depth: 0, fields);
-
-        DocSize size = SlideSize(master);
 
         return new LaidOutSlide
         {
@@ -98,7 +119,7 @@ internal sealed partial class OdpSlideLayout
             Size = size,
             Name = Attribute(page, OdfNamespaces.Draw, "name"),
             IsHidden = IsHidden(page),
-            Background = Background(page, master, size),
+            Background = background,
             Shapes = shapes,
         };
     }
@@ -229,10 +250,13 @@ internal sealed partial class OdpSlideLayout
     /// </remarks>
     private DocSize SlideSize(OdfMasterPage? master)
     {
-        DocSize screen16By9 = new(Length.FromMillimetres(280), Length.FromMillimetres(157.5));
+        // A drawing opens on Draw's own sheet, which is the A4 portrait one.
+        DocSize unstated = _isDrawing
+            ? new(Length.FromMillimetres(210), Length.FromMillimetres(297))
+            : new(Length.FromMillimetres(280), Length.FromMillimetres(157.5));
 
         OdfStyle? layout = _file.Styles.FindPageLayout(master?.PageLayoutName);
-        if (layout is null) return screen16By9;
+        if (layout is null) return unstated;
 
         Core.Units.Length width = Property(
             layout, OdfPropertyKind.PageLayout, OdfNamespaces.FoCompatible, "page-width")
@@ -242,7 +266,7 @@ internal sealed partial class OdpSlideLayout
             .AsLength() ?? Length.Zero;
 
         return width <= Length.Zero || height <= Length.Zero
-            ? screen16By9
+            ? unstated
             : new DocSize(width, height);
     }
 
@@ -280,10 +304,8 @@ internal sealed partial class OdpSlideLayout
     /// resolving through the parent chain finds the master's fill without a second lookup. The
     /// master's own style is consulted only when the page names none at all.
     /// </remarks>
-    private Paint? Background(XElement page, OdfMasterPage? master, DocSize size)
+    private Paint? Background(XElement page, OdfMasterPage? master, DocRect sheet)
     {
-        DocRect sheet = new(DocPoint.Origin, size);
-
         foreach (string? name in (string?[])
                  [Attribute(page, OdfNamespaces.Draw, "style-name"), master?.DrawStyleName])
         {
@@ -304,6 +326,15 @@ internal sealed partial class OdpSlideLayout
             if (fill.Is("gradient"))
             {
                 return Gradient(_fills.Gradient(Page(name, "fill-gradient-name").Value), sheet);
+            }
+
+            if (fill.Is("hatch"))
+            {
+                return _fills.Hatch(
+                    Page(name, "fill-hatch-name").Value,
+                    Page(name, "fill-hatch-solid").AsBoolean() == true
+                        ? Page(name, "fill-color").AsColour()
+                        : Colour.White);
             }
 
             if (!fill.Is("bitmap")) return null;
@@ -343,6 +374,12 @@ internal sealed partial class OdpSlideLayout
     {
         foreach (XElement element in parent.Elements())
         {
+            if (element.Name == Scene)
+            {
+                if (IsPrinted(element) && !IsOnHiddenLayer(element)) SceneOf(element, space, shapes);
+                continue;
+            }
+
             if (element.Name.NamespaceName != OdfNamespaces.Draw) continue;
 
             if (background
@@ -353,15 +390,39 @@ internal sealed partial class OdpSlideLayout
                 continue;
             }
 
-            if (!IsPrinted(element)) continue;
+            if (!IsPrinted(element) || IsOnHiddenLayer(element)) continue;
 
             switch (element.Name.LocalName)
             {
                 case "g" when depth < MaxGroupDepth:
                     // A group states no coordinate space of its own in ODF, so descending is a
-                    // plain recursion; only a draw:transform on the group changes anything, and
-                    // LibreOffice writes none.
-                    Walk(element, Space(element, space), shapes, depth + 1, fields, background);
+                    // plain recursion. LibreOffice writes no draw:transform on a group and does not
+                    // read one either: the children stay where they say they are.
+                    Walk(element, space, shapes, depth + 1, fields, background);
+                    break;
+
+                // A hyperlink around a shape, which draws nothing of its own.
+                case "a" when depth < MaxGroupDepth:
+                    Walk(element, space, shapes, depth + 1, fields, background);
+                    break;
+
+                case "path":
+                case "polygon":
+                case "polyline":
+                case "line":
+                    Figure(element, space, fields, shapes);
+                    break;
+
+                case "connector":
+                    Connector(element, space, fields, shapes);
+                    break;
+
+                case "measure":
+                    Dimension(element, space, fields, shapes);
+                    break;
+
+                case "caption":
+                    Caption(element, space, fields, shapes);
                     break;
 
                 case "frame"
@@ -382,9 +443,7 @@ internal sealed partial class OdpSlideLayout
                 case "ellipse":
                 case "circle":
                 case "frame":
-                case "polygon":
-                case "line":
-                    if (Shape(element, space, fields) is { } placed) shapes.Add(placed);
+                    Shape(element, space, fields, shapes);
                     break;
 
                 // draw:page-thumbnail is a live preview of another slide, not a picture, and
@@ -433,9 +492,6 @@ internal sealed partial class OdpSlideLayout
         return display is null or "always" or "printer";
     }
 
-    private static AffineTransform Space(XElement group, AffineTransform space)
-        => Transform(group) is { } own ? AffineTransform.Concat(own, space) : space;
-
     /// <summary>
     /// The shapes a <c>draw:frame</c> holding a <c>table:table</c> draws.
     /// </summary>
@@ -463,13 +519,31 @@ internal sealed partial class OdpSlideLayout
 
         if (size.IsEmpty) return [];
 
+        DrawingTableBox stated = OdfTableGeometry.Read(_file, table);
+
         return SlideTable.Place(
-            OdfTableGeometry.Read(_file, table),
+            stated with
+            {
+                ColumnWidths = Shared(stated.ColumnWidths, size.Width),
+                RowHeights = Shared(stated.RowHeights, size.Height),
+            },
             size,
             AffineTransform.Concat(Placement(frame), space),
             cell => CellBody(cell, fields),
             _fonts,
             Attribute(frame, OdfNamespaces.Draw, "name"));
+    }
+
+    /// <summary>Columns or rows that state no size share what the frame has left.</summary>
+    private static IReadOnlyList<Core.Units.Length> Shared(
+        IReadOnlyList<Core.Units.Length> sizes, Core.Units.Length whole)
+    {
+        int unstated = sizes.Count(size => size <= Core.Units.Length.Zero);
+        Core.Units.Length left = whole;
+        foreach (Core.Units.Length size in sizes) left -= size;
+        if (unstated == 0 || left <= Core.Units.Length.Zero) return sizes;
+
+        return [.. sizes.Select(size => size <= Core.Units.Length.Zero ? left / unstated : size)];
     }
 
     /// <summary>
@@ -517,18 +591,15 @@ internal sealed partial class OdpSlideLayout
     {
         if (cell.TextBody is not { } element) return null;
 
-        List<OdfStyleReference> cascade =
-        [
-            new(element.Attribute(XName.Get("style-name", OdfNamespaces.Table))?.Value,
-                OdfStyleFamily.TableCell),
-        ];
+        List<OdfStyleReference> cascade = 
+            [.. cell.StyleNames.Select(name => new OdfStyleReference(name, OdfStyleFamily.TableCell))];
 
         SlideTextBody body = OdfTextBody.Read(
             _file, element.Descendants(XName.Get("p", OdfNamespaces.Text)), cascade, fields);
 
         if (body.Paragraphs.Count == 0) return null;
 
-        return body with
+        return Coloured(body, DraftColour(cell.Fill)) with
         {
             Insets = cell.Margins,
             Anchor = cell.Anchor switch
@@ -541,23 +612,18 @@ internal sealed partial class OdpSlideLayout
         };
     }
 
-    private PlacedShape? Shape(XElement element, AffineTransform space, OdpRunningObjects fields)
+    private void Shape(
+        XElement element, AffineTransform space, OdpRunningObjects fields, List<PlacedShape> shapes)
     {
-        DocSize size = new(
-            Measure(element, OdfNamespaces.SvgCompatible, "width"),
-            Measure(element, OdfNamespaces.SvgCompatible, "height"));
-
-        if (size.IsEmpty) return null;
-
-        AffineTransform placement = AffineTransform.Concat(Placement(element), space);
+        IReadOnlyList<OdfStyleReference> cascade = StyleCascade(element);
+        (DocSize size, AffineTransform placement) = Settled(element, space, cascade, fields);
+        if (size.IsEmpty) return;
 
         XElement? geometry = element.Element(XName.Get("enhanced-geometry", OdfNamespaces.Draw));
         CustomShapeGeometry.Geometry outline = Geometry(element, geometry, size);
 
         // What is filled, what is stroked and what is shaded, all of which a subpath states for
-        // itself. Split before the mirror, because a subpath has to be mirrored too. Only the
-        // preset fallback reports subpaths today — `OdfEnhancedGeometry` skips the `F` and `S`
-        // commands — so a stated `draw:enhanced-path` is painted whole, exactly as before.
+        // itself. Split before the mirror, because a subpath has to be mirrored too.
         PaintedGeometry painted =
             SlidePresetGeometry.Painted(outline, AffineTransform.Identity, outline.Outline);
 
@@ -575,7 +641,6 @@ internal sealed partial class OdpSlideLayout
                 Outline = ShapeTransform.Apply(placement, Mirrored(part.Outline, geometry, size)),
             }),
         ];
-        IReadOnlyList<OdfStyleReference> cascade = StyleCascade(element);
         DocRect bounds = ShapeTransform.PlacedBounds(placement, size);
 
         // The fill is computed in slide coordinates for an upright shape and in the shape's own
@@ -587,8 +652,11 @@ internal sealed partial class OdpSlideLayout
             ? new DocRect(ShapeTransform.Apply(placement, DocPoint.Origin), size)
             : new DocRect(DocPoint.Origin, size);
 
-        Paint? fill = Fill(cascade, box);
-        if (!upright && fill is GradientPaint gradient) fill = gradient with { Transform = placement };
+        Paint? fill = IsOpenArc(element) ? null : Fill(cascade, box);
+        if (!upright && fill is GradientPaint gradient) fill = gradient with
+        {
+            Transform = AffineTransform.Concat(gradient.Transform, placement),
+        };
 
         // WordArt replaces the whole shape, exactly as it does on the PPTX side: the curves become
         // the outline, the shape's own path, pen and shadow go, and the words leave the text layer.
@@ -603,17 +671,38 @@ internal sealed partial class OdpSlideLayout
         // converted from `pptx`, the `draw:fill-color` it wrote *is* that copied run colour.
         if (Warped(element, geometry, size, cascade, fields) is { } warped)
         {
-            return new PlacedShape
+            shapes.Add(new PlacedShape
             {
                 Name = Attribute(element, OdfNamespaces.Draw, "name"),
                 Outline = ShapeTransform.Apply(placement, warped),
                 Bounds = bounds,
                 Fill = fill,
                 Picture = Picture(element, bounds, ShapeTransform.TurnOf(placement, bounds)),
-            };
+            });
+            return;
         }
 
-        return new PlacedShape
+        // The path of a Fontwork is what its words follow and is never drawn. One of a kind this
+        // reader cannot bend keeps its words, straight and in the colour of the shape.
+        bool isGuide = Attribute(geometry, OdfNamespaces.Draw, "text-path") == "true";
+        PlacedText? text = Text(
+            element, geometry, outline.TextRectangle, placement, cascade, fields, isGuide ? null : fill);
+        if (isGuide && text is not null && fill is not null) text = text.Painted(fill);
+
+        if (!isGuide && fill is null && upright && SingleBitmap(cascade, box) is { } single) shapes.Add(single);
+
+        PlacedPicture? picture = Picture(element, bounds, ShapeTransform.TurnOf(placement, bounds));
+
+        // A picture's line runs round it rather than half over it
+        // (`svx/source/sdr/primitive2d/sdrgrafprimitive2d.cxx`:68-93).
+        if (picture is not null && Line(cascade) is { } pen)
+        {
+            Core.Units.Length half = pen.Width / 2;
+            localStroke = GraphicsPath.Rectangle(new DocRect(
+                -half, -half, size.Width + pen.Width, size.Height + pen.Width));
+        }
+
+        PlacedShape placed = new()
         {
             Name = Attribute(element, OdfNamespaces.Draw, "name"),
             Outline = ShapeTransform.Apply(placement, local),
@@ -622,15 +711,17 @@ internal sealed partial class OdpSlideLayout
             StrokeOutline = ShapeTransform.Apply(placement, localStroke),
             ShadedParts = shaded,
             Bounds = bounds,
-            Fill = fill,
-            Picture = Picture(element, bounds, ShapeTransform.TurnOf(placement, bounds)),
-            Line = Line(cascade),
-            Text = Text(element, geometry, outline.TextRectangle, placement, cascade, fields),
+            Fill = isGuide ? null : fill,
+            Picture = picture,
+            Text = text,
             Shadow = Shadow(cascade),
             Glow = Glow(element, cascade),
             SoftEdge = SoftEdge(element, cascade),
             TextGlow = TextGlow(cascade),
         };
+
+        if (isGuide) shapes.Add(placed);
+        else AddLined(shapes, cascade, placed);
     }
 
     /// <summary>
@@ -823,7 +914,16 @@ internal sealed partial class OdpSlideLayout
             return stated;
         }
 
-        return SlidePresetGeometry.Of(Preset(element, geometry), size);
+        if (Primitive(element, size) is { } drawn)
+            return new CustomShapeGeometry.Geometry(drawn, new DocRect(DocPoint.Origin, size));
+
+        CustomShapeGeometry.Geometry preset = SlidePresetGeometry.Of(Preset(element, geometry), size);
+
+        // A plain ellipse has its words in the whole of its box, where a custom shape of the same
+        // form has them in the box inside it (`svx/source/sdr/primitive2d/sdrellipseprimitive2d.cxx`:90-101).
+        return element.Name.LocalName is "ellipse" or "circle"
+            ? preset with { TextRectangle = new DocRect(DocPoint.Origin, size) }
+            : preset;
     }
 
     /// <summary>
@@ -835,11 +935,15 @@ internal sealed partial class OdpSlideLayout
     /// </remarks>
     private static AffineTransform Placement(XElement element)
     {
-        if (Transform(element) is { } transform) return transform;
-
-        return AffineTransform.Translation(
+        AffineTransform position = AffineTransform.Translation(
             Measure(element, OdfNamespaces.SvgCompatible, "x").Emu,
             Measure(element, OdfNamespaces.SvgCompatible, "y").Emu);
+
+        // Both, in that order, when a file states both; LibreOffice writes one or the other
+        // (`SdXMLShapeContext::SetTransformation`, xmloff/source/draw/ximpshap.cxx:531-572).
+        return Transform(element) is { } transform
+            ? AffineTransform.Concat(position, transform)
+            : position;
     }
 
     /// <summary>
@@ -925,7 +1029,7 @@ internal sealed partial class OdpSlideLayout
     /// A shape has one or the other in practice, but a placeholder that has been given a local
     /// override has both, and then the graphic style is the one that must win.
     /// </remarks>
-    private static List<OdfStyleReference> StyleCascade(XElement element) =>
+    private List<OdfStyleReference> StyleCascade(XElement element) => _isDrawing ? DrawingStyle(element) :
     [
         new(Attribute(element, OdfNamespaces.Presentation, "style-name"), OdfStyleFamily.Presentation),
         new(Attribute(element, OdfNamespaces.Draw, "style-name"), OdfStyleFamily.Graphic),
@@ -965,16 +1069,40 @@ internal sealed partial class OdpSlideLayout
 
         if (fill.Is("solid"))
         {
-            return Graphic(cascade, OdfNamespaces.Draw, "fill-color").AsColour() is { } colour
-                ? Paint.Solid(colour)
-                : null;
+            if (Graphic(cascade, OdfNamespaces.Draw, "fill-color").AsColour() is not { } colour)
+                return null;
+
+            if (_fills.Opacity(
+                    Graphic(cascade, OdfNamespaces.Draw, "opacity-name").Value, colour) is { } faded)
+            {
+                return Gradient(faded, box);
+            }
+
+            return Paint.Solid(colour.WithAlpha(Opacity(cascade, "opacity", OdfNamespaces.Draw)));
+        }
+
+        if (fill.Is("hatch"))
+        {
+            return _fills.Hatch(
+                Graphic(cascade, OdfNamespaces.Draw, "fill-hatch-name").Value,
+                Graphic(cascade, OdfNamespaces.Draw, "fill-hatch-solid").AsBoolean() == true
+                    ? Graphic(cascade, OdfNamespaces.Draw, "fill-color").AsColour()
+                    : null);
         }
 
         if (fill.Is("gradient"))
         {
+            if (_fills.Gradient(Graphic(cascade, OdfNamespaces.Draw, "fill-gradient-name").Value)
+                is not { } gradient)
+            {
+                return null;
+            }
+
             return Gradient(
-                _fills.Gradient(
-                    Graphic(cascade, OdfNamespaces.Draw, "fill-gradient-name").Value),
+                _fills.Opacity(Graphic(cascade, OdfNamespaces.Draw, "opacity-name").Value, Colour.Black)
+                    is { } faded
+                    ? gradient.Under(faded)
+                    : gradient.Faded(Opacity(cascade, "opacity", OdfNamespaces.Draw) / 255.0),
                 box);
         }
 
@@ -1015,7 +1143,9 @@ internal sealed partial class OdpSlideLayout
             case "axial":
                 return GradientGeometry.Linear(
                     box, dx, dy,
-                    GradientGeometry.Axial(gradient.StartColour, gradient.EndColour, gradient.Border));
+                    gradient.Stops is null
+                        ? GradientGeometry.Axial(gradient.StartColour, gradient.EndColour, gradient.Border)
+                        : Axial(gradient));
 
             case "radial":
             case "ellipsoid":
@@ -1030,10 +1160,7 @@ internal sealed partial class OdpSlideLayout
                 };
 
                 IReadOnlyList<GradientStop> stops = GradientGeometry.WithBorder(
-                    [
-                        new GradientStop(0, gradient.EndColour),
-                        new GradientStop(1, gradient.StartColour),
-                    ],
+                    [.. gradient.Ramp.Reverse().Select(stop => stop with { Offset = 1 - stop.Offset })],
                     gradient.Border,
                     atEnd: true);
 
@@ -1041,19 +1168,131 @@ internal sealed partial class OdpSlideLayout
                     box.Left + (box.Width * gradient.CentreX),
                     box.Top + (box.Height * gradient.CentreY));
 
-                return GradientGeometry.Centred(kind, box, centre, stops);
+                return Turned(
+                    GradientGeometry.Centred(kind, box, centre, stops), box, gradient);
             }
 
             default:
                 return GradientGeometry.Linear(
                     box, dx, dy,
                     GradientGeometry.WithBorder(
-                        [
-                            new GradientStop(0, gradient.StartColour),
-                            new GradientStop(1, gradient.EndColour),
-                        ],
+                        gradient.Ramp,
                         gradient.Border));
         }
+    }
+
+    /// <summary>An axial gradient of more than two colours: its ramp outwards both ways.</summary>
+    private static GradientStop[] Axial(OdpGradient gradient)
+    {
+        double reach = Math.Clamp(1 - gradient.Border, 0, 1) / 2;
+
+        return
+        [
+            .. gradient.Ramp.Reverse().Select(stop => stop with { Offset = 0.5 - (stop.Offset * reach) }),
+            .. gradient.Ramp.Select(stop => stop with { Offset = 0.5 + (stop.Offset * reach) }),
+        ];
+    }
+
+    /// <summary>
+    /// The frame a square or rectangular gradient shrinks from, and the turn of the three centred
+    /// styles that have a direction.
+    /// </summary>
+    /// <remarks>
+    /// <c>initRectGradientInfo</c> and <c>initEllipticalGradientInfo</c>
+    /// (<c>basegfx/source/tools/gradienttools.cxx</c>:125-268): a square one starts from the
+    /// longer side both ways, and a turned rectangle is first grown until it still covers the
+    /// shape. The centre moves the whole frame rather than the point it closes on.
+    /// </remarks>
+    private static GradientPaint Turned(GradientPaint paint, DocRect box, OdpGradient gradient)
+    {
+        if (paint.Kind == GradientKind.Radial) return paint;
+
+        if (paint.Kind == GradientKind.Rectangular)
+        {
+            double width = box.Width.Emu, height = box.Height.Emu;
+            if (gradient.Style == "square") width = height = Math.Max(width, height);
+
+            double cos = Math.Abs(Math.Cos(gradient.Angle)), sin = Math.Abs(Math.Sin(gradient.Angle));
+            DocSize frame = new(
+                Core.Units.Length.FromEmu((long)Math.Round((width * cos) + (height * sin))),
+                Core.Units.Length.FromEmu((long)Math.Round((height * cos) + (width * sin))));
+
+            paint = paint with
+            {
+                Frame = new DocRect(
+                    paint.Start.X - (frame.Width / 2), paint.Start.Y - (frame.Height / 2),
+                    frame.Width, frame.Height),
+            };
+        }
+
+        if (gradient.Angle == 0) return paint;
+
+        AffineTransform turn = AffineTransform.Concat(
+            AffineTransform.Concat(
+                AffineTransform.Translation(-paint.Start.X.Emu, -paint.Start.Y.Emu),
+                AffineTransform.Rotation(-gradient.Angle)),
+            AffineTransform.Translation(paint.Start.X.Emu, paint.Start.Y.Emu));
+
+        return paint with { Transform = AffineTransform.Concat(paint.Transform, turn) };
+    }
+
+    /// <summary>
+    /// The one colour a fill counts as when the colour of the words on it is chosen, or null when
+    /// it has none.
+    /// </summary>
+    /// <remarks>
+    /// <c>GetDraftFillColor</c> (<c>svx/source/svdraw/svdetc.cxx</c>:242-330): the average of a
+    /// gradient's two ends, of a hatch and what is beneath it, thinned towards white by the fill's
+    /// transparency. A picture's average would mean decoding it and is not taken.
+    /// </remarks>
+    private static Colour? DraftColour(Paint? fill) => fill switch
+    {
+        SolidPaint solid => OnWhite(solid.Colour),
+        GradientPaint { Stops.Count: > 0 } gradient => OnWhite(
+            Average(gradient.Stops[0].Colour, gradient.Stops[^1].Colour)),
+        HatchPaint hatch => Average(hatch.LineColour, hatch.Background ?? Colour.White),
+        _ => null,
+    };
+
+    private static Colour Average(Colour a, Colour b) => new(
+        (byte)((a.R + b.R) / 2), (byte)((a.G + b.G) / 2), (byte)((a.B + b.B) / 2), (byte)((a.A + b.A) / 2));
+
+    private static Colour OnWhite(Colour colour)
+    {
+        double share = colour.A / 255.0;
+        byte Thin(byte channel) => (byte)Math.Round((channel * share) + (255 * (1 - share)));
+        return new Colour(Thin(colour.R), Thin(colour.G), Thin(colour.B));
+    }
+
+    /// <summary>Words that leave their colour to the renderer are white on a dark ground.</summary>
+    /// <remarks>
+    /// <c>SdrObject::setSuitableOutlinerBg</c> (<c>svx/source/svdraw/svdotextdecomposition.cxx</c>
+    /// :335-346) hands EditEngine the shape's fill, or the page's behind a shape that has none, and
+    /// <c>ImpEditEngine</c> answers an automatic colour with white when that is dark. A run's own
+    /// highlight comes before either (<c>GetAutoColor</c>,
+    /// <c>editeng/source/editeng/impedit3.cxx</c>:4789-4797).
+    /// </remarks>
+    private static SlideTextBody Coloured(SlideTextBody body, Colour? ground)
+    {
+        if (!body.Paragraphs.Any(paragraph => paragraph.Runs.Any(OnDark))) return body;
+
+        return body with
+        {
+            Paragraphs =
+            [
+                .. body.Paragraphs.Select(paragraph => paragraph with
+                {
+                    Runs =
+                    [
+                        .. paragraph.Runs.Select(
+                            run => OnDark(run) ? run with { Colour = Colour.White } : run),
+                    ],
+                }),
+            ],
+        };
+
+        bool OnDark(SlideTextRun run)
+            => run.HasAutomaticColour && (run.Highlight is { A: > 0 } own ? own : ground) is { IsDark: true };
     }
 
     /// <summary>
@@ -1075,8 +1314,24 @@ internal sealed partial class OdpSlideLayout
         }
 
         OdfProperty repeat = Graphic(cascade, OdfNamespaces.Style, "repeat");
-        if (repeat.Is("stretch")) return new BitmapPaint(image, box.Size, box.Origin, Stretch: true);
-        if (repeat.HasValue && !repeat.Is("repeat")) return null;
+        if (repeat.Is("stretch"))
+        {
+            return new BitmapPaint(image, box.Size, box.Origin, Stretch: true)
+            {
+                Opacity = Opacity(cascade, "opacity", OdfNamespaces.Draw) / 255.0,
+            };
+        }
+
+        return repeat.HasValue && !repeat.Is("repeat") ? null : Tile(cascade, box);
+    }
+
+    private BitmapPaint? Tile(IReadOnlyList<OdfStyleReference> cascade, DocRect box)
+    {
+        if (_fills.Image(Graphic(cascade, OdfNamespaces.Draw, "fill-image-name").Value)
+            is not { } image)
+        {
+            return null;
+        }
 
         DocSize natural = SlideImages.NaturalSize(image.EncodedBytes.Span) ?? box.Size;
         DocSize tile = new(
@@ -1096,7 +1351,10 @@ internal sealed partial class OdpSlideLayout
             new DocPoint(
                 origin.X + (tile.Width * Offset(cascade, "fill-image-ref-point-x")),
                 origin.Y + (tile.Height * Offset(cascade, "fill-image-ref-point-y"))),
-            Stretch: false);
+            Stretch: false)
+        {
+            Opacity = Opacity(cascade, "opacity", OdfNamespaces.Draw) / 255.0,
+        };
     }
 
     /// <summary>One edge of a tile: a length, a percentage of the shape, or the picture's own.</summary>
@@ -1146,8 +1404,14 @@ internal sealed partial class OdpSlideLayout
     {
         if (element.Name.LocalName != "frame") return null;
 
-        XElement? image = element.Element(XName.Get("image", OdfNamespaces.Draw));
-        (RasterImage? raster, Lazy<VectorImage>? vector, bool isInline) = _fills.Drawable(image);
+        RasterImage? raster = null;
+        Lazy<VectorImage>? vector = null;
+        bool isInline = false;
+        foreach (XElement image in element.Elements(XName.Get("image", OdfNamespaces.Draw)))
+        {
+            (raster, vector, isInline) = _fills.Drawable(image);
+            if (raster is not null || vector is not null) break;
+        }
 
         // A formula is laid out when it has no picture beside it, as LibreOffice does.
         if (raster is null && vector is null && OdfFormula.Draw(element, _file) is { Image: var formula })
@@ -1155,7 +1419,13 @@ internal sealed partial class OdpSlideLayout
 
         return raster is null && vector is null
             ? null
-            : new PlacedPicture(raster, bounds) { Vector = vector, IsInline = isInline, Turn = turn };
+            : new PlacedPicture(raster, bounds) 
+            {
+                Vector = vector,
+                IsInline = isInline,
+                IsObject = element.Elements().Any(child => child.Name.LocalName is "object" or "object-ole"),
+                Turn = turn,
+            };
     }
 
     /// <summary>
@@ -1178,8 +1448,32 @@ internal sealed partial class OdpSlideLayout
             Graphic(cascade, OdfNamespaces.SvgCompatible, "stroke-width").AsLength()
             ?? Core.Units.Length.Zero;
 
-        return new Stroke(Paint.Solid(colour), width);
+        return new Stroke(
+            Paint.Solid(colour.WithAlpha(
+                Opacity(cascade, "stroke-opacity", OdfNamespaces.SvgCompatible))),
+            width,
+            Graphic(cascade, OdfNamespaces.SvgCompatible, "stroke-linecap").Value switch
+            {
+                "round" => LineCap.Round,
+                "square" => LineCap.Square,
+                _ => LineCap.Butt,
+            },
+            Graphic(cascade, OdfNamespaces.Draw, "stroke-linejoin").Value switch
+            {
+                "miter" => LineJoin.Miter,
+                "bevel" => LineJoin.Bevel,
+                _ => LineJoin.Round,
+            },
+            DashPattern: stroke.Is("dash")
+                ? _fills.Dash(Graphic(cascade, OdfNamespaces.Draw, "stroke-dash").Value, width)
+                : null);
     }
+
+    private byte Opacity(IReadOnlyList<OdfStyleReference> cascade, string name, string ns)
+        => Alpha(1 - Math.Clamp(
+            OdpFills.Percentage(Graphic(cascade, ns, name).Value)
+            ?? Graphic(cascade, ns, name).AsDouble()
+            ?? 1, 0, 1));
 
     private PlacedText? Text(
         XElement element,
@@ -1187,14 +1481,21 @@ internal sealed partial class OdpSlideLayout
         DocRect rectangle,
         AffineTransform placement,
         IReadOnlyList<OdfStyleReference> cascade,
-        OdpRunningObjects fields)
+        OdpRunningObjects fields,
+        Paint? fill)
     {
-        SlideTextBody body = OdfTextBody.Read(
-            _file, Paragraphs(element), [.. cascade, TextStyle(element)], fields);
-        if (body.Paragraphs.Count == 0) return null;
-
         double turn = TextRotation(geometry);
+        if (_isDrawing) return DrawingText(element, rectangle, placement, turn, cascade, fields, fill);
 
+        SlideTextBody body = Coloured(
+            OdfTextBody.Read(_file, Paragraphs(element), [.. cascade, TextStyle(element)], fields),
+            DraftColour(fill) ?? _pageColour);
+        return body.Paragraphs.Count == 0 ? null : Placed(body, rectangle, placement, turn);
+    }
+
+    private PlacedText? Placed(
+        SlideTextBody body, DocRect rectangle, AffineTransform placement, double turn)
+    {
         bool upright = turn == 0.0
                        && placement.A == 1 && placement.B == 0
                        && placement.C == 0 && placement.D == 1;

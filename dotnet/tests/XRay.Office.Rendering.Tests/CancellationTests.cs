@@ -333,6 +333,7 @@ public sealed class CancellationTests
     [InlineData("ppt-features.ppt")]
     [InlineData("sheet-shape-group-margin.xls")]
     [InlineData("chart-bar-deck.odp")]
+    [InlineData("odg-connectors.fodg")]
     public void ACancellationDuringTheReadIsNeverSwallowedIntoADiagnostic(string file)
     {
         // A reader that turned the cancellation into "the part could not be read" would return a document

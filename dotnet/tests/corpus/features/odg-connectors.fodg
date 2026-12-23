@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.graphics">
+ <office:styles>
+  <draw:stroke-dash draw:name="Dash" draw:style="rect" draw:dots1="2" draw:dots1-length="0.1cm" draw:dots2="1" draw:dots2-length="0.4cm" draw:distance="0.1cm"/>
+  <draw:marker draw:name="Triangle" svg:viewBox="0 0 20 30" svg:d="M10 0l-10 30h20z"/>
+  <draw:marker draw:name="Round" svg:viewBox="0 0 1131 1131" svg:d="M462 1118l-102-29-102-51-93-72-72-93-51-102-29-102-13-105 13-102 29-106 51-102 72-89 93-72 102-50 102-34 106-9 101 9 106 34 98 50 93 72 72 89 51 102 29 106 13 102-13 105-29 102-51 102-72 93-93 72-98 51-106 29-101 13z"/>
+  <draw:hatch draw:name="H" draw:style="double" draw:color="#3465a4" draw:distance="0.3cm" draw:rotation="450"/>
+  <draw:opacity draw:name="O" draw:style="linear" draw:start="100%" draw:end="0%" draw:angle="0" draw:border="0%"/>
+  <style:style style:name="standard" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-width="0cm" svg:stroke-color="#000000" draw:fill="solid" draw:fill-color="#cfe2f3" draw:textarea-horizontal-align="justify" draw:textarea-vertical-align="middle" draw:auto-grow-height="false" fo:padding-top="0.1cm" fo:padding-bottom="0.1cm" fo:padding-left="0.1cm" fo:padding-right="0.1cm" fo:wrap-option="wrap"/><style:paragraph-properties fo:text-align="center"/><style:text-properties style:font-name="Liberation Sans" fo:font-family="'Liberation Sans'" fo:font-size="10pt"/></style:style>
+ </office:styles>
+ <office:automatic-styles>
+  <style:style style:name="c1" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties svg:stroke-width="0.05cm" draw:marker-end="Triangle" draw:marker-end-width="0.3cm" draw:fill="none"/></style:style>
+  <style:style style:name="c2" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:stroke="dash" draw:stroke-dash="Dash" svg:stroke-width="0.05cm" svg:stroke-color="#c00000" draw:marker-start="Round" draw:marker-start-width="0.25cm" draw:marker-start-center="true" draw:marker-end="Triangle" draw:marker-end-width="0.3cm" draw:fill="none" draw:textarea-vertical-align="top"/></style:style>
+  <style:style style:name="h" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:fill="hatch" draw:fill-hatch-name="H" draw:fill-hatch-solid="true" draw:fill-color="#ffffcc"/></style:style>
+  <style:style style:name="t" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:fill="solid" draw:fill-color="#c00000" draw:opacity="40%" svg:stroke-opacity="50%" svg:stroke-width="0.2cm"/></style:style>
+  <style:style style:name="o" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:fill="solid" draw:fill-color="#006600" draw:opacity-name="O"/></style:style>
+  <style:style style:name="m" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:marker-start="Triangle" draw:marker-start-width="0.2cm" draw:marker-end="Triangle" draw:marker-end-width="0.2cm" draw:fill="none" draw:line-distance="0.5cm" draw:guide-overhang="0.2cm" draw:guide-distance="0.1cm"/></style:style>
+  <style:style style:name="m2" style:family="graphic" style:parent-style-name="m"/>
+  <style:page-layout style:name="PM0"><style:page-layout-properties fo:page-width="21cm" fo:page-height="21cm" fo:margin-top="1cm" fo:margin-bottom="1cm" fo:margin-left="1cm" fo:margin-right="1cm"/></style:page-layout>
+ </office:automatic-styles>
+ <office:master-styles><draw:layer-set><draw:layer draw:name="layout"/><draw:layer draw:name="hid" draw:display="none"/></draw:layer-set><style:master-page style:name="Default" style:page-layout-name="PM0"/></office:master-styles>
+ <office:body><office:drawing>
+  <draw:page draw:name="page1" draw:master-page-name="Default">
+   <draw:rect xml:id="a" draw:id="a" draw:style-name="standard" draw:layer="layout" svg:x="1cm" svg:y="1cm" svg:width="3cm" svg:height="1.5cm"><text:p>A</text:p></draw:rect>
+   <draw:rect xml:id="b" draw:id="b" draw:style-name="standard" draw:layer="layout" svg:x="7cm" svg:y="3cm" svg:width="3cm" svg:height="1.5cm"><text:p>B</text:p></draw:rect>
+   <draw:ellipse xml:id="c" draw:id="c" draw:style-name="standard" draw:layer="layout" svg:x="1cm" svg:y="6cm" svg:width="3cm" svg:height="2cm"><text:p>C</text:p><draw:glue-point draw:id="4" svg:x="-5cm" svg:y="0cm" draw:align="center" draw:escape-direction="left"/></draw:ellipse>
+   <draw:rect xml:id="d" draw:id="d" draw:style-name="standard" draw:layer="layout" svg:x="14cm" svg:y="1cm" svg:width="3cm" svg:height="1.5cm"><text:p>D</text:p></draw:rect>
+   <draw:connector draw:style-name="c1" draw:layer="layout" draw:start-shape="a" draw:start-glue-point="1" draw:end-shape="b" draw:end-glue-point="0"><text:p>ab</text:p></draw:connector>
+   <draw:connector draw:style-name="c2" draw:layer="layout" draw:start-shape="b" draw:start-glue-point="2" draw:end-shape="c" draw:end-glue-point="1"/>
+   <draw:connector draw:style-name="c1" draw:layer="layout" draw:type="curve" draw:start-shape="b" draw:start-glue-point="1" draw:end-shape="d" draw:end-glue-point="2"/>
+   <draw:connector draw:style-name="c1" draw:layer="layout" draw:type="lines" draw:start-shape="a" draw:start-glue-point="0" draw:end-shape="d" draw:end-glue-point="0"/>
+   <draw:connector draw:style-name="c2" draw:layer="layout" draw:type="line" draw:start-shape="c" draw:start-glue-point="2" draw:end-shape="d" draw:end-glue-point="3"/>
+   <draw:connector draw:style-name="c1" draw:layer="layout" draw:start-shape="a" draw:start-glue-point="3" draw:end-shape="c" draw:end-glue-point="3"/>
+   <draw:connector draw:style-name="c1" draw:layer="layout" draw:start-shape="d" draw:start-glue-point="1" draw:end-shape="b" draw:end-glue-point="3" draw:line-skew="0.5cm"/>
+   <draw:connector draw:style-name="c1" draw:layer="layout" draw:start-shape="c" draw:end-shape="b"/>
+   <draw:connector draw:style-name="c1" draw:layer="layout" svg:x1="1cm" svg:y1="9.5cm" svg:x2="5cm" svg:y2="11cm"/>
+   <draw:connector draw:style-name="c1" draw:layer="layout" draw:type="curve" svg:x1="1cm" svg:y1="11.5cm" svg:x2="5cm" svg:y2="13cm"/>
+   <draw:line draw:style-name="c2" draw:layer="layout" svg:x1="6cm" svg:y1="13cm" svg:x2="10cm" svg:y2="10cm"><text:p>slope</text:p></draw:line>
+   <draw:rect draw:style-name="h" draw:layer="layout" svg:x="11cm" svg:y="6cm" svg:width="3cm" svg:height="2cm" draw:corner-radius="0.5cm"/>
+   <draw:rect draw:style-name="t" draw:layer="layout" svg:x="13cm" svg:y="7cm" svg:width="3cm" svg:height="2cm"/>
+   <draw:rect draw:style-name="o" draw:layer="layout" svg:x="17cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"/>
+   <draw:rect draw:style-name="t" draw:layer="hid" svg:x="0cm" svg:y="18cm" svg:width="3cm" svg:height="2cm"/>
+   <draw:measure draw:style-name="m" draw:layer="layout" svg:x1="11cm" svg:y1="12cm" svg:x2="17cm" svg:y2="12cm"><text:p>6.00 cm</text:p></draw:measure>
+   <draw:measure draw:style-name="m" draw:layer="layout" svg:x1="19cm" svg:y1="11cm" svg:x2="19cm" svg:y2="16cm"><text:p>5.00 cm</text:p></draw:measure>
+   <draw:measure draw:style-name="m" draw:layer="layout" svg:x1="12cm" svg:y1="14cm" svg:x2="12.4cm" svg:y2="14cm"><text:p>0.40 cm</text:p></draw:measure>
+   <draw:circle draw:style-name="standard" draw:layer="layout" svg:x="1cm" svg:y="14cm" svg:width="2cm" svg:height="2cm" draw:kind="section" draw:start-angle="30" draw:end-angle="300"/>
+   <draw:circle draw:style-name="standard" draw:layer="layout" svg:x="4cm" svg:y="14cm" svg:width="2cm" svg:height="2cm" draw:kind="cut" draw:start-angle="0" draw:end-angle="120"/>
+   <draw:circle draw:style-name="c1" draw:layer="layout" svg:x="7cm" svg:y="14cm" svg:width="2cm" svg:height="2cm" draw:kind="arc" draw:start-angle="0" draw:end-angle="200"/>
+   <draw:caption draw:style-name="standard" draw:layer="layout" svg:x="12cm" svg:y="16.5cm" svg:width="4cm" svg:height="1.5cm" draw:caption-point-x="-2cm" draw:caption-point-y="3cm"><text:p>caption</text:p></draw:caption>
+   <draw:g draw:transform="rotate(0.3) translate(2cm 18cm)"><draw:rect draw:style-name="standard" draw:layer="layout" svg:x="0cm" svg:y="0cm" svg:width="3cm" svg:height="1cm"><text:p>group</text:p></draw:rect><draw:polygon draw:style-name="standard" draw:layer="layout" svg:x="3.5cm" svg:y="0cm" svg:width="2cm" svg:height="1cm" svg:viewBox="0 0 200 100" draw:points="0,100 100,0 200,100"/></draw:g>
+   <draw:path draw:style-name="standard" draw:layer="layout" svg:x="6cm" svg:y="17cm" svg:width="3cm" svg:height="2cm" svg:viewBox="0 0 300 200" svg:d="M0 100c0-133 300-133 300 0s-300 133-300 0zM100 60h100v80h-100z"><text:p>path</text:p></draw:path>
+  </draw:page>
+ </office:drawing></office:body>
+</office:document>

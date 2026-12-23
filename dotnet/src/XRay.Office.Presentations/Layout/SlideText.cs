@@ -718,6 +718,11 @@ public readonly record struct SlideTextRun(
     /// <see cref="SmallCapitalProportion"/> of a size that still decides how tall its line is.
     /// </summary>
     public bool IsSmallCapital { get; init; }
+
+    /// <summary>
+    /// The file names no colour for the run, so that it depends on the ground it is on.
+    /// </summary>
+    public bool HasAutomaticColour { get; init; }
 }
 
 /// <summary>

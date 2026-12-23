@@ -1084,7 +1084,11 @@ public static partial class SlideTextLayout
                         Appended(box, faceAscent, faceHeight, paragraph, paragraphIndex),
                         paragraph, scaling, fonts, body.Device)
                     : Spaced(
-                        new PlacedLine(box, faceAscent, faceLine, faceHeight),
+                        new PlacedLine(
+                            box,
+                            FaceAscent(paragraph.LineSpacing, faceAscent, faceHeight, faceLine),
+                            faceLine,
+                            faceHeight),
                         scaling));
                 continue;
             }
@@ -1316,7 +1320,11 @@ public static partial class SlideTextLayout
             FormattedRun run = runs[i];
             bool touches = run.Start < end && start < run.End;
             bool contains = start == end && run.Covers(start);
-            if (!touches && !contains) continue;
+
+            // An empty paragraph is as tall as the text that would go on it: its one run covers no
+            // character, not even the position it is at. See LargestSize.
+            bool stands = i == 0 && start == end && run.Length == 0;
+            if (!touches && !contains && !stands) continue;
 
             LineMetrics metrics = LineSpacing.Resolve(run.Face, device);
             Length up = Rounded(metrics.ScaledAscent(run.LineEmSize));
@@ -1923,6 +1931,26 @@ public static partial class SlideTextLayout
 
         return em + (height - natural);
     }
+
+    /// <summary>
+    /// Where the baseline sits in a line of the face's own metrics once the paragraph's line
+    /// spacing has been applied to it.
+    /// </summary>
+    /// <remarks>
+    /// The same four-way chain as the fixed-cell-height branch, because EditEngine has only one
+    /// (<c>editeng/source/editeng/impedit3.cxx:1528-1602</c>): a stated height and a proportion
+    /// above a hundred per cent both move the ascent by the whole of the height's change, a smaller
+    /// proportion caps it at four fifths of the new height. Leaving the ascent alone drew a line
+    /// where LibreOffice does only at single spacing, and put the first baseline of an OpenDocument
+    /// text at 150% half a line too high.
+    /// </remarks>
+    private static Length FaceAscent(
+        LineSpacingRule rule, Length ascent, Length natural, Length height)
+        => Proportion(rule) is { } proportion
+            ? ProportionedAscent(ascent, natural, height, proportion)
+            : rule.Mode is LineSpacingMode.Exact or LineSpacingMode.AtLeast
+                ? ascent + (height - natural)
+                : ascent;
 
     /// <summary>
     /// The line EditEngine <em>appends</em> — for an empty paragraph, and after a paragraph's

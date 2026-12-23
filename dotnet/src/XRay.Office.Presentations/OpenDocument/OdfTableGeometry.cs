@@ -84,6 +84,7 @@ internal static class OdfTableGeometry
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(table);
 
+        CellStyles styles = new(file, table);
         List<Length> columns = [];
         foreach (XElement column in Descend(table, "table-column"))
         {
@@ -91,13 +92,19 @@ internal static class OdfTableGeometry
                 file, column, OdfStyleFamily.TableColumn, OdfPropertyKind.TableColumn,
                 OdfNamespaces.Style, "column-width").AsLength() ?? Length.Zero;
 
-            for (int i = 0; i < Repeat(column, "number-columns-repeated"); i++) columns.Add(width);
+            for (int i = 0; i < Repeat(column, "number-columns-repeated"); i++)
+            {
+                columns.Add(width);
+                styles.Columns.Add(Named(column, "default-cell-style-name"));
+            }
         }
 
         List<Length> rows = [];
         List<DrawingTableCellBox> cells = [];
 
-        foreach (XElement row in Descend(table, "table-row"))
+        List<XElement> stated = [.. Descend(table, "table-row")];
+        int last = stated.Sum(row => Repeat(row, "number-rows-repeated")) - 1;
+        foreach (XElement row in stated)
         {
             Length height = Property(
                 file, row, OdfStyleFamily.TableRow, OdfPropertyKind.TableRow,
@@ -118,7 +125,7 @@ internal static class OdfTableGeometry
 
                     for (int i = 0; i < Repeat(cell, "number-columns-repeated"); i++)
                     {
-                        cells.Add(Cell(file, cell, index, column++, covered));
+                        cells.Add(Cell(file, cell, styles.For(cell, row, index, last, column), index, column++, covered));
                     }
                 }
             }
@@ -170,13 +177,77 @@ internal static class OdfTableGeometry
         }
     }
 
-    private static DrawingTableCellBox Cell(
-        OdfFile file, XElement cell, int row, int column, bool covered)
-    {
-        OdfStyleReference style = new(
-            cell.Attribute(XName.Get("style-name", OdfNamespaces.Table))?.Value,
-            OdfStyleFamily.TableCell);
+    private static string? Named(XElement element, string name)
+        => element.Attribute(XName.Get(name, OdfNamespaces.Table))?.Value is { Length: > 0 } value ? value : null;
 
+    /// <summary>Which style a cell has when it names none itself.</summary>
+    /// <remarks>
+    /// The row's default, then the column's (<c>XMLTableImportContext::GetDefaultCellStyleName</c>,
+    /// <c>xmloff/source/table/XMLTableImport.cxx</c>:575), then the part of the
+    /// <c>table:table-template</c> the cell is in, in the order of
+    /// <c>SdrTableObjImpl::ApplyCellStyles</c> (<c>svx/source/table/svdotable.cxx</c>:429-520). A
+    /// template's <c>even-rows</c> are the first, third and so on, which LibreOffice counts from
+    /// nought.
+    /// </remarks>
+    private sealed class CellStyles(OdfFile file, XElement table)
+    {
+        private readonly XElement? _template = Template(file, Named(table, "template-name"));
+
+        public List<string?> Columns { get; } = [];
+
+        public IReadOnlyList<OdfStyleReference> For(
+            XElement cell, XElement row, int rowIndex, int lastRow, int column)
+        {
+            string? stated = Named(cell, "style-name")
+                ?? Named(row, "default-cell-style-name")
+                ?? (column < Columns.Count ? Columns[column] : null);
+
+            // The template stands beneath a style that has no parent of its own.
+            string? templated = _template is null
+                || file.Styles.Find(stated, OdfStyleFamily.TableCell)
+                    is { ParentStyleName: not null } or { Source: OdfStyleSource.Named }
+                ? null
+                : Templated(rowIndex, lastRow, column);
+
+            OdfStyleReference own = new(stated, OdfStyleFamily.TableCell);
+            return templated is null ? [own] : [new(templated, OdfStyleFamily.TableCell), own];
+        }
+
+        private string? Templated(int row, int lastRow, int column)
+        {
+            string? style = row == 0 && Uses("first-row") ? Part("first-row")
+                : row == lastRow && Uses("last-row") ? Part("last-row")
+                : null;
+            style ??= column == 0 && Uses("first-column") ? Part("first-column")
+                : column == Columns.Count - 1 && Uses("last-column") ? Part("last-column")
+                : null;
+            if (style is null && Uses("banding-rows"))
+                style = Part(row % 2 == 0 ? "even-rows" : "odd-rows");
+            if (style is null && Uses("banding-columns"))
+                style = Part(column % 2 == 0 ? "even-columns" : "odd-columns");
+            return style ?? Part("body");
+        }
+
+        private bool Uses(string part) => Named(table, $"use-{part}-styles") == "true";
+
+        private string? Part(string name)
+            => _template!.Element(XName.Get(name, OdfNamespaces.Table)) is { } part
+                ? Named(part, "style-name")
+                : null;
+
+        private static XElement? Template(OdfFile file, string? name)
+            => name is null ? null : ((XElement?[])[file.StylesRoot, file.ContentRoot])
+                .OfType<XElement>()
+                .SelectMany(root => root.Elements(XName.Get("styles", OdfNamespaces.Office)))
+                .SelectMany(styles => styles.Elements(XName.Get("table-template", OdfNamespaces.Table)))
+                .FirstOrDefault(template
+                    => (Named(template, "name")
+                        ?? template.Attribute(XName.Get("name", OdfNamespaces.Text))?.Value) == name);
+    }
+
+    private static DrawingTableCellBox Cell(
+        OdfFile file, XElement cell, IReadOnlyList<OdfStyleReference> style, int row, int column, bool covered)
+    {
         return new DrawingTableCellBox
         {
             Row = row,
@@ -189,6 +260,7 @@ internal static class OdfTableGeometry
                      ?? Cellwise(file, style, OdfNamespaces.Style, "vertical-align").Value,
             Fill = Fill(file, style) is { } background ? Paint.Solid(background) : null,
             TextBody = cell,
+            StyleNames = [.. style.Select(reference => reference.Name)],
             Left = Edge(file, style, "left"),
             Right = Edge(file, style, "right"),
             Top = Edge(file, style, "top"),
@@ -206,13 +278,13 @@ internal static class OdfTableGeometry
     /// implied value, and every draw table LibreOffice writes states all four —
     /// <c>fo:padding-left="0.254cm"</c> is the 91440 EMU a converted deck came in with.
     /// </remarks>
-    private static Margins Margins(OdfFile file, OdfStyleReference style) => new(
+    private static Margins Margins(OdfFile file, IReadOnlyList<OdfStyleReference> style) => new(
         Padding(file, style, "padding-left"),
         Padding(file, style, "padding-top"),
         Padding(file, style, "padding-right"),
         Padding(file, style, "padding-bottom"));
 
-    private static Length Padding(OdfFile file, OdfStyleReference style, string name)
+    private static Length Padding(OdfFile file, IReadOnlyList<OdfStyleReference> style, string name)
         => (Graphic(file, style, OdfNamespaces.FoCompatible, name).AsLength()
             ?? Cellwise(file, style, OdfNamespaces.FoCompatible, name).AsLength()
             ?? Graphic(file, style, OdfNamespaces.FoCompatible, "padding").AsLength()
@@ -229,7 +301,7 @@ internal static class OdfTableGeometry
     /// fill and must not fall through to the background colour, or a cell the file deliberately
     /// left clear comes out painted.
     /// </remarks>
-    private static Colour? Fill(OdfFile file, OdfStyleReference style)
+    private static Colour? Fill(OdfFile file, IReadOnlyList<OdfStyleReference> style)
     {
         OdfProperty fill = Graphic(file, style, OdfNamespaces.Draw, "fill");
         if (fill.HasValue)
@@ -252,24 +324,27 @@ internal static class OdfTableGeometry
     /// The <c>fo:border</c> shorthand is consulted only when the side-specific property says
     /// nothing, which is the order <c>XMLPropertySetMapper</c> resolves them in: the shorthand is
     /// the same property entry under a different token, so a style stating both ends with the
-    /// later one and LibreOffice writes the sides.
+    /// later one and LibreOffice writes the sides. Both are asked of the paragraph properties
+    /// first, where LibreOffice puts a drawing table's, and then of the cell's own.
     /// </remarks>
-    private static DrawingTableEdge? Edge(OdfFile file, OdfStyleReference style, string side)
+    private static DrawingTableEdge? Edge(OdfFile file, IReadOnlyList<OdfStyleReference> style, string side)
     {
-        string? value = Border(file, style, $"border-{side}").Value ?? Border(file, style, "border").Value;
+        string? value = Border(file, style, $"border-{side}").Value ?? Border(file, style, "border").Value
+            ?? Cellwise(file, style, OdfNamespaces.FoCompatible, $"border-{side}").Value
+            ?? Cellwise(file, style, OdfNamespaces.FoCompatible, "border").Value;
         return Pen(value);
     }
 
     // The format has a diagonal in the cell's own properties. A drawing table's borders are in the
     // style's paragraph properties instead, so both are asked.
-    private static string? Diagonal(OdfFile file, OdfStyleReference style, string name)
+    private static string? Diagonal(OdfFile file, IReadOnlyList<OdfStyleReference> style, string name)
         => file.Styles.ResolveProperty(
-               style.Name, style.Family, OdfPropertyKind.Paragraph, OdfNamespaces.Style, name).Value
+               style, OdfPropertyKind.Paragraph, OdfNamespaces.Style, name).Value
            ?? Cellwise(file, style, OdfNamespaces.Style, name).Value;
 
-    private static OdfProperty Border(OdfFile file, OdfStyleReference style, string name)
+    private static OdfProperty Border(OdfFile file, IReadOnlyList<OdfStyleReference> style, string name)
         => file.Styles.ResolveProperty(
-            style.Name, style.Family, OdfPropertyKind.Paragraph, OdfNamespaces.FoCompatible, name);
+            style, OdfPropertyKind.Paragraph, OdfNamespaces.FoCompatible, name);
 
     /// <summary>
     /// Parses an <c>fo:border</c> value — a width, a style and a colour, in any order.
@@ -338,14 +413,14 @@ internal static class OdfTableGeometry
     };
 
     private static OdfProperty Graphic(
-        OdfFile file, OdfStyleReference style, string ns, string name)
+        OdfFile file, IReadOnlyList<OdfStyleReference> style, string ns, string name)
         => file.Styles.ResolveProperty(
-            style.Name, style.Family, OdfPropertyKind.Graphic, ns, name);
+            style, OdfPropertyKind.Graphic, ns, name);
 
     private static OdfProperty Cellwise(
-        OdfFile file, OdfStyleReference style, string ns, string name)
+        OdfFile file, IReadOnlyList<OdfStyleReference> style, string ns, string name)
         => file.Styles.ResolveProperty(
-            style.Name, style.Family, OdfPropertyKind.TableCell, ns, name);
+            style, OdfPropertyKind.TableCell, ns, name);
 
     private static OdfProperty Property(
         OdfFile file,

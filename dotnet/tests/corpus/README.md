@@ -75,6 +75,9 @@ require LibreOffice to be installed. Produced by LibreOffice 24.2.7.2.
 | `slides-fodp.fodp` | FODP | Flat ODF presentation |
 | `slides-ppt.ppt` | PPT | OLE2; `PowerPoint Document` stream; **large multi-sector stream** |
 | `slides-pptx.pptx` | PPTX | OPC presentation content type |
+| `drawing-odg.odg` | ODG | ODF drawing: a rectangle, an ellipse and the connector between them, hand-written and converted by LibreOffice 26.8.4.1 |
+| `drawing-otg.otg` | OTG | The same as a template |
+| `drawing-fodg.fodg` | FODG | The same as flat XML |
 
 `features/` — one document per cluster of features under test, hand-authored as flat ODF and
 then converted by LibreOffice 24.2.7.2 so that the committed file is one LibreOffice itself
@@ -151,6 +154,8 @@ had them overwrite each other's output.
 |---|---|
 | `odp-table-grid.odp` | `slide-table-grid.pptx` put through `soffice --convert-to odp`, so the same table is described in two vocabularies that share no element name. It is the only way to measure the border-width conversion: the OOXML importer halves a stated width and the exporter writes the halved number out, so an ODF reader that halves again draws every rule at 0.42 pt where the reference draws 0.85009. It also carries what LibreOffice writes and the specification does not point at — the cell fill, padding and vertical alignment in `loext:graphic-properties` and the four borders in `style:paragraph-properties` |
 | `odp-shape-paths.fodp` | ODF's own `draw:enhanced-path` command letters, none of which a converted file can carry: anything reaching ODF through an OOXML import comes out as an `ooxml-` preset whose path is `M L C Z N`. Six shapes on a 28 × 15.75 cm page, each 6 × 4.5 cm with a 21600-unit view box so every vertex is a round fraction of a centimetre — a chevron whose notch is a `draw:equation` over a `draw:modifiers` value, a whole ellipse as one `U`, a `U` with a 240° sweep (which is what tells an arc's *stated* radii from its *scaled* ones), four quarter ellipses as `X` and `Y`, two `G` arcs, and two polygons in one subpath so the inner one is a hole. Slide 2 is a hand-written table whose three columns are three different widths, whose first cell spans two of them with a `table:covered-table-cell` beside it, and whose outer rules are three times its inner ones. **It suppresses the master's footer and slide-number placeholders** in its drawing-page style: without `presentation:display-footer="false"` and its two siblings, Impress draws an empty placeholder on every page and the reference PDF gains two text runs of a single space that no reader would reproduce |
+| `odg-connectors.fodg` | What only a drawing has, hand-written so that nothing is settled in advance: connectors of all four kinds without a stated path (LibreOffice routes them, and so does `OdpConnectorRouting`), to glue points, to loose ends and with a skew, with arrowheads and words; dimension lines, a caption, arcs, a turned group, a path, a layer that is switched off |
+| `odg-text-and-fills.fodg` | The text and fill rules a drawing leans on: words with an automatic colour on a dark ground, a blank paragraph, a frame that grows, words stretched to their shape, a layer the view settings do not print, a table coloured by its template, a turned square gradient |
 
 ### The chart documents
 
