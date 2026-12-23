@@ -69,6 +69,39 @@ public sealed class SheetHtmlDrawingTests
         Html("sheet-xlsx.xlsx").ShouldNotContain("border-collapse:collapse");
     }
 
+    [Theory]
+    [InlineData("sheet-chart-auto-line.xlsx")]
+    [InlineData("sheet-xlsx.xlsx")]
+    public void ASheetScrollsInsideTheWindowWhenAsked(string fixture)
+    {
+        string html = Html(fixture, new SheetHtmlOptions { FillWindow = true, Navigation = SheetHtmlNavigation.Tabs });
+
+        html.ShouldContain("html, body { height:100%; margin:0; overflow:hidden; }");
+        Regex.Count(html, "<div").ShouldBe(Regex.Count(html, "</div>"));
+        (html.Contains("<div class=\"sheet-window\">") ^ html.Contains("<div class=\"sheet-tabs\"")).ShouldBeTrue();
+    }
+
+    /// <summary>A title in a narrow column runs over the empty cells beside it, and stops at one that is not empty.</summary>
+    [Fact]
+    public void TextRunsOverEmptyCellsOnly()
+    {
+        byte[] sheet = """
+            <office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet"><office:body><office:spreadsheet><table:table table:name="S">
+            <table:table-row><table:table-cell office:value-type="string"><text:p>A title much longer than its own column</text:p></table:table-cell><table:table-cell/><table:table-cell office:value-type="string"><text:p>x</text:p></table:table-cell></table:table-row>
+            <table:table-row><table:table-cell office:value-type="string"><text:p>A title much longer than its own column</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>x</text:p></table:table-cell><table:table-cell/></table:table-row>
+            </table:table></office:spreadsheet></office:body></office:document>
+            """u8.ToArray();
+        using IPaginatedDocument document = (IPaginatedDocument)OfficeDocument.Open(DocumentSource.FromBytes(sheet, "s.fods"));
+        MemoryStream output = new();
+        SheetHtmlWriter.Write((SpreadsheetPages)document.Layout(), output, new SheetHtmlOptions { FillWindow = true });
+
+        int[] widths = [.. Regex.Matches(Encoding.UTF8.GetString(output.ToArray()), "<div style=\"width:(\\d+)px\">A title")
+            .Select(static match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture))];
+
+        widths.Length.ShouldBe(2);
+        Math.Abs(widths[0] - widths[1] * 2).ShouldBeLessThanOrEqualTo(1);
+    }
+
     private static string Take(List<IPage> pages, IPage page)
     {
         pages.Add(page);

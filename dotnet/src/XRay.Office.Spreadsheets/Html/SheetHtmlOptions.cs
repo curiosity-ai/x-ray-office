@@ -64,6 +64,14 @@ public sealed record SheetHtmlOptions
     public bool ShowGridLines { get; init; }
 
     /// <summary>
+    /// Fits the document to the window it is shown in and lets the sheet scroll inside it, with the tabs in place above:
+    /// for a frame that does not scroll its document. The columns keep their widths, and text that does not wrap runs on over
+    /// the empty cells beside it, as a spreadsheet program shows it. Part of the head's style, so <see cref="SkipHeaderFooter"/> leaves
+    /// it to the embedding page.
+    /// </summary>
+    public bool FillWindow { get; init; }
+
+    /// <summary>
     /// Makes the picture of a drawing (a picture, a chart, a shape or a sparkline) and returns what its
     /// <c>&lt;img&gt;</c> gets as <c>src</c>: a <c>data:</c> URI, or the address of a file the caller stored. Null leaves
     /// the drawing out, and leaving the option unset leaves all of them out.

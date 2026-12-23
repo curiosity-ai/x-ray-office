@@ -163,7 +163,11 @@ public static class SheetHtmlWriter
         }
 
         if (tabbed) WriteTabStrip(writer, written, prefix, settings.SkipHeaderFooter);
-        else WriteOverview(writer, written);
+        else
+        {
+            if (settings.FillWindow) writer.WriteLine("<div class=\"sheet-window\">");
+            WriteOverview(writer, written);
+        }
 
         for (int at = 0; at < written.Count; at++)
         {
@@ -174,7 +178,7 @@ public static class SheetHtmlWriter
             if (tabbed) writer.WriteLine("</div>");
         }
 
-        if (tabbed) writer.WriteLine("</div>");
+        if (tabbed || settings.FillWindow) writer.WriteLine("</div>");
 
         if (!settings.SkipHeaderFooter)
         {
@@ -253,6 +257,18 @@ public static class SheetHtmlWriter
         WriteThemeStyle(writer, "\t\t");
 
         if (tabs is { } strip) WriteTabStyle(writer, strip.Prefix, strip.Count, "\t\t");
+
+        if (options.FillWindow)
+        {
+            writer.WriteLine("\t\t@media screen {");
+            writer.WriteLine("\t\t\thtml, body { height:100%; margin:0; overflow:hidden; }");
+            writer.WriteLine("\t\t\t.sheet-window { height:100%; overflow:auto; }");
+            writer.WriteLine("\t\t\t.sheet-tabs { height:100%; display:flex; flex-direction:column; }");
+            writer.WriteLine("\t\t\t.sheet-tabs .sheet-tab-strip { flex:none; max-height:30%; overflow-y:auto; padding:4px 4px 0; margin:0 !important; }");
+            writer.WriteLine("\t\t\t.sheet-tabs .sheet-panel { flex:1; min-height:0; overflow:auto; }");
+            writer.WriteLine("\t\t}");
+            writer.WriteLine("\t\ttd.sheet-line { max-width:0; } td.sheet-line > div { white-space:nowrap; overflow:hidden; }");
+        }
 
         writer.WriteLine("\t</style>");
         writer.WriteLine("</head>");
@@ -495,7 +511,12 @@ public static class SheetHtmlWriter
             ? null
             : WriteBorderClasses(writer, sheet, used, $"{Identifier(options.IdPrefix)}-{Number(position + 1)}-b");
 
-        writer.WriteLine("<table cellspacing=\"0\" border=\"0\">");
+        // In a window narrower than the sheet a browser would squeeze the columns; the sheet scrolls instead.
+        string width = options.FillWindow
+            ? $" style=\"min-width:{Number(ColumnsWidth(sheet, used.FirstColumn, used.LastColumn))}px\""
+            : string.Empty;
+
+        writer.WriteLine($"<table cellspacing=\"0\" border=\"0\"{width}>");
         WriteColumnGroups(writer, sheet, used);
 
         for (int row = used.FirstRow; row <= used.LastRow; row++)
@@ -582,6 +603,39 @@ public static class SheetHtmlWriter
         if (span != 0) WriteColumnGroup(writer, span, width);
     }
 
+    private static int ColumnsWidth(SheetLayout sheet, int first, int last)
+    {
+        int width = 0;
+        for (int column = first; column <= last; column++)
+        {
+            if (!sheet.Grid.Columns.IsHidden(column)) width += ToPixel(sheet.Grid.Columns.SizeAt(column));
+        }
+
+        return width;
+    }
+
+    /// <summary>
+    /// How wide a cell's text may run on one line, over the empty cells to its right, or null when it is written as a
+    /// browser lays it out: it wraps, it is not at the left, or it plainly fits its own column.
+    /// </summary>
+    private static int? SpillWidth(
+        SheetLayout sheet, SheetRange used, SheetCellFormat format, string text, int row, int column, bool isValue, bool merged)
+    {
+        if (merged || isValue || text.Length == 0 || format.Wraps || text.Contains('\n')) return null;
+        if (format.Horizontal is not (SheetHorizontalAlignment.General or SheetHorizontalAlignment.Left)) return null;
+
+        int width = ToPixel(sheet.Grid.Columns.SizeAt(column));
+        if (text.Length * ToPixel(format.FontSize) <= width) return null;
+
+        for (int next = column + 1; next <= used.LastColumn; next++)
+        {
+            if (sheet.Merges.Covering(row, next) is not null || sheet.CellAt(row, next)?.GetOwnText().Length > 0) return width;
+            if (!sheet.Grid.Columns.IsHidden(next)) width += ToPixel(sheet.Grid.Columns.SizeAt(next));
+        }
+
+        return width;
+    }
+
     private static void WriteColumnGroup(TextWriter writer, int span, int width)
     {
         string attributes = span > 1
@@ -625,11 +679,16 @@ public static class SheetHtmlWriter
         IReadOnlyList<SheetHtmlDrawing> pictures = drawings.At(row, column);
 
         string borders = decoration.Borders.IsNone ? string.Empty : Borders(decoration.Borders);
-        if (classes is not null && borders.Length > 0)
-        {
-            attributes.Append(" class=").Append(classes[borders]);
-            borders = string.Empty;
-        }
+        int? spill = options.FillWindow
+            ? SpillWidth(sheet, drawings.Range, format, text, row, column, isValue, merge is not null)
+            : null;
+
+        string? border = classes is not null && borders.Length > 0 ? classes[borders] : null;
+        if (border is not null) borders = string.Empty;
+
+        if (border is not null && spill is not null) attributes.Append(" class=\"").Append(border).Append(" sheet-line\"");
+        else if (border is not null) attributes.Append(" class=").Append(border);
+        else if (spill is not null) attributes.Append(" class=sheet-line");
 
         if (pictures.Count > 0) borders += borders.Length > 0 ? "; position:relative" : "position:relative";
         if (borders.Length > 0) attributes.Append(" style=\"").Append(borders).Append('"');
@@ -695,7 +754,9 @@ public static class SheetHtmlWriter
 
         foreach (SheetHtmlDrawing picture in pictures) WritePicture(writer, picture, options);
         WriteNote(writer, sheet, row, column);
+        if (spill is { } line) writer.Write($"<div style=\"width:{Number(line)}px\">");
         WriteContent(writer, format, sheet.Formats.SheetDefault, text);
+        if (spill is not null) writer.Write("</div>");
 
         writer.WriteLine("</td>");
         return true;
