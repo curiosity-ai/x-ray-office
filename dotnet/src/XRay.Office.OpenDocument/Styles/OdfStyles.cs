@@ -292,6 +292,45 @@ public sealed class OdfStyles : IOdfStyleResolver
     }
 
     /// <summary>
+    /// Whether the text's colour is left to the renderer, however an outer style colours it.
+    /// </summary>
+    /// <remarks>
+    /// <c>fo:color</c> and <c>style:use-window-font-color</c> write one item in LibreOffice, so the
+    /// innermost style that states either decides, and within one style the second wins
+    /// (<c>XMLIsAutoColorPropHdl</c>, <c>xmloff/source/style/chrhghdl.cxx</c> and its neighbours).
+    /// </remarks>
+    /// <param name="cascade">The style references from outermost to innermost.</param>
+    public bool HasAutomaticTextColour(IReadOnlyList<OdfStyleReference> cascade)
+    {
+        ArgumentNullException.ThrowIfNull(cascade);
+
+        for (int i = cascade.Count - 1; i >= 0; i--)
+        {
+            OdfStyle? current = Find(cascade[i].Name, cascade[i].Family);
+            for (int depth = 0; current is not null && depth < MaxParentChainDepth; depth++)
+            {
+                if (current.GetOwnProperty(
+                        OdfPropertyKind.Text, OdfNamespaces.Style, "use-window-font-color") == "true")
+                {
+                    return true;
+                }
+
+                if (current.GetOwnProperty(OdfPropertyKind.Text, OdfNamespaces.FoCompatible, "color")
+                    is not null)
+                {
+                    return false;
+                }
+
+                current = Find(current.ParentStyleName, cascade[i].Family);
+            }
+        }
+
+        // What is left is a default style's own colour, which its automatic flag switches off.
+        return ResolveProperty(
+                   cascade, OdfPropertyKind.Text, OdfNamespaces.Style, "use-window-font-color").Is("true");
+    }
+
+    /// <summary>
     /// Resolves a property through the parent chain only, ignoring the family defaults.
     /// </summary>
     /// <remarks>

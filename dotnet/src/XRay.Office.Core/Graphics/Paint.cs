@@ -72,7 +72,14 @@ public sealed record GradientPaint(
     DocPoint End,
     AffineTransform Transform,
     SpreadMethod Spread = SpreadMethod.Pad,
-    DocPoint? Focus = null) : Paint;
+    DocPoint? Focus = null) : Paint
+{
+    /// <summary>
+    /// For a rectangular gradient, the rectangle its last stop is on, in gradient space; null when
+    /// that is the box of the shape. Outside it the last colour goes on.
+    /// </summary>
+    public DocRect? Frame { get; init; }
+}
 
 /// <summary>
 /// What a gradient does with the space outside the ramp it states.

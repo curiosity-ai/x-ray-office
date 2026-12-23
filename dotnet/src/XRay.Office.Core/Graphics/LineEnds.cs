@@ -20,6 +20,17 @@ public readonly record struct LineEnd(string? Type, string? Width, string? Lengt
 }
 
 /// <summary>
+/// An arrowhead given as an outline of its own, the way ODF's <c>draw:marker</c> states one.
+/// </summary>
+/// <param name="Outline">
+/// The marker, its point at the middle of its top edge. Only its proportions count: it is scaled to
+/// <paramref name="Width"/>, and its length follows.
+/// </param>
+/// <param name="Width">How far it reaches across the line.</param>
+/// <param name="IsCentred">Whether its middle sits on the line's end rather than its point.</param>
+public sealed record LineMarker(GraphicsPath Outline, Length Width, bool IsCentred);
+
+/// <summary>
 /// Draws the arrowheads at the ends of a line, and shortens the line to make room for them.
 /// </summary>
 /// <remarks>
@@ -90,6 +101,84 @@ public static class LineEnds
         double trimEnd = End(tail, line, fromStart: false, baseWidth, stroke, markers);
 
         return (line.Between(trimStart, line.Length - trimEnd), markers);
+    }
+
+    /// <summary>
+    /// Draws two markers a document describes by an outline of its own, which is how ODF states an
+    /// arrowhead, and returns the shaft to draw instead of the line.
+    /// </summary>
+    /// <remarks>
+    /// The placing, the docking and the overlap are the ones the named markers get, because they are
+    /// one function in LibreOffice too (<c>createAreaGeometryForLineStartEnd</c>,
+    /// <c>basegfx/source/polygon/b2dlinegeometry.cxx</c>): the OOXML names are turned into outlines
+    /// on import. What differs is that the size is stated outright and is not a multiple of the pen.
+    /// </remarks>
+    /// <param name="outline">The line, in the space it will be drawn in. Must be one open subpath.</param>
+    /// <param name="head">The marker at the start, if any.</param>
+    /// <param name="tail">The marker at the end, if any.</param>
+    public static (GraphicsPath Shaft, List<GraphicsPath> Markers) ApplyMarkers(
+        GraphicsPath outline, LineMarker? head, LineMarker? tail)
+    {
+        ArgumentNullException.ThrowIfNull(outline);
+
+        List<GraphicsPath> markers = [];
+        if (LinePath.Of(outline) is not { } line) return (outline, markers);
+
+        double trimStart = End(head, line, fromStart: true, markers);
+        double trimEnd = End(tail, line, fromStart: false, markers);
+
+        return trimStart + trimEnd < line.Length
+            ? (line.Between(trimStart, line.Length - trimEnd), markers)
+            : (new GraphicsPath(), markers);
+    }
+
+    private static double End(
+        LineMarker? marker, LinePath line, bool fromStart, List<GraphicsPath> markers)
+    {
+        if (marker is not { Outline.Commands.Count: > 0 } || marker.Width <= Length.Zero) return 0;
+
+        DocRect box = marker.Outline.Bounds();
+        if (box.Width <= Length.Zero || box.Height <= Length.Zero) return 0;
+
+        double scale = (double)marker.Width.Emu / box.Width.Emu;
+        double length = box.Height.Emu * scale;
+        double docking = marker.IsCentred ? 0.5 : 0.0;
+        double reach = length * (1.0 - docking);
+
+        DocPoint tip = line.At(fromStart ? 0 : line.Length);
+        DocPoint towards = line.At(fromStart ? reach : line.Length - reach);
+
+        double dx = towards.X.Emu - tip.X.Emu;
+        double dy = towards.Y.Emu - tip.Y.Emu;
+        double span = Math.Sqrt((dx * dx) + (dy * dy));
+        if (span <= 0) return 0;
+
+        (double ax, double ay) = (dx / span, dy / span);
+
+        DocPoint Map(DocPoint point)
+        {
+            double across = (point.X.Emu - box.X.Emu - (box.Width.Emu / 2.0)) * scale;
+            double along = ((point.Y.Emu - box.Y.Emu) * scale) - (docking * length);
+            return new DocPoint(
+                Length.FromEmu((long)Math.Round(tip.X.Emu + (along * ax) + (across * ay))),
+                Length.FromEmu((long)Math.Round(tip.Y.Emu + (along * ay) - (across * ax))));
+        }
+
+        GraphicsPath placed = new();
+        foreach (PathCommand command in marker.Outline.Commands)
+        {
+            _ = command.Verb switch
+            {
+                PathVerb.MoveTo => placed.MoveTo(Map(command.Point)),
+                PathVerb.LineTo => placed.LineTo(Map(command.Point)),
+                PathVerb.CubicTo => placed.CubicTo(
+                    Map(command.Control1), Map(command.Control2), Map(command.Point)),
+                _ => placed.Close(),
+            };
+        }
+
+        markers.Add(placed);
+        return Math.Max(0, reach - (marker.Width.Emu / 15.0));
     }
 
     /// <summary>

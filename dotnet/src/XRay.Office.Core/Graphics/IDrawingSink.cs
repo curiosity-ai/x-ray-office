@@ -279,6 +279,72 @@ public sealed class GraphicsPath
         return this;
     }
 
+    /// <summary>
+    /// The smallest rectangle round the path, a curve counted where it runs and not where its control
+    /// points stand. Empty for a path without points.
+    /// </summary>
+    public DocRect Bounds()
+    {
+        double left = double.MaxValue, top = double.MaxValue, right = double.MinValue, bottom = double.MinValue;
+        DocPoint at = default;
+        bool any = false;
+
+        void Take(double x, double y)
+        {
+            any = true;
+            left = Math.Min(left, x);
+            right = Math.Max(right, x);
+            top = Math.Min(top, y);
+            bottom = Math.Max(bottom, y);
+        }
+
+        foreach (PathCommand command in _commands)
+        {
+            if (command.Verb == PathVerb.Close) continue;
+
+            if (command.Verb == PathVerb.CubicTo)
+            {
+                foreach (double t in Turns(at.X.Emu, command.Control1.X.Emu, command.Control2.X.Emu, command.Point.X.Emu))
+                    Take(Cubic(at.X.Emu, command.Control1.X.Emu, command.Control2.X.Emu, command.Point.X.Emu, t), at.Y.Emu);
+                foreach (double t in Turns(at.Y.Emu, command.Control1.Y.Emu, command.Control2.Y.Emu, command.Point.Y.Emu))
+                    Take(at.X.Emu, Cubic(at.Y.Emu, command.Control1.Y.Emu, command.Control2.Y.Emu, command.Point.Y.Emu, t));
+            }
+
+            at = command.Point;
+            Take(at.X.Emu, at.Y.Emu);
+        }
+
+        return any
+            ? DocRect.FromCorners(
+                new DocPoint(Length.FromEmu((long)Math.Round(left)), Length.FromEmu((long)Math.Round(top))),
+                new DocPoint(Length.FromEmu((long)Math.Round(right)), Length.FromEmu((long)Math.Round(bottom))))
+            : DocRect.Empty;
+
+        static double Cubic(double p0, double p1, double p2, double p3, double t)
+        {
+            double u = 1 - t;
+            return (u * u * u * p0) + (3 * u * u * t * p1) + (3 * u * t * t * p2) + (t * t * t * p3);
+        }
+
+        // Where the derivative of one coordinate is zero, strictly inside the segment.
+        static IEnumerable<double> Turns(double p0, double p1, double p2, double p3)
+        {
+            double a = p3 - (3 * p2) + (3 * p1) - p0, b = 2 * (p2 - (2 * p1) + p0), c = p1 - p0;
+            if (Math.Abs(a) < 1e-6)
+            {
+                if (Math.Abs(b) > 1e-6 && -c / b is > 0 and < 1) yield return -c / b;
+                yield break;
+            }
+
+            double root = (b * b) - (4 * a * c);
+            if (root < 0) yield break;
+
+            root = Math.Sqrt(root);
+            if ((-b + root) / (2 * a) is > 0 and < 1) yield return (-b + root) / (2 * a);
+            if ((-b - root) / (2 * a) is > 0 and < 1) yield return (-b - root) / (2 * a);
+        }
+    }
+
     /// <summary>Creates a closed rectangular path.</summary>
     public static GraphicsPath Rectangle(DocRect rect) => new GraphicsPath()
         .MoveTo(new DocPoint(rect.Left, rect.Top))

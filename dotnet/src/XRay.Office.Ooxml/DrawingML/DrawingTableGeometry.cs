@@ -364,6 +364,11 @@ public sealed record DrawingTableCellBox
     /// <summary>Its <c>a:tcPr/@anchor</c>, or null for the default.</summary>
     public string? Anchor { get; init; }
 
+    /// <summary>
+    /// The styles an OpenDocument cell takes its text from, outermost first; empty in the other formats.
+    /// </summary>
+    public IReadOnlyList<string?> StyleNames { get; init; } = [];
+
     /// <summary>Its background, or null when it states none.</summary>
     /// <remarks>
     /// A <see cref="Paint"/> rather than a <see cref="Colour"/> because a cell may state an
