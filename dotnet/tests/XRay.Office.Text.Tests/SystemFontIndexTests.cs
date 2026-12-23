@@ -52,6 +52,30 @@ public class SystemFontIndexTests
         partial.Has("glyf").ShouldBeFalse();
     }
 
+    /// <summary>A face nobody installed is found by its family name, and is gone when its directory is.</summary>
+    [Fact]
+    public void AnAdditionalDirectoryIsSearchedBeforeTheInstalledFonts()
+    {
+        string source = SystemFontIndex.Shared.Faces.First(static face => face.FaceIndex == 0 && face.Path.EndsWith(".ttf", StringComparison.Ordinal)).Path;
+        string directory = Directory.CreateTempSubdirectory("xray-fonts").FullName;
+        string copy = Path.Combine(directory, "added.ttf");
+        File.Copy(source, copy);
+
+        try
+        {
+            SystemFontIndex.AdditionalDirectories = [directory, Path.Combine(directory, "missing")];
+            SystemFontIndex.Shared.Faces.ShouldContain(face => face.Path == copy);
+
+            SystemFontIndex.AdditionalDirectories = [];
+            SystemFontIndex.Shared.Faces.ShouldNotContain(face => face.Path == copy);
+        }
+        finally
+        {
+            SystemFontIndex.AdditionalDirectories = [];
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Fact]
     public void TheSharedIndexIsBuiltOnce()
         => SystemFontIndex.Shared.ShouldBeSameAs(SystemFontIndex.Shared);

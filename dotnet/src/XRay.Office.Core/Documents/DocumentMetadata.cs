@@ -41,6 +41,9 @@ public sealed record DocumentMetadata
     /// <summary>The document category.</summary>
     public string? Category { get; init; }
 
+    /// <summary>The company the author's installation is registered to, which OpenDocument does not record.</summary>
+    public string? Company { get; init; }
+
     /// <summary>When the document was created.</summary>
     public DateTimeOffset? Created { get; init; }
 

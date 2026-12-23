@@ -82,6 +82,7 @@ public static class OlePropertySetReader
             Description = summary.Text(SummaryId.Comments),
             Keywords = SplitKeywords(summary.Text(SummaryId.Keywords)),
             Category = document.Text(DocumentSummaryId.Category),
+            Company = document.Text(DocumentSummaryId.Company),
             Created = summary.Timestamp(SummaryId.Created),
             Modified = summary.Timestamp(SummaryId.LastSaved),
             Printed = summary.Timestamp(SummaryId.LastPrinted),

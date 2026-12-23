@@ -51,6 +51,18 @@ public sealed class WordProcessingPages : IPageSequence
     /// </remarks>
     public IReadOnlyList<PageBlock> Blocks { get; }
 
+    /// <summary>
+    /// The text of each page in reading order, without its running head and foot: the body and its tables, then
+    /// the frames and the notes on the page.
+    /// </summary>
+    /// <remarks>
+    /// A Word document does not state its pages, so this is what tells another reader of the same file where they
+    /// are. X-Ray.Content takes it as <c>ExtractionConfig.PageTexts</c> and gives its Markdown page by page, under the
+    /// page numbers of this layout.
+    /// </remarks>
+    public IReadOnlyList<string> PageTexts
+        => [.. _pages.Select(page => PageTextReader.Read(page.Laid, page.Laid.Blocks ?? Blocks))];
+
     /// <summary>The body paragraphs among the blocks, for a caller that wants only those.</summary>
     /// <remarks>
     /// Filtered rather than index-aligned, so this is <em>not</em> what a

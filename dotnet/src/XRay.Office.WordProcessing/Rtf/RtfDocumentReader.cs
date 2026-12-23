@@ -1615,6 +1615,7 @@ public sealed partial class RtfDocumentReader
             Subject = Info("subject"),
             Author = Info("author"),
             LastModifiedBy = Info("operator"),
+            Company = Info("company"),
             Description = Info("doccomm"),
             Category = Info("category"),
             GeneratorApplication = Info("generator"),
