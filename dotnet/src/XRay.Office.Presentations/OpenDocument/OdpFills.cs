@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using XRay.Office.Core.Formats;
 using XRay.Office.Containers;
+using XRay.Office.Core.Geometry;
 using XRay.Office.Core.Graphics;
 using XRay.Office.Core.Units;
 using XRay.Office.OpenDocument;
@@ -10,8 +11,9 @@ using XRay.Office.Vector;
 namespace XRay.Office.Presentations.OpenDocument;
 
 /// <summary>
-/// ODF's named fill definitions — <c>draw:gradient</c> and <c>draw:fill-image</c> — indexed by
-/// the name a graphic style refers to them by.
+/// ODF's named fill and line definitions — <c>draw:gradient</c>, <c>draw:hatch</c>,
+/// <c>draw:opacity</c>, <c>draw:fill-image</c>, <c>draw:stroke-dash</c> and <c>draw:marker</c> —
+/// indexed by the name a graphic style refers to them by.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -33,6 +35,10 @@ internal sealed class OdpFills
 {
     private readonly Dictionary<string, XElement> _gradients = new(StringComparer.Ordinal);
     private readonly Dictionary<string, XElement> _images = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, XElement> _hatches = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, XElement> _opacities = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, XElement> _dashes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, XElement> _markers = new(StringComparer.Ordinal);
     private readonly OdfFile _file;
 
     /// <summary>Indexes every fill definition the document declares.</summary>
@@ -55,6 +61,10 @@ internal sealed class OdpFills
                     {
                         "gradient" => _gradients,
                         "fill-image" => _images,
+                        "hatch" => _hatches,
+                        "opacity" => _opacities,
+                        "stroke-dash" => _dashes,
+                        "marker" => _markers,
                         _ => null,
                     };
 
@@ -83,7 +93,165 @@ internal sealed class OdpFills
             Angle(Attribute(element, OdfNamespaces.Draw, "angle")),
             Math.Clamp(Percentage(Attribute(element, OdfNamespaces.Draw, "border")) ?? 0, 0, 1),
             Percentage(Attribute(element, OdfNamespaces.Draw, "cx")) ?? 0.5,
+            Percentage(Attribute(element, OdfNamespaces.Draw, "cy")) ?? 0.5)
+        {
+            Stops = Stops(element),
+        };
+    }
+
+    /// <summary>
+    /// The colours of a gradient of more than two: <c>loext:gradient-stop</c>, which replace the
+    /// start and the end colour (<c>XMLGradientStopContext</c>,
+    /// <c>xmloff/source/style/GradientStyle.cxx</c>:159-215). Null when there are none.
+    /// </summary>
+    private static List<GradientStop>? Stops(XElement element)
+    {
+        List<GradientStop> stops = [];
+        foreach (XElement stop in element.Elements(XName.Get("gradient-stop", OdfNamespaces.LoExt)))
+        {
+            if (Percentage(Attribute(stop, OdfNamespaces.SvgCompatible, "offset")) is { } offset
+                && Attribute(stop, OdfNamespaces.LoExt, "color-type") == "rgb"
+                && OdfValue.ParseColour(Attribute(stop, OdfNamespaces.LoExt, "color-value")) is { } colour)
+            {
+                stops.Add(new GradientStop(Math.Clamp(offset, 0, 1), colour));
+            }
+        }
+
+        return stops.Count < 2 ? null : [.. stops.OrderBy(stop => stop.Offset)];
+    }
+
+    /// <summary>The <c>draw:hatch</c> a style names, or null when there is none.</summary>
+    /// <param name="name">The value of <c>draw:fill-hatch-name</c>.</param>
+    /// <param name="background">What to paint beneath the lines, if anything.</param>
+    public HatchPaint? Hatch(string? name, Colour? background)
+    {
+        if (name is null || !_hatches.TryGetValue(name, out XElement? element)) return null;
+
+        return new HatchPaint(
+            Colour(element, "color", Core.Graphics.Colour.Black),
+            Attribute(element, OdfNamespaces.Draw, "style") switch
+            {
+                "double" => HatchKind.TwoWay,
+                "triple" => HatchKind.ThreeWay,
+                _ => HatchKind.OneWay,
+            },
+            OdfValue.ParseLength(Attribute(element, OdfNamespaces.Draw, "distance")) ?? Length.Zero,
+            Angle(Attribute(element, OdfNamespaces.Draw, "rotation"), bareIsTenths: true),
+            background);
+    }
+
+    /// <summary>
+    /// A colour run through the <c>draw:opacity</c> a style names, or null when there is none.
+    /// </summary>
+    /// <remarks>
+    /// An opacity gradient is a gradient whose two ends are percentages, so one laid over a plain
+    /// colour is an ordinary gradient from that colour to itself with an alpha at each end.
+    /// </remarks>
+    /// <param name="name">The value of <c>draw:opacity-name</c>.</param>
+    /// <param name="colour">The fill's own colour.</param>
+    public OdpGradient? Opacity(string? name, Colour colour)
+    {
+        if (name is null || !_opacities.TryGetValue(name, out XElement? element)) return null;
+
+        return new OdpGradient(
+            Attribute(element, OdfNamespaces.Draw, "style") ?? "linear",
+            colour.WithAlpha(Alpha("start")),
+            colour.WithAlpha(Alpha("end")),
+            Angle(Attribute(element, OdfNamespaces.Draw, "angle")),
+            Math.Clamp(Percentage(Attribute(element, OdfNamespaces.Draw, "border")) ?? 0, 0, 1),
+            Percentage(Attribute(element, OdfNamespaces.Draw, "cx")) ?? 0.5,
             Percentage(Attribute(element, OdfNamespaces.Draw, "cy")) ?? 0.5);
+
+        byte Alpha(string end) => (byte)Math.Round(255 * Math.Clamp(
+            Percentage(Attribute(element, OdfNamespaces.Draw, end)) ?? 1, 0, 1));
+    }
+
+    /// <summary>
+    /// The dash pattern of the <c>draw:stroke-dash</c> a style names, or null for a solid line.
+    /// </summary>
+    /// <remarks>
+    /// <c>XDash::CreateDotDashArray</c> (<c>svx/source/xoutdev/xattr.cxx</c>:503-640): the first
+    /// group, then the second, each mark followed by the distance. A percentage anywhere makes the
+    /// whole dash relative to the line's width, a length of nothing is a dot as long as the line is
+    /// wide, and a hairline counts as 0.27 mm so that its dashes are seen.
+    /// </remarks>
+    /// <param name="name">The value of <c>draw:stroke-dash</c>.</param>
+    /// <param name="width">The line's width.</param>
+    public IReadOnlyList<Length>? Dash(string? name, Length width)
+    {
+        if (name is null || !_dashes.TryGetValue(name, out XElement? element)) return null;
+
+        (int first, double firstLength, bool firstRelative) = Group("dots1");
+        (int second, double secondLength, bool secondRelative) = Group("dots2");
+        if (first + second == 0) return null;
+
+        string? stated = Attribute(element, OdfNamespaces.Draw, "distance");
+        (double distance, bool distanceRelative) = stated is null ? (DefaultDistance, false) : Extent(stated);
+
+        double line = width.Emu / (double)Length.EmuPerMm100;
+        if (line <= 0) line = SmallestDash;
+
+        bool relative = firstRelative || secondRelative || distanceRelative;
+        List<Length> pattern = [];
+        for (int index = 0; index < first; index++) Mark(firstLength);
+        for (int index = 0; index < second; index++) Mark(secondLength);
+        return pattern;
+
+        void Mark(double length)
+        {
+            pattern.Add(Sized(length));
+            pattern.Add(Sized(distance));
+        }
+
+        Length Sized(double length) => Length.FromEmu((long)Math.Round(Length.EmuPerMm100 * (
+            length <= 0 ? line : relative ? length * line : Math.Max(length, SmallestDash))));
+
+        (int Count, double Length, bool IsRelative) Group(string group)
+        {
+            int count = OdfValue.ParseInt(Attribute(element, OdfNamespaces.Draw, group)) ?? 0;
+            (double length, bool isRelative) =
+                Extent(Attribute(element, OdfNamespaces.Draw, group + "-length"));
+            return (Math.Clamp(count, 0, MaxDashes), length, isRelative);
+        }
+    }
+
+    // LibreOffice's own floor under a dash, and its default distance, in hundredths of a millimetre.
+    private const double SmallestDash = 26.95;
+    private const double DefaultDistance = 20;
+    private const int MaxDashes = 64;
+
+    private static (double Length, bool IsRelative) Extent(string? value)
+        => value?.TrimEnd().EndsWith('%') == true
+            ? (Percentage(value) ?? 0, true)
+            : ((OdfValue.ParseLength(value)?.Emu ?? 0) / (double)Length.EmuPerMm100, false);
+
+    /// <summary>
+    /// The outline of the <c>draw:marker</c> a style names, or null when it draws none.
+    /// </summary>
+    /// <remarks>
+    /// In the units of its own <c>svg:viewBox</c>, since only the proportions count. The one name a
+    /// file may use without defining it is <c>Arrow</c>, which LibreOffice's own <c>standard</c>
+    /// style refers to and a new document always holds.
+    /// </remarks>
+    /// <param name="name">The value of <c>draw:marker-start</c> or <c>draw:marker-end</c>.</param>
+    public GraphicsPath? Marker(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+
+        string? path;
+        if (_markers.TryGetValue(name, out XElement? element))
+        {
+            if (Attribute(element, OdfNamespaces.SvgCompatible, "viewBox") is null) return null;
+            path = Attribute(element, OdfNamespaces.SvgCompatible, "d");
+        }
+        else
+        {
+            path = name == "Arrow" ? "M10 0l-10 30h20z" : null;
+        }
+
+        return path is null
+            ? null
+            : OdfSvgPath.Parse(path, AffineTransform.Scale(Length.EmuPerMm100, Length.EmuPerMm100));
     }
 
     /// <summary>
@@ -142,6 +310,9 @@ internal sealed class OdpFills
         if (Bytes(element) is not { } found) return default;
 
         ReadOnlyMemory<byte> bytes = found.Bytes;
+
+        // A placed PDF page has the picture LibreOffice made of it as the frame's next image.
+        if (bytes.Span.StartsWith("%PDF"u8)) return default;
 
         return VectorImages.For(bytes.Span) is not null
             ? (null, new Lazy<VectorImage>(() => VectorImages.Decode(bytes)), found.IsInline)
@@ -238,7 +409,12 @@ internal sealed class OdpFills
     /// 1.3 document the old way turns 90 degrees into 9 and lays every gradient down a different
     /// axis.
     /// </remarks>
-    private double Angle(string? value)
+    /// <param name="value">The attribute as written.</param>
+    /// <param name="bareIsTenths">
+    /// A hatch's angle, whose bare number is tenths of a degree in every version
+    /// (<c>xmloff/source/style/HatchStyle.cxx</c>:102).
+    /// </param>
+    private double Angle(string? value, bool bareIsTenths = false)
     {
         if (string.IsNullOrWhiteSpace(value)) return 0;
 
@@ -248,7 +424,7 @@ internal sealed class OdpFills
         if (text.EndsWith("deg", StringComparison.Ordinal)) text = text[..^3];
         else if (text.EndsWith("grad", StringComparison.Ordinal)) { text = text[..^4]; scale = 0.9; }
         else if (text.EndsWith("rad", StringComparison.Ordinal)) { text = text[..^3]; scale = 180 / Math.PI; }
-        else if (!IsAtLeastOdf12) scale = 0.1;
+        else if (bareIsTenths || !IsAtLeastOdf12) scale = 0.1;
 
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed))
             return 0;
@@ -310,4 +486,48 @@ internal readonly record struct OdpGradient(
     double Angle,
     double Border,
     double CentreX,
-    double CentreY);
+    double CentreY)
+{
+    /// <summary>The colours of a gradient of more than two, from its start; null for an ordinary one.</summary>
+    public IReadOnlyList<GradientStop>? Stops { get; init; }
+
+    /// <summary>Every colour the gradient passes through, from its start to its end.</summary>
+    public IReadOnlyList<GradientStop> Ramp
+        => Stops ?? [new GradientStop(0, StartColour), new GradientStop(1, EndColour)];
+
+    /// <summary>The same gradient with every colour let through by a share.</summary>
+    public OdpGradient Faded(double opacity)
+    {
+        Colour Fade(Colour colour) => colour.WithAlpha((byte)Math.Round(colour.A * opacity));
+
+        return opacity >= 1 ? this : this with
+        {
+            StartColour = Fade(StartColour),
+            EndColour = Fade(EndColour),
+            Stops = Stops?.Select(stop => stop with { Colour = Fade(stop.Colour) }).ToArray(),
+        };
+    }
+
+    /// <summary>This gradient's colours under another one's opacity.</summary>
+    /// <remarks>
+    /// Exact when both run the same way, and close when they nearly do. Otherwise the two would have to be multiplied
+    /// point by point, which no paint here can say, so the opacity is taken evenly.
+    /// </remarks>
+    public OdpGradient Under(OdpGradient opacity)
+    {
+        double apart = Math.Abs(Math.IEEERemainder(Angle - opacity.Angle, 2 * Math.PI));
+        if (Style != opacity.Style || Border != opacity.Border || apart > Math.PI / 8)
+            return Faded((opacity.StartColour.A + opacity.EndColour.A) / 510.0);
+
+        double from = opacity.StartColour.A, to = opacity.EndColour.A;
+        GradientStop[] stops =
+        [
+            .. Ramp.Select(stop => stop with
+            {
+                Colour = stop.Colour.WithAlpha((byte)Math.Round(from + ((to - from) * stop.Offset))),
+            }),
+        ];
+
+        return this with { StartColour = stops[0].Colour, EndColour = stops[^1].Colour, Stops = stops };
+    }
+}

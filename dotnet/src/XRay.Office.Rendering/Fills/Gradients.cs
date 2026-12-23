@@ -204,6 +204,12 @@ internal static class Gradients
     {
         DocPoint centre = gradient.Start;
 
+        if (gradient.Frame is { } frame)
+        {
+            sink.FillPath(GraphicsPath.Rectangle(extent), Paint.Solid(stops[^1].Colour));
+            extent = frame;
+        }
+
         for (int i = steps; i >= 0; i--)
         {
             double f = (double)i / steps;

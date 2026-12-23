@@ -27,9 +27,8 @@ namespace XRay.Office.OpenDocument;
 /// </para>
 /// <para>
 /// The operations compose right to left, as they do in SVG: the last one written is applied last.
-/// Only <c>rotate</c>, <c>translate</c>, <c>scale</c> and <c>skewX</c> are read; <c>matrix</c> is
-/// rare enough in real files that leaving it out is honest about coverage rather than a gap worth
-/// filling blind.
+/// All six operations are read: <c>rotate</c>, <c>translate</c>, <c>scale</c>, <c>skewX</c>,
+/// <c>skewY</c> and <c>matrix</c>.
 /// </para>
 /// </remarks>
 public static class OdfTransform
@@ -64,6 +63,11 @@ public static class OdfTransform
                     arguments.Length > 1 ? Number(arguments[1]) : Number(arguments[0])),
                 "skewX" when arguments.Length >= 1 => new AffineTransform(
                     1, 0, Math.Tan(Number(arguments[0])), 1, 0, 0),
+                "skewY" when arguments.Length >= 1 => new AffineTransform(
+                    1, Math.Tan(Number(arguments[0])), 0, 1, 0, 0),
+                "matrix" when arguments.Length >= 6 => new AffineTransform(
+                    Number(arguments[0]), Number(arguments[1]), Number(arguments[2]), Number(arguments[3]),
+                    Emu(arguments[4]), Emu(arguments[5])),
                 _ => AffineTransform.Identity,
             };
 

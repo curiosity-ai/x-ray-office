@@ -33,8 +33,9 @@ the whole set. Package ids are hyphenated (`X-Ray.Office.Core`); assemblies and 
 | Word processing | `docx docm dotx dotm` · `doc dot` · `rtf` · `odt ott fodt` · `sxw stw` |
 | Spreadsheets | `xlsx xlsm xltx xltm xlsb` · `xls xlt` · `ods ots fods` · `csv` · `sxc stc` |
 | Presentations | `pptx pptm potx potm ppsx ppsm` · `ppt pot pps` · `odp otp fodp` · `sxi sti` |
+| Drawings | `odg otg fodg`, read as presentations are |
 
-Out of scope: Draw, Math and Base; writing any office format; macro execution. Macro-enabled files
+Out of scope: the other formats of Draw, Math and Base; writing any office format; macro execution. Macro-enabled files
 are read as data: X-Ray.Office reports that macros are present and never runs them.
 
 The format is always identified from the **content**, never from the file extension.

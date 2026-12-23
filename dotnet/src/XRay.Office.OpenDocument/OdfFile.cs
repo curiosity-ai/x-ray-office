@@ -3,6 +3,7 @@ using XRay.Office.Containers;
 using XRay.Office.Containers.OpenDocument;
 using XRay.Office.Core;
 using XRay.Office.Core.Diagnostics;
+using XRay.Office.Core.Threading;
 using XRay.Office.OpenDocument.Styles;
 
 namespace XRay.Office.OpenDocument;
@@ -63,7 +64,7 @@ public sealed class OdfFile : IDisposable
 
     /// <summary>
     /// The <c>office:body</c> child holding the document content: <c>office:text</c>,
-    /// <c>office:spreadsheet</c> or <c>office:presentation</c>. Null when the document has
+    /// <c>office:spreadsheet</c>, <c>office:presentation</c> or <c>office:drawing</c>. Null when the document has
     /// no body at all.
     /// </summary>
     public XElement? Body
@@ -213,7 +214,9 @@ public sealed class OdfFile : IDisposable
 
     private static OdfFile OpenFlat(Stream stream)
     {
-        XDocument? document = OdfXml.TryLoad(stream, out string? error);
+        // Not disposed, for the wrapper would take the caller's stream with it.
+        XDocument? document = OdfXml.TryLoad(new PollingStream(stream), out string? error);
+        OfficeOperation.ThrowIfCancelled();
         XElement? root = document?.Root;
         if (root is null)
         {

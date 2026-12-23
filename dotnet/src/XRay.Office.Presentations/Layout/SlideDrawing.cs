@@ -35,8 +35,9 @@ public static class SlideDrawing
         {
             if (slide.Background is { } background)
             {
-                sink.FillPath(
-                    GraphicsPath.Rectangle(new DocRect(DocPoint.Origin, slide.Size)), background);
+                Fill(
+                    GraphicsPath.Rectangle(new DocRect(DocPoint.Origin, slide.Size)),
+                    background, FillRule.NonZero, sink);
             }
 
             foreach (PlacedShape shape in slide.Shapes)
@@ -535,6 +536,7 @@ public static class SlideDrawing
            || picture.Opacity < 1.0
            || picture.Destination.IsEmpty
            || picture.IsInline
+           || picture.IsObject
            || picture.Vector is not { } vector
            || vector.Value.IsEmpty;
 

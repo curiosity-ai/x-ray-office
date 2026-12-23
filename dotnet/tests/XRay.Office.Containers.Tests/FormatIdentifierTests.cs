@@ -36,6 +36,10 @@ public class FormatIdentifierTests
         data.Add("slides-fodp.fodp", DocumentFormat.Fodp);
         data.Add("slides-ppt.ppt", DocumentFormat.Ppt);
         data.Add("slides-pptx.pptx", DocumentFormat.Pptx);
+        // Draw
+        data.Add("drawing-odg.odg", DocumentFormat.Odg);
+        data.Add("drawing-otg.otg", DocumentFormat.Otg);
+        data.Add("drawing-fodg.fodg", DocumentFormat.Fodg);
         return data;
     }
 

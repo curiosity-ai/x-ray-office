@@ -391,6 +391,8 @@ public sealed class FormatIdentifier : IFormatIdentifier
         "application/vnd.oasis.opendocument.spreadsheet-template" => DocumentFormat.Ots,
         "application/vnd.oasis.opendocument.presentation" => DocumentFormat.Odp,
         "application/vnd.oasis.opendocument.presentation-template" => DocumentFormat.Otp,
+        "application/vnd.oasis.opendocument.graphics" => DocumentFormat.Odg,
+        "application/vnd.oasis.opendocument.graphics-template" => DocumentFormat.Otg,
         "application/vnd.sun.xml.writer" => DocumentFormat.Sxw,
         "application/vnd.sun.xml.writer.template" => DocumentFormat.Stw,
         "application/vnd.sun.xml.calc" => DocumentFormat.Sxc,
@@ -465,6 +467,7 @@ public sealed class FormatIdentifier : IFormatIdentifier
         ("office:mimetype=\"application/vnd.oasis.opendocument.text\"", DocumentFormat.Fodt),
         ("office:mimetype=\"application/vnd.oasis.opendocument.spreadsheet\"", DocumentFormat.Fods),
         ("office:mimetype=\"application/vnd.oasis.opendocument.presentation\"", DocumentFormat.Fodp),
+        ("office:mimetype=\"application/vnd.oasis.opendocument.graphics\"", DocumentFormat.Fodg),
     ];
 
     // --------------------------------------------------------------------------- helpers

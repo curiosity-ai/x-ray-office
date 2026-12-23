@@ -469,9 +469,13 @@ internal static class OdfEnhancedGeometry
         int subpath = 0;
         (double X, double Y) current = default;
         bool xDirection = true;
+        string fill = "norm";
+        bool stroke = true;
 
         void Flush()
         {
+            (string shade, bool drawn) = (fill, stroke);
+            (fill, stroke) = ("norm", true);
             if (commands.Count == 0) return;
 
             // A subpath's own coordinate space, when the shape states one; otherwise the view box.
@@ -483,7 +487,7 @@ internal static class OdfEnhancedGeometry
                 height = space.Height;
             }
 
-            paths.Add(new PresetPath(Literal(width), Literal(height), [.. commands]));
+            paths.Add(new PresetPath(Literal(width), Literal(height), [.. commands], shade, drawn));
             commands = [];
             subpath++;
         }
@@ -632,11 +636,16 @@ internal static class OdfEnhancedGeometry
 
                     break;
 
+                // What a subpath says of itself: not filled, not stroked, or filled in a shade of
+                // the shape's colour (xmloff/source/draw/ximpcustomshape.cxx:606-650).
+                case 'F': fill = "none"; break;
+                case 'S': stroke = false; break;
+                case 'H': fill = "darken"; break;
+                case 'I': fill = "darkenLess"; break;
+                case 'J': fill = "lighten"; break;
+                case 'K': fill = "lightenLess"; break;
+
                 default:
-                    // F and S say the subpath is not filled or not stroked, and H, I, J and K
-                    // shade its fill. Read as far as being skipped, which is where the OOXML side
-                    // leaves a:path/@fill and @stroke as well: both need a preset to produce more
-                    // than one PlacedShape, which is a change to the output rather than to this.
                     break;
             }
         }
@@ -850,7 +859,7 @@ internal static class OdfEnhancedGeometry
     {
         'M' or 'L' or 'X' or 'Y' => 1,
         'G' or 'Q' => 2,
-        'T' or 'U' => 3,
+        'C' or 'T' or 'U' => 3,
         'A' or 'B' or 'W' or 'V' => 4,
         'Z' or 'N' or 'F' or 'S' or 'H' or 'I' or 'J' or 'K' => 0,
         _ => null,

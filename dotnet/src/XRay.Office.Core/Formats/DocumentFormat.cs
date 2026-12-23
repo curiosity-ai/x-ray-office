@@ -171,4 +171,10 @@ public enum DocumentFormat
     Sxi,
     /// <summary>Legacy OpenOffice.org 1.x Impress template.</summary>
     Sti,
+    /// <summary>OpenDocument drawing: pages of shapes, read and laid out like the slides of a presentation.</summary>
+    Odg,
+    /// <summary>OpenDocument drawing template.</summary>
+    Otg,
+    /// <summary>OpenDocument drawing, flat XML.</summary>
+    Fodg,
 }
