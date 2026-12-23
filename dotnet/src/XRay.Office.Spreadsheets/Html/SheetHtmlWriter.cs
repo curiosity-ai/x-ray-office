@@ -139,7 +139,11 @@ public static class SheetHtmlWriter
         // A hidden sheet is not written at all — `WriteTables` skips a table `!pDoc->IsVisible`
         // (`htmlexp.cxx`:738-739) — and neither is one with nothing in it, which is what decides
         // whether the per-sheet headings appear at all.
-        List<SheetLayout> written = [.. sheets.Where(sheet => !sheet.IsHidden && sheet.UsedRange.IsValid)];
+        List<(SheetLayout Sheet, SheetHtmlDrawings Drawings)> shown =
+            [.. sheets.Where(sheet => !sheet.IsHidden)
+                      .Select(sheet => (sheet, SheetHtmlDrawings.Of(sheet, settings.DrawingSource is not null)))
+                      .Where(sheet => sheet.Item2.Range.IsValid)];
+        List<SheetLayout> written = [.. shown.Select(sheet => sheet.Sheet)];
 
         // Tabs are navigation, and one sheet has nothing to navigate — so a single-sheet workbook
         // is the same document either way, as it already is for the overview and the headings.
@@ -165,7 +169,7 @@ public static class SheetHtmlWriter
         {
             if (tabbed) writer.WriteLine($"<div class=\"sheet-panel\" id=\"{prefix}-panel-{Number(at + 1)}\">");
 
-            WriteTable(writer, written[at], at, written.Count, settings, tabbed);
+            WriteTable(writer, written[at], shown[at].Drawings, at, written.Count, settings, tabbed);
 
             if (tabbed) writer.WriteLine("</div>");
         }
@@ -240,6 +244,11 @@ public static class SheetHtmlWriter
             "\t\ta.comment-indicator { background:red; display:inline-block; border:1px solid black; "
             + "width:0.5em; height:0.5em;  } ");
         writer.WriteLine("\t\tcomment { display:none;  } ");
+
+        // On the cells alone: a cell's own border is stated on it and wins, and collapsing keeps the two from
+        // standing side by side.
+        if (options.ShowGridLines)
+            writer.WriteLine("\t\ttable { border-collapse:collapse; } td { border:1px solid #00000015; }");
 
         WriteThemeStyle(writer, "\t\t");
 
@@ -463,12 +472,13 @@ public static class SheetHtmlWriter
     private static void WriteTable(
         TextWriter       writer,
         SheetLayout      sheet,
+        SheetHtmlDrawings drawings,
         int              position,
         int              count,
         SheetHtmlOptions options,
         bool             tabbed)
     {
-        SheetRange used = sheet.UsedRange;
+        SheetRange used = drawings.Range;
 
         if (count > 1)
         {
@@ -480,6 +490,10 @@ public static class SheetHtmlWriter
                 $"<A NAME=\"table{Number(sheet.Index)}\"><h1>Sheet {Number(position + 1)}: "
                 + $"<em>{Escape(sheet.Name)}</em></h1></A>");
         }
+
+        Dictionary<string, string>? classes = options.WriteImportData
+            ? null
+            : WriteBorderClasses(writer, sheet, used, $"{Identifier(options.IdPrefix)}-{Number(position + 1)}-b");
 
         writer.WriteLine("<table cellspacing=\"0\" border=\"0\">");
         WriteColumnGroups(writer, sheet, used);
@@ -496,7 +510,7 @@ public static class SheetHtmlWriter
             {
                 if (sheet.Grid.Columns.IsHidden(column)) continue;
 
-                if (WriteCell(writer, sheet, row, column, first, options)) first = false;
+                if (WriteCell(writer, sheet, drawings, classes, row, column, first, options)) first = false;
             }
 
             writer.WriteLine("\t</tr>");
@@ -504,6 +518,35 @@ public static class SheetHtmlWriter
 
         writer.WriteLine("</table>");
         writer.WriteLine("<!-- ************************************************************************** -->");
+    }
+
+    /// <summary>
+    /// Writes each border style a sheet uses once, as a class, and returns the class of each. A sheet with a border on
+    /// every cell otherwise spends more on the borders than on what the cells say.
+    /// </summary>
+    private static Dictionary<string, string> WriteBorderClasses(
+        TextWriter writer, SheetLayout sheet, SheetRange used, string prefix)
+    {
+        Dictionary<string, string> classes = new(StringComparer.Ordinal);
+
+        for (int row = used.FirstRow; row <= used.LastRow; row++)
+        {
+            OfficeOperation.Poll();
+            for (int column = used.FirstColumn; column <= used.LastColumn; column++)
+            {
+                SheetCellBorders borders = sheet.Formatting.At(row, column).Borders;
+                if (!borders.IsNone) classes.TryAdd(Borders(borders), prefix + Number(classes.Count + 1));
+            }
+        }
+
+        if (classes.Count > 0)
+        {
+            writer.WriteLine("<style type=\"text/css\">");
+            foreach ((string style, string name) in classes) writer.WriteLine($"\t.{name} {{ {style} }}");
+            writer.WriteLine("</style>");
+        }
+
+        return classes;
     }
 
     /// <summary>
@@ -557,7 +600,9 @@ public static class SheetHtmlWriter
     /// <c>WriteCell</c>'s first act (<c>htmlexp.cxx</c>:929-931).
     /// </remarks>
     private static bool WriteCell(
-        TextWriter writer, SheetLayout sheet, int row, int column, bool first, SheetHtmlOptions options)
+        TextWriter writer, SheetLayout sheet, SheetHtmlDrawings drawings, Dictionary<string, string>? classes,
+        int row, int column, bool first,
+        SheetHtmlOptions options)
     {
         SheetRange? merge = sheet.Merges.Covering(row, column);
         if (merge is { } covering && (covering.FirstRow != row || covering.FirstColumn != column))
@@ -577,7 +622,17 @@ public static class SheetHtmlWriter
 
         StringBuilder attributes = new();
 
-        if (!decoration.Borders.IsNone) attributes.Append(Borders(decoration.Borders));
+        IReadOnlyList<SheetHtmlDrawing> pictures = drawings.At(row, column);
+
+        string borders = decoration.Borders.IsNone ? string.Empty : Borders(decoration.Borders);
+        if (classes is not null && borders.Length > 0)
+        {
+            attributes.Append(" class=").Append(classes[borders]);
+            borders = string.Empty;
+        }
+
+        if (pictures.Count > 0) borders += borders.Length > 0 ? "; position:relative" : "position:relative";
+        if (borders.Length > 0) attributes.Append(" style=\"").Append(borders).Append('"');
 
         if (merge is { } span)
         {
@@ -618,10 +673,10 @@ public static class SheetHtmlWriter
             ? "BOOLEAN"
             : format.HasGeneralFormat ? null : format.NumberFormat?.Code;
 
-        if (value is { } number)
+        if (value is { } number && options.WriteImportData)
             attributes.Append(" sdval=\"").Append(Invariant(number)).Append('"');
 
-        if (value is not null || code is not null)
+        if ((value is not null || code is not null) && options.WriteImportData)
         {
             attributes.Append(" sdnum=\"").Append(Number(options.LanguageId)).Append(';');
 
@@ -632,12 +687,13 @@ public static class SheetHtmlWriter
             attributes.Append('"');
         }
 
-        AppendDataSheets(attributes, text, value, code, boolean);
+        if (options.WriteImportData) AppendDataSheets(attributes, text, value, code, boolean);
 
         writer.Write("\t\t<td");
         writer.Write(attributes.ToString());
         writer.Write('>');
 
+        foreach (SheetHtmlDrawing picture in pictures) WritePicture(writer, picture, options);
         WriteNote(writer, sheet, row, column);
         WriteContent(writer, format, sheet.Formats.SheetDefault, text);
 
@@ -696,6 +752,18 @@ public static class SheetHtmlWriter
         attributes.Append(" data-sheets-value=\"")
             .Append(Escape($"{{ \"1\": 2, \"2\": \"{Json(text)}\"}}"))
             .Append('"');
+    }
+
+    /// <summary>A picture over the cells, from the corner of the one it is anchored in.</summary>
+    private static void WritePicture(TextWriter writer, SheetHtmlDrawing drawing, SheetHtmlOptions options)
+    {
+        OfficeOperation.ThrowIfCancelled();
+        if (options.DrawingSource?.Invoke(drawing.Picture) is not { Length: > 0 } source) return;
+
+        writer.Write(
+            $"<img src=\"{Escape(source)}\" alt=\"{Escape(drawing.Description ?? string.Empty)}\" style=\"position:absolute; "
+            + $"left:{Number(drawing.Left)}px; top:{Number(drawing.Top)}px; width:{Number(drawing.Width)}px; "
+            + $"height:{Number(drawing.Height)}px; max-width:none; z-index:1\">");
     }
 
     /// <summary>The note on a cell, as an indicator and the hidden text beside it.</summary>
@@ -817,7 +885,7 @@ public static class SheetHtmlWriter
     /// </remarks>
     private static string Borders(SheetCellBorders borders)
     {
-        StringBuilder style = new(" style=\"");
+        StringBuilder style = new();
         bool written = false;
 
         Append("top", borders.Top);
@@ -825,7 +893,7 @@ public static class SheetHtmlWriter
         Append("left", borders.Left);
         Append("right", borders.Right);
 
-        return style.Append('"').ToString();
+        return style.ToString();
 
         void Append(string side, SheetBorder border)
         {
@@ -908,7 +976,7 @@ public static class SheetHtmlWriter
         ? new DateTime(1904, 1, 1)
         : new DateTime(1899, 12, 30);
 
-    private static int ToPixel(Length length)
+    internal static int ToPixel(Length length)
     {
         long twips = length.Twips;
         if (twips <= 0) return 0;

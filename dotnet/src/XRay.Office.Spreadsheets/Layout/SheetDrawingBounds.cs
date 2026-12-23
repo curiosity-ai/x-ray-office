@@ -100,7 +100,7 @@ internal static class SheetDrawingBounds
     }
 
     /// <summary>The rectangle the drawing's anchor states, in twips from the sheet's origin.</summary>
-    private static (long Left, long Top, long Right, long Bottom) Frame(
+    internal static (long Left, long Top, long Right, long Bottom) Frame(
         SheetDrawing drawing, SheetGrid grid)
     {
         if (drawing.Anchor == SheetAnchorKind.Absolute)

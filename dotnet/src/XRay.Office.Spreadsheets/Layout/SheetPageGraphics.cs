@@ -123,24 +123,7 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
             // page. See `SheetDrawing.IsPrintable` for why the two flags are not one.
             if (!drawing.IsPrintable) continue;
 
-            bool paintsParts = false;
-            foreach (SheetDrawingPart part in drawing.Parts)
-            {
-                if (part.HasPicture) { paintsParts = true; break; }
-            }
-
-            bool paintsPartInk = false;
-            foreach (SheetDrawingPart part in drawing.Parts)
-            {
-                if (part.HasInk || part.Text is not null) { paintsPartInk = true; break; }
-            }
-
-            if (drawing.Image is null && drawing.Vector is null && drawing.Chart is null
-                && drawing.Text is null && !drawing.HasInk
-                && !paintsParts && !paintsPartInk)
-            {
-                continue;
-            }
+            if (!Paints(drawing, out bool paintsParts, out bool paintsPartInk)) continue;
 
             if (Place(drawing, byColumn, byRow) is not { } placed) continue;
 
@@ -171,6 +154,28 @@ internal sealed class SheetPageGraphics(SheetLayout sheet, double scale)
                 if (cut) sink.Restore();
             }
         }
+    }
+
+    /// <summary>Whether a drawing has anything to paint, and which of its parts do.</summary>
+    private static bool Paints(SheetDrawing drawing, out bool parts, out bool partInk)
+    {
+        parts = drawing.Parts.Any(static part => part.HasPicture);
+        partInk = drawing.Parts.Any(static part => part.HasInk || part.Text is not null);
+
+        return drawing.Image is not null || drawing.Vector is not null || drawing.Chart is not null
+               || drawing.Text is not null || drawing.HasInk || parts || partInk;
+    }
+
+    /// <summary>Draws one drawing by itself, its anchor's rectangle given rather than found on a page.</summary>
+    /// <param name="sink">Receives the drawing.</param>
+    /// <param name="drawing">What to draw.</param>
+    /// <param name="frame">The rectangle its anchor describes.</param>
+    /// <param name="visible">The area an effect may reach over.</param>
+    public void Draw(IDrawingSink sink, SheetDrawing drawing, DocRect frame, DocRect visible)
+    {
+        if (!Paints(drawing, out bool parts, out bool partInk)) return;
+
+        DrawInside(sink, drawing, drawing.QuarterTurnedAnchor ? Reflected(frame) : frame, visible, parts, partInk);
     }
 
     /// <summary>Everything one drawing puts on the page, inside whatever clip is in force.</summary>
